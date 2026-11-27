@@ -4206,6 +4206,17 @@ probes in the game (rig, `worlddetail`).
   FUN_003898E8 (a static shadow, a1, 3-5 s; FUN_001FA930) and to FUN_003899B0 (the kind projected on the ground's
   polygons, a2; FUN_0021BC50). Off, the three return before storing when the texture is `shad_ped`; cars, bikes and
   lamps keep theirs. Checked at the airport: Vic's shadow gone, nothing else in the picture changed.
+- **Vehicle shadows** (2026-11-27, World > Details > **Vehicle shadow distance**, `enhance.vehicle_shadow_distance`,
+  100 % by default, `VCS_VEHICLE_SHADOW_DISTANCE`): **FUN_0038A118 = CShadows::StoreShadowForVehicle** (a0 vehicle, a1
+  shadow type; read from the generated code's instruction comments, Ghidra cannot decompile it). It takes the squared
+  x/y distance from the vehicle (+0x30) to TheCamera's position (0x6F44D0 + 0x30), divided by LODDistMultiplier^2 x 4
+  when `*(*0x48F820 + 0x1C)` is set (VC's cutscene case), then: types 2..4 (helis, planes) within 144 m (20736.0 at
+  0x38A250, fade length $f4 = 144), every other type within **18 m** (324.0 at 0x38A284, $f4 = 18.0 at 0x38A2A0). The
+  strength is the timecycle's shadow strength (`*0x486838 + 0x3304`, also the early-out at 0x38A174 when 0), faded
+  linearly from 0.75 x $f4 to $f4. $f24 (4.5 cars, 9 helis), passed as $f16 to StoreShadowToBeRendered FUN_0038A000
+  (0x38A990, 0x38AA0C), is the projection's depth, not a distance from the camera. The texture is `shad_car`
+  (0x489168). The two constants for cars are patched to guest RAM 0x7FF54 / 0x7FF58 (overrides.toml), which
+  vcs_world_detail.cpp writes before every call (the game's values times the setting).
 
 ### 12e. The GPS route on the radar and the pause map (2026-11-18, olaftnt's upstream PR #183)
 

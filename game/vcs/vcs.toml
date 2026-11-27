@@ -785,6 +785,10 @@ instructions = [
   { address = "0x0040ACA8", value = "0x3C010008" },
   { address = "0x0040ACAC", value = "0xC426FF50" },
   { address = "0x0040ACB0", value = "0x00000000" },
+  { address = "0x0038A284", value = "0x3C010008" },
+  { address = "0x0038A288", value = "0xC420FF54" },
+  { address = "0x0038A2A0", value = "0x3C010008" },
+  { address = "0x0038A2A4", value = "0xC424FF58" },
 ]
 
 [[jump_tables.table]]

@@ -459,6 +459,28 @@ namespace vcs::world
             g_origCarGenerators(rdram, ctx, runtime);
         }
 
+        // [Minty1804 fork] Vehicle shadows (the user's wish, 2026-11-27: the shadow under a car showed only within 18 m).
+        // CShadows::StoreShadowForVehicle (FUN_0038A118) stores a car's or bike's shadow while the camera is within 18 m
+        // (x/y) and fades it over the last quarter; its 324.0 (18 squared) and 18.0 are patched (game/vcs/overrides.toml)
+        // to read guest RAM kVehShadowSlots / + 4, written here before every call: the game's values times Vehicle
+        // shadow distance (squared for the first) - the game's own at 100 %. Helis and planes (types 2..4) keep their
+        // 144 m. Installed whatever VCS_WORLD_DETAIL_HOOKS says: the patched code reads the slots, so they are always
+        // written.
+        constexpr uint32_t kStoreShadowForVehicle = 0x0038A118u;
+        constexpr uint32_t kVehShadowSlots = 0x0007FF54u; // (after kCarGenSlots' two words)
+        constexpr int kVehShadowMax = 500;
+        std::atomic<int> g_vehShadowDistance{100};
+        std::atomic<uint64_t> g_vehShadowCalls{0};
+        PS2Runtime::RecompiledFunction g_origStoreShadowForVehicle = nullptr;
+        PS2_GUEST_CC void storeShadowForVehicle(uint8_t *rdram, R5900Context *ctx, PS2Runtime *runtime)
+        {
+            const float k = std::clamp(g_vehShadowDistance.load(std::memory_order_relaxed), 100, kVehShadowMax) / 100.0f;
+            wrf(rdram, kVehShadowSlots, 324.0f * (k * k));
+            wrf(rdram, kVehShadowSlots + 4u, 18.0f * k);
+            g_vehShadowCalls.fetch_add(1, std::memory_order_relaxed);
+            g_origStoreShadowForVehicle(rdram, ctx, runtime);
+        }
+
         // RemoveCarsIfThePoolGetsFull (FUN_00433188, right after RemoveDistantCars): the camera's
         // GenerationDistMultiplier back before anything else reads it (see g_carDistance)
         PS2_GUEST_CC void removeCarsIfPoolFull(uint8_t *rdram, R5900Context *ctx, PS2Runtime *runtime)
@@ -750,8 +772,21 @@ namespace vcs::world
             ctx->pc = GPR_U32(ctx, 31);
             return true;
         }
+        // The store's count (u16 at 0x4CD5F2, emptied once the shadows are drawn) when a shadow comes in: its peak since
+        // the last `worlddetail` and how many were refused at 0x30 (StoreShadowToBeRendered drops a shadow when full) -
+        // a longer Vehicle shadow distance stores more of them.
+        constexpr uint32_t kShadowStoreCount = 0x004CD5F2u;
+        constexpr uint32_t kShadowStoreMax = 0x30u;
+        std::atomic<uint32_t> g_shadowStorePeak{0};
+        std::atomic<uint64_t> g_shadowStoreFull{0};
         PS2_GUEST_CC void storeShadow(uint8_t *rdram, R5900Context *ctx, PS2Runtime *runtime)
         {
+            uint16_t count = 0;
+            std::memcpy(&count, rdram + kShadowStoreCount, sizeof(count));
+            if (count >= kShadowStoreMax)
+                g_shadowStoreFull.fetch_add(1, std::memory_order_relaxed);
+            else if (count + 1u > g_shadowStorePeak.load(std::memory_order_relaxed))
+                g_shadowStorePeak.store(count + 1u, std::memory_order_relaxed);
             if (!skipPedShadow(rdram, ctx, 5))
                 g_origStoreShadow(rdram, ctx, runtime);
         }
@@ -866,6 +901,17 @@ namespace vcs::world
         sh.env = "VCS_PED_SHADOWS";
         sh.onChange = [](int v) { g_pedShadows.store(v, std::memory_order_relaxed); };
         settings::add(sh);
+
+        // [Minty1804 fork] (2026-11-27)
+        settings::Spec vs = percentSpec("enhance.vehicle_shadow_distance", "Vehicle shadow distance",
+                                        "How far away the shadow under cars and bikes still shows. 100% is the original "
+                                        "game (18 m, fading out from 13.5 m); helicopters and planes keep theirs.",
+                                        "VCS_VEHICLE_SHADOW_DISTANCE", g_vehShadowDistance);
+        vs.page = "World";
+        vs.section = "Details";
+        vs.min = 100;
+        vs.max = kVehShadowMax;
+        settings::add(vs);
     }
 
     void install(PS2Runtime &runtime)
@@ -882,6 +928,10 @@ namespace vcs::world
         std::fill(std::begin(g_nearInView), std::end(g_nearInView), -1);
         if ((g_origCarGenerators = runtime.lookupFunction(kCarGenerators)))
             runtime.replaceFunction(kCarGenerators, &carGenerators);
+        if ((g_origStoreShadowForVehicle = runtime.lookupFunction(kStoreShadowForVehicle)))
+            runtime.replaceFunction(kStoreShadowForVehicle, &storeShadowForVehicle);
+        else
+            std::fprintf(stderr, "[world] StoreShadowForVehicle not found: vehicle shadows read zero slots\n");
         if (g_enabled)
         {
             g_origCarSpawner = runtime.lookupFunction(kCarSpawner);
@@ -1003,6 +1053,12 @@ namespace vcs::world
             std::snprintf(text + m, sizeof(text) - m, " alpha=%u/%u/%llu,%u/%u/%llu", g_alphaPool[0].load(),
                           g_alphaPeak[0].exchange(0), (unsigned long long)g_alphaRefused[0].load(), g_alphaPool[1].load(),
                           g_alphaPeak[1].exchange(0), (unsigned long long)g_alphaRefused[1].load());
+            // vehshadow=<setting %>/<StoreShadowForVehicle calls so far> shadowstore=<peak since the last query>/<refused
+            // so far>
+            const size_t k = std::strlen(text);
+            std::snprintf(text + k, sizeof(text) - k, " vehshadow=%d/%llu shadowstore=%u/%llu", g_vehShadowDistance.load(),
+                          (unsigned long long)g_vehShadowCalls.load(),
+                          g_shadowStorePeak.exchange(0), (unsigned long long)g_shadowStoreFull.load());
             reply(text);
         });
     }

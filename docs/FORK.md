@@ -43,6 +43,7 @@ PCSX2's region (`-r<w>x<h>-`) and mip-level (`-mip<n>`) file names (skipped and 
 | **Far view from interiors** | Inside, the camera sees half as far: towers through a window show only while aiming | The city stays in view (always on) |
 | **Distant lights** | Street lights vanish past their short corona distance | *World > Details*: Project2DFX's far lights glow over the city at night, ~4,400 of them, hidden behind buildings (off by default; the build downloads the light table, MIT) |
 | **Character shadows** | Always on | *World > Details* (on by default) |
+| **Vehicle shadow distance** | The shadow under cars and bikes shows only within 18 m of the camera | *World > Details*, up to 500% (90 m; 100% by default) |
 | **Streaming memory** | The PS2's streaming buffer | *World > Memory*: 12 / 20 / 30 MB instead of the PS2's 5.4 MB: more different cars in traffic, fewer models read again (PS2 by default) |
 
 ## Controls

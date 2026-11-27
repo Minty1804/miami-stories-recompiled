@@ -235,3 +235,24 @@ value = "0xC426FF50"
 [[patches]]
 address = "0x0040ACB0"
 value = "0x00000000"
+
+# Vehicle shadows (CShadows::StoreShadowForVehicle FUN_0038A118, a0 vehicle, a1 shadow type; the user's wish,
+# 2026-11-27: car shadows from further away). A car's or bike's shadow (types other than 2..4, the helis / planes,
+# which keep 144 m) is stored only while the camera is within 18 m in x/y (`lui $at, 0x43A2; mtc1 $at, $f0` = 324.0,
+# squared, at 0x38A284) and fades out over the last quarter of 18 m (`lui $at, 0x4190; mtc1 $at, $f4` = 18.0 at
+# 0x38A2A0; $f4 is read only for the fade, 0x38A2C8 / 0x38A2F4). Read from guest RAM 0x7FF54 / 0x7FF58 instead
+# (`lui $at, 0x8; lwc1 $fN, -0xAC / -0xA8($at)`), which src/game/vcs_world_detail.cpp writes before every call: the
+# game's 324 / 18 times Vehicle shadow distance (squared for the first) - the game's own at 100 %. 0x38A284 is a branch
+# target and stays the first instruction there; $at is set again (0x38A2BC) before it is read.
+[[patches]]
+address = "0x0038A284"
+value = "0x3C010008"
+[[patches]]
+address = "0x0038A288"
+value = "0xC420FF54"
+[[patches]]
+address = "0x0038A2A0"
+value = "0x3C010008"
+[[patches]]
+address = "0x0038A2A4"
+value = "0xC424FF58"
