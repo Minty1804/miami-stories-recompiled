@@ -1316,6 +1316,12 @@ Python scripts still usable on their own. docs/LAUNCHER.md has the whole of it; 
 | `PS2X_HW_MESH_EVICT_DIV=<n>` | the mesh cache lets go of the oldest 1/n at a time (2..256; default 16, 4 before 2026-11-26); `PS2X_HW_NATIVE_MERGE_LOG=1` counts the evictions |
 | `PS2X_HW_TEX_MAKERS=<n>` | texture helper threads (1..16; default a quarter of the logical processors, 2..6; 2 before 2026-11-26) |
 | `PS2X_SCHED_FAST=0` | the EE scheduler's checkpoint takes the event lock and reads the clock every time, as before 2026-11-26 |
+| `PS2X_HW_CLUT_REUSE=0`, `PS2X_HW_CLUT_REUSE_VERIFY=1` | every TEX0 write with CLD 0 reaches the CLUT code, and a CLUT load the same as the last one (same queued upload, registers) loads and hashes again, as before 2026-11-27; verify: a reuse loads all the same and compares the CLUT |
+| `PS2X_HW_UPLOAD_NOOP=0`, `PS2X_HW_UPLOAD_NOOP_VERIFY=1` | a texture upload whose bytes its blocks already hold is queued anyway, as before 2026-11-27; verify: every skipped one compared with what the blocks hold |
+| `PS2X_HW_UPLOAD_INPLACE=0`, `PS2X_HW_UPLOAD_INPLACE_VERIFY=1` | an upload over the same layout as the queued one it makes obsolete is queued as a new one, as before 2026-11-27; verify: the in-place result compared with the normal path's (the replacement not made) |
+| `PS2X_HW_LAYOUT_CACHE=0` | an upload's block list worked out each time (default: kept per layout) |
+| `PS2X_GS_IMAGE_REF=0`, `PS2X_GS_IMAGE_REF_MB=<n>`, `PS2X_GS_IMAGE_REF_MIN=<bytes>`, `PS2X_GS_IMAGE_REF_VERIFY=1` | IMAGE data copied into the GS stage's ring and hashed there, as before 2026-11-27; the buffers' bound (default 128, two generations); smaller images copied (default 2048); verify: every buffer found by hash or by source compared with the data |
+| `PS2X_GS_IMAGE_SRC_CACHE=0` | IMAGE data from an immutable source (an RSL recording's DIRECT, a raster copy) hashed every time like the rest |
 | `PS2X_HW_FLAT_MAPS=0` | the HW renderer's mesh LRU and last-upload-per-base table as unordered_maps (as before 2026-11-23) |
 | `PS2X_GS_RECT_VERIFY=1` | every 64th rect upload also written pixel by pixel and compared |
 | `PS2X_HW_LAZY_INDEX=0` | lazy uploads to write found by rescanning the queue (the old way) |
@@ -1359,6 +1365,11 @@ Python scripts still usable on their own. docs/LAUNCHER.md has the whole of it; 
 | `PS2X_HLE_CLIPPER=0` | clipped world packets on the VU1 instead of the C++ clipper |
 | `PS2X_HLE_ENV=0` | the environment-map pass (stage table 0x13) on the VU1 |
 | `PS2X_HLE_ENV_PASS1=native` | the env packets' pass 1 drawn natively as before 2026-11-06 (stripes on car paint: its depth is not pass 2's) |
+| `PS2X_HLE_ENV_NATIVE=0`, `PS2X_HLE_ENV_VERIFY=1` | the env packets' two passes as the VU-exact kicks, as from 2026-11-06 to 2026-11-27 (default: both native through vs_lit, game-internals.md 6d); verify: the shader's ST worked out on the CPU against the kick's |
+| `VCS_HLE_FAST_HASH=0` | the rigid lit mesh key as the serial FNV chain, as before 2026-11-27 (default XXH3) |
+| `VCS_HLE_MESH_SHARE=0`, `VCS_HLE_MESH_SHARE_MB=<n>`, `VCS_HLE_MESH_SHARE_VERIFY=1`, `VCS_HLE_MESH_LOG=1` | a rigid lit draw's vertices built and copied through the ring every draw, as before 2026-11-27; the shared meshes' bound (default 128, two generations); verify: every hit built anyway and compared; counts every 10 s |
+| `VCS_HLE_FNV_MEMO=0` | the resident-code checks hash VU code byte by byte every time (default: remembered by XXH3 of the bytes) |
+| `VCS_HLE_FAST_CLIP=0`, `VCS_HLE_FAST_CLIP_VERIFY=1` | the clip test transforms every vertex (default: a box inside the view and guard band needs none); verify: the exact test as well |
 | `PS2X_HLE_REDRAW=0` | 0x02c0's re-draws / shine passes and the float-image prelit packets on the VU1 |
 | `VCS_HUD_RW=0` | no HUD context at the RenderWare level (the 16:9 weapon icon goes back to the screen edge; no native HUD, no anchoring) |
 | `VCS_HUD=0/2/1` | HUD in widescreen: keep 4:3 in the middle / screen edges / stretch (the menu's Display > HUD) |
@@ -1499,6 +1510,8 @@ Python scripts still usable on their own. docs/LAUNCHER.md has the whole of it; 
 | `VCS_PROFILE_SPIKES=<ms>` | with `VCS_PROFILE`: a frame longer than <ms> gets its own report (`[spike] t=... ms frame`: its samples by guest function / host symbol, with call chains when `VCS_PROFILE_CALLERS` matches); `VCS_PROFILE_THREAD` may list several threads (`GameThread,RenderWorker,GsStage`) |
 | `PS2X_WAIT_LOG=<ms>` | the EE scheduler logs waits longer than <ms> (pacing the EE clock to a deadline, or idle) with every guest thread's state, wait reason and pc / ra |
 | `VCS_NATIVE_INFLATE=0`, `VCS_NATIVE_INFLATE_VERIFY=1`, `VCS_NATIVE_INFLATE_LOG=1` | zlib's inflate_fast recompiled as before; native decode compared with the original's output; counts, time and slowest call every 10 s |
+| `VCS_INFLATE_CACHE=0`, `VCS_INFLATE_CACHE_VERIFY=1`, `VCS_INFLATE_CACHE_MB=<n>`, `VCS_INFLATE_CACHE_FILE=<path>` | every zlib call decoded, as before 2026-11-27 (default: a call made before played back, kept across sessions in `<data>/cache/inflate_cache.bin`); verify: each playback decoded anyway and compared; the bound (default 256); another file |
+| `VCS_RSL_RASTER_REF=0`, `VCS_RSL_RASTER_REF_VERIFY=1`, `VCS_RSL_RASTER_REF_MB=<n>` | a prefix's raster uploads copied into the arena at every kick, as before 2026-11-27 (default: one shared copy per raster while its pages are unchanged); verify: every reuse compared with guest RAM; the copies' bound (default 64, two generations) |
 | `VCS_NATIVE_MODEL_INDEX=0` | MAIN.SCM's model-id search (`FUN_00255188`) recompiled as before |
 | `PS2X_VAG_DECODE=1` | the upstream VAG-to-PCM decode of sound files read through fio (for an unused playback path) as before |
 | `PS2X_HW_DECODE_FAST=0` | textures decoded from their upload through the GS swizzle per texel even when the upload has the texture's own layout |

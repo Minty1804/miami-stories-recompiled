@@ -21,6 +21,7 @@
 #include <unordered_map>
 #include <unordered_set>
 #include <string>
+#include <thread>
 #include <utility>
 #include <vector>
 #include "runtime/ps2_host_std.h"
@@ -95,6 +96,7 @@ namespace vcs::rslworld
             uint32_t refAt = 0, refCount = 0;        // step 5b: its reference ops (the frame's / the table's refs)
             uint32_t prefixRastersAt = 0, prefixRasterCount = 0; // step 5b: raster uploads in its prefix (itemRasters)
             bool continued = false;                  // step 5f: the next item runs right after it (no tag of its own)
+            uint32_t segAt = 0, segCount = 0;        // VCS_RSL_RASTER_REF: its prefix's raster uploads by reference (rasterSegs)
         };
         // step 5b: a REF the item stands for - its two VIFcodes and the payload in guest RAM, copied at the kick (when the DMA
         // would read it) into the item's VIF bytes at `pos` (the inline bytes before it)
@@ -122,6 +124,15 @@ namespace vcs::rslworld
             std::vector<uint8_t> arena;     // their VIF bytes and blocks
             std::vector<RasterInBlock> itemRasters;
             std::vector<RefOp> refs;        // step 5b: the items' reference ops, by Item::refAt
+            // [Minty1804 fork] VCS_RSL_RASTER_REF (FORK_IMPORTS 66): a prefix's raster upload by reference - its pixels
+            // go after byte `at` of the item's prefix (which holds the bytes before and after them, not the pixels)
+            struct RasterSeg
+            {
+                uint32_t at, address, bytes;
+                uint64_t id;
+                std::shared_ptr<const std::vector<uint8_t>> pixels;
+            };
+            std::vector<RasterSeg> rasterSegs; // by Item::segAt
             uint32_t chainBytes = 0;        // the copied chain's size
             uint32_t itemFrame = 0;         // the frame whose items these are (g_itemFrame)
             uint32_t withdrawn = 0;         // the worker's latest batch of withdrawn confirmations this kick had applied
@@ -210,6 +221,7 @@ namespace vcs::rslworld
         struct Recording
         {
             uint64_t hash = 0;
+            uint64_t id = 0; // its DIRECT data's name for the GS stage's image buffers (gsSetImmutableImageSource): new each recording
             uint32_t mode = 0, cycle = 0; // VIF state the UNPACK results depend on
             // a block the game rebuilds every frame (changed bytes three times running) or one not replayable: processed
             // by the packet path for the next `skip` hits, without hashing or recording
@@ -491,6 +503,13 @@ namespace vcs::rslworld
             uint64_t blocks = 0, replayed = 0, recorded = 0, notReplayable = 0, changing = 0;
         } g_stats[KindCount];
         uint64_t g_packets = 0, g_verifySame = 0, g_verifyDiffer = 0, g_unmarked = 0, g_rasterMarks = 0;
+        // the census for FORK_IMPORTS 66 (texture pixels by reference): a recording's DIRECT data replayed (worker), raster
+        // pixels a prefix's REFs copied into the arena at the kick (game thread)
+        uint64_t g_directReplayBytes = 0, g_directReplays = 0;
+        std::atomic<uint64_t> g_prefixRasterBytes{0}, g_prefixRasters{0};
+        // VCS_RSL_RASTER_REF's counts, handed over by the game thread at each kick for the log
+        std::atomic<uint64_t> g_rasterRefReused{0}, g_rasterRefReusedBytes{0}, g_rasterRefCopied{0}, g_rasterRefCopiedBytes{0};
+        std::atomic<uint64_t> g_rasterRefGenerations{0}, g_rasterRefVerifyDiffer{0};
         std::map<const char *, uint64_t> g_refusals;
         auto g_reportAt = ps2x::hostNow();
 
@@ -520,6 +539,8 @@ namespace vcs::rslworld
         // process the block as the packet path would, recording what it does
         void record(PS2Memory &memory, const uint8_t *bytes, uint32_t size, Recording &rec)
         {
+            static uint64_t recordings = 0; // (the processing thread)
+            rec.id = ++recordings;
             rec.ops.clear();
             rec.mode = memory.vif1_regs.mode;
             rec.cycle = memory.vif1_regs.cycle;
@@ -557,7 +578,15 @@ namespace vcs::rslworld
                 {
                     if (op.rasterBytes) // the texture keeps its name when its upload comes from a recording
                         gsHwSetUploadSource(op.rasterAddress, op.rasterBytes);
+                    ++g_directReplays;
+                    g_directReplayBytes += op.data.size();
+                    // [Minty1804 fork] FORK_IMPORTS 66: the recording's bytes do not change while it lives (a new
+                    // recording has a new id), so its IMAGE data is found again by (id, op) without a hash; bit 63 keeps
+                    // these apart from the raster copies' ids
+                    gsSetImmutableImageSource(op.data.data(), op.data.size(),
+                                              (1ull << 63) | (rec.id << 20) | static_cast<uint64_t>(&op - rec.ops.data()));
                     memory.submitVif1DirectData(op.data.data(), op.qwords, op.directHl);
+                    gsSetImmutableImageSource(nullptr, 0u, 0u);
                 }
                 else
                 {
@@ -669,6 +698,19 @@ namespace vcs::rslworld
             }
             std::fprintf(stderr, "[rsl-world] %llu packets replayed, %llu marks without a length, %llu raster uploads named; %zu recordings\n",
                          (unsigned long long)g_packets, (unsigned long long)g_unmarked, (unsigned long long)g_rasterMarks, g_recordings.size());
+            std::fprintf(stderr, "[rsl-world] texture pixels: %llu DIRECTs replayed from recordings (%llu KB); %llu rasters copied "
+                                 "into prefixes at the kick (%llu KB); by reference (VCS_RSL_RASTER_REF): %llu reused (%llu KB), "
+                                 "%llu copied (%llu KB), %llu generations, %llu changed with their pages unchanged\n",
+                         (unsigned long long)g_directReplays, (unsigned long long)(g_directReplayBytes >> 10),
+                         (unsigned long long)g_prefixRasters.exchange(0, std::memory_order_relaxed),
+                         (unsigned long long)(g_prefixRasterBytes.exchange(0, std::memory_order_relaxed) >> 10),
+                         (unsigned long long)g_rasterRefReused.exchange(0, std::memory_order_relaxed),
+                         (unsigned long long)(g_rasterRefReusedBytes.exchange(0, std::memory_order_relaxed) >> 10),
+                         (unsigned long long)g_rasterRefCopied.exchange(0, std::memory_order_relaxed),
+                         (unsigned long long)(g_rasterRefCopiedBytes.exchange(0, std::memory_order_relaxed) >> 10),
+                         (unsigned long long)g_rasterRefGenerations.load(std::memory_order_relaxed),
+                         (unsigned long long)g_rasterRefVerifyDiffer.load(std::memory_order_relaxed));
+            g_directReplays = g_directReplayBytes = 0;
             // the bound (issue 115): totals since the start, not per report
             std::fprintf(stderr, "[rsl-world] memory: recordings hold %.1f MB (limit %zu MB); dropped %llu (%.1f MB) in %llu sweeps, "
                                  "%llu of them recorded again later, %llu kept for being used in time; slowest sweep %.2f ms, slice "
@@ -886,7 +928,24 @@ namespace vcs::rslworld
                 t_blockBytes = it.prefixBytes;
                 t_blockRasters = it.prefixRasterCount ? &table->itemRasters[it.prefixRastersAt] : nullptr;
                 t_blockRasterCount = it.prefixRasterCount;
-                memory.processVIF1Data(t_block, it.prefixBytes);
+                if (!it.segCount)
+                    memory.processVIF1Data(t_block, it.prefixBytes);
+                else // VCS_RSL_RASTER_REF: up to each upload's two VIFcodes, its pixels from the shared copy, the rest
+                {
+                    uint32_t done = 0;
+                    for (uint32_t i = it.segAt; i < it.segAt + it.segCount; ++i)
+                    {
+                        const ChainTable::RasterSeg &seg = table->rasterSegs[i];
+                        memory.processVIF1Data(t_block + done, seg.at - done); // ends with the DIRECT, its data not there
+                        done = seg.at;
+                        gsHwSetUploadSource(seg.address, seg.bytes); // (what onDirect does for the pixels in the arena)
+                        ++g_rasterMarks;
+                        gsSetImmutableImageSource(seg.pixels->data(), seg.pixels->size(), seg.id); // found again by id
+                        memory.processVIF1Data(seg.pixels->data(), seg.bytes); // the VIF goes on with the cut-off DIRECT
+                        gsSetImmutableImageSource(nullptr, 0u, 0u);
+                    }
+                    memory.processVIF1Data(t_block + done, it.prefixBytes - done);
+                }
                 t_block = nullptr;
                 t_blockBytes = 0;
                 t_blockRasters = nullptr;
@@ -2155,6 +2214,113 @@ namespace vcs::rslworld
             g_itemCheck.armed = true;
         }
 
+        // [Minty1804 fork] VCS_RSL_RASTER_REF (default on, =0: copied at every kick as before; after NicoWayne95's LCS Recomp
+        // v0.3.0, FORK_IMPORTS 66). The items' prefixes send texture uploads by REF (FUN_003298D8's pixels), and their
+        // payloads were copied into the arena at every kick - on the game thread, the same rasters every frame: ~133 MB/s
+        // on the cruise route (~2 MB a frame at 60 fps), then hashed again on the render worker. Now each raster (address,
+        // size) keeps one immutable copy with its pages' write-watch generations; while they are unchanged an item takes
+        // that copy by reference (no copy, and the worker finds its IMAGE buffer again by the copy's id without hashing).
+        // Two generations bounded by VCS_RSL_RASTER_REF_MB (default 64; keyed by guest address, so a bound is a must -
+        // GitHub issue 115): when the current one passes half of it, it becomes the old one, whose copies a hit takes back,
+        // and the one before is let go (on a thread of its own; copies still in a queued table live on in it). Off with
+        // write watch off and under VCS_RSL_VERIFY / VCS_RSL_ITEMS_VERIFY (they compare the arena's bytes).
+        // VCS_RSL_RASTER_REF_VERIFY=1: every reuse compared with guest RAM (a difference is logged and copied anew).
+        struct RasterCopy
+        {
+            std::shared_ptr<const std::vector<uint8_t>> bytes;
+            uint64_t id = 0;
+            std::vector<std::pair<uint32_t, uint32_t>> pages; // page, its generation when copied
+        };
+        struct RasterCopies
+        {
+            std::unordered_map<uint64_t, RasterCopy> now, old;
+            size_t bytes = 0; // the current generation's
+            uint64_t nextId = 0, reused = 0, copied = 0, reusedBytes = 0, copiedBytes = 0, verifyDiffer = 0, generations = 0;
+        } g_rasterCopies; // game thread
+
+        bool rasterRefOn()
+        {
+            static const bool on = !(std::getenv("VCS_RSL_RASTER_REF") && *std::getenv("VCS_RSL_RASTER_REF") == '0');
+            return on && ps2writewatch::enabled() && !g_verify && !g_itemVerify;
+        }
+
+        struct RasterRefCopy // what an item takes: the shared copy and its id (by value: the maps' generations move)
+        {
+            std::shared_ptr<const std::vector<uint8_t>> bytes;
+            uint64_t id = 0;
+        };
+
+        RasterRefCopy rasterCopy(uint32_t addr, uint32_t bytes)
+        {
+            static const bool verify = std::getenv("VCS_RSL_RASTER_REF_VERIFY") != nullptr;
+            static const size_t limit = [] {
+                const char *e = std::getenv("VCS_RSL_RASTER_REF_MB");
+                return static_cast<size_t>(e && *e ? std::strtoul(e, nullptr, 10) : 64ul) << 20;
+            }();
+            if ((addr & 0xF0000000u) == 0x70000000u || bytes == 0u) // scratchpad: not watched
+                return {};
+            addr &= kRamMask;
+            if (bytes > kRamMask + 1u - addr)
+                return {};
+            RasterCopies &c = g_rasterCopies;
+            const uint64_t key = (uint64_t(addr) << 32) | bytes;
+            auto it = c.now.find(key);
+            if (it == c.now.end())
+                if (const auto o = c.old.find(key); o != c.old.end())
+                {
+                    it = c.now.emplace(key, std::move(o->second)).first; // back into the current generation
+                    c.old.erase(o);
+                    c.bytes += it->second.bytes->size();
+                }
+            if (it != c.now.end())
+            {
+                RasterCopy &copy = it->second;
+                bool fresh = true;
+                for (const auto &[page, gen] : copy.pages)
+                    if (!ps2writewatch::unchangedSince(page, gen))
+                    {
+                        fresh = false;
+                        break;
+                    }
+                if (fresh && verify && std::memcmp(copy.bytes->data(), g_rdram + addr, bytes) != 0)
+                {
+                    if (++c.verifyDiffer <= 8u)
+                        std::fprintf(stderr, "[rsl-world] raster ref verify: %08x (%u bytes) changed with its pages unchanged\n",
+                                     addr, bytes);
+                    fresh = false;
+                }
+                if (fresh)
+                {
+                    ++c.reused;
+                    c.reusedBytes += bytes;
+                    return {copy.bytes, copy.id};
+                }
+                c.bytes -= copy.bytes->size();
+                c.now.erase(it);
+            }
+            if (c.bytes + bytes > limit / 2u)
+            {
+                ++c.generations;
+                auto gone = std::move(c.old);
+                c.old = std::move(c.now);
+                c.now = {};
+                c.bytes = 0;
+                if (!gone.empty())
+                    std::thread([g = std::move(gone)]() mutable { g.clear(); }).detach();
+            }
+            RasterCopy copy;
+            copy.bytes = std::make_shared<const std::vector<uint8_t>>(g_rdram + addr, g_rdram + addr + bytes);
+            copy.id = (1ull << 62) | ++c.nextId; // (bit 63: the recordings' DIRECT data)
+            for (uint32_t page = addr >> ps2writewatch::kPageShift; page <= (addr + bytes - 1u) >> ps2writewatch::kPageShift; ++page)
+                copy.pages.push_back({page, ps2writewatch::generation(page)});
+            ++c.copied;
+            c.copiedBytes += bytes;
+            c.bytes += bytes;
+            const RasterRefCopy out{copy.bytes, copy.id};
+            c.now.emplace(key, std::move(copy));
+            return out;
+        }
+
         // at the kick, after the write watch's fold: each item's block skipped (unchanged since a confirmed copy) or copied
         // from guest RAM, as the walker would for the draw's tag
         void resolveItems(ChainTable &table)
@@ -2174,11 +2340,20 @@ namespace vcs::rslworld
                     it.refCount = 0;
                     continue;
                 }
-                // built in place at the arena's end (one copy of each payload, as the walker's)
+                // built in place at the arena's end (one copy of each payload, as the walker's; a raster's by reference)
                 it.prefixRastersAt = static_cast<uint32_t>(table.itemRasters.size());
+                thread_local std::vector<RasterRefCopy> byRef; // per reference: its shared copy, if it goes by one
+                byRef.clear();
+                const bool rasterRef = g_rasters && rasterRefOn();
                 size_t bytes = it.prefixBytes;
                 for (uint32_t r = it.refAt; r < it.refAt + it.refCount; ++r)
-                    bytes += 8u + size_t(table.refs[r].qwc) * 16u;
+                {
+                    const RefOp &op = table.refs[r];
+                    const bool raster = g_rasters && op.qwc && ((op.code[1] >> 24) & 0x7Eu) == 0x50u && (op.code[1] & 0xFFFFu) == op.qwc;
+                    byRef.push_back(raster && rasterRef ? rasterCopy(op.addr, op.qwc * 16u) : RasterRefCopy{});
+                    bytes += 8u + (byRef.back().bytes ? 0u : size_t(op.qwc) * 16u);
+                }
+                it.segAt = static_cast<uint32_t>(table.rasterSegs.size());
                 const size_t start = table.arena.size();
                 table.arena.resize(start + bytes);
                 uint8_t *out = table.arena.data() + start;
@@ -2193,14 +2368,28 @@ namespace vcs::rslworld
                     done = op.pos;
                     std::memcpy(out + at, op.code, 8);
                     at += 8u;
+                    if (RasterRefCopy &ref = byRef[r - it.refAt]; ref.bytes) // VCS_RSL_RASTER_REF: its pixels stay in the copy
+                    {
+                        table.rasterSegs.push_back({static_cast<uint32_t>(at), op.addr & kRamMask, op.qwc * 16u, ref.id,
+                                                    std::move(ref.bytes)});
+                        continue;
+                    }
                     // a raster upload (as observe names them): DIRECT / DIRECTHL of the REF's own size
                     if (g_rasters && op.qwc && ((op.code[1] >> 24) & 0x7Eu) == 0x50u && (op.code[1] & 0xFFFFu) == op.qwc)
+                    {
                         table.itemRasters.push_back({static_cast<uint32_t>(at), op.addr & kRamMask, op.qwc * 16u});
+                        if (g_log)
+                        {
+                            g_prefixRasters.fetch_add(1u, std::memory_order_relaxed);
+                            g_prefixRasterBytes.fetch_add(op.qwc * 16u, std::memory_order_relaxed);
+                        }
+                    }
                     std::memcpy(out + at, g_rdram + (op.addr & kRamMask), op.qwc * 16u);
                     at += op.qwc * 16u;
                 }
                 std::memcpy(out + at, inl + done, it.prefixBytes - done);
                 it.prefixRasterCount = static_cast<uint32_t>(table.itemRasters.size()) - it.prefixRastersAt;
+                it.segCount = static_cast<uint32_t>(table.rasterSegs.size()) - it.segAt;
                 it.prefixAt = static_cast<uint32_t>(start);
                 it.prefixBytes = static_cast<uint32_t>(bytes);
             }
@@ -2825,6 +3014,17 @@ namespace vcs::rslworld
                     g_arenaKicked.clear();
                     const auto t0 = ps2x::hostNow();
                     resolveItems(g_building);
+                    if (g_log) // VCS_RSL_RASTER_REF's counts for the worker's report
+                    {
+                        RasterCopies &rc = g_rasterCopies;
+                        g_rasterRefReused.fetch_add(rc.reused, std::memory_order_relaxed);
+                        g_rasterRefReusedBytes.fetch_add(rc.reusedBytes, std::memory_order_relaxed);
+                        g_rasterRefCopied.fetch_add(rc.copied, std::memory_order_relaxed);
+                        g_rasterRefCopiedBytes.fetch_add(rc.copiedBytes, std::memory_order_relaxed);
+                        g_rasterRefGenerations.store(rc.generations, std::memory_order_relaxed);
+                        g_rasterRefVerifyDiffer.store(rc.verifyDiffer, std::memory_order_relaxed);
+                        rc.reused = rc.reusedBytes = rc.copied = rc.copiedBytes = 0;
+                    }
                     const double ms = std::chrono::duration<double, std::milli>(ps2x::hostNow() - t0).count();
                     g_chainResolveMs = ms;
                     static const bool slowLog = std::getenv("VCS_RSL_SLOW_LOG") != nullptr;

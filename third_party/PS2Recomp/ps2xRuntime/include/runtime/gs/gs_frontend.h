@@ -124,6 +124,10 @@ public:
     // register by register; the GS registers end as processGIFPacket leaves them. false: not that shape, or the backend
     // declined - send it with processGIFPacket.
     bool submitPackedKick(const uint8_t *data, uint32_t sizeBytes);
+    // [gta-recomp] PS2X_GS_IMAGE_REF (after NicoWayne95's LCS Recomp v0.3.0, FORK_IMPORTS 66): render worker, an IMAGE
+    // packet (its tag, then `bytes` of pixels) to the GS stage by reference to a buffer kept by content - no copy into
+    // the stage's ring, the pixels hashed once. False: not taken (no GS stage, too small) - send the packet as usual.
+    bool tryQueueImagePacket(uint64_t tag, const uint8_t *data, uint32_t bytes);
     void uploadImageNative(uint64_t bitbltbuf,
                            uint64_t trxpos,
                            uint64_t trxreg,
@@ -133,7 +137,10 @@ public:
     void writeRegister(uint8_t regAddr, uint64_t value);
     // [gta-recomp] Packet-level HLE: write PRIM as the skipped kick's GIFtag would, then hand the draw to the backend.
     // False when the backend cannot draw it (nothing changed then).
-    bool submitNative(uint64_t prim, const GSNativeDraw &draw);
+    // [gta-recomp] mesh: the draw's vertices (draw.vertices points into it) kept alive by reference while the draw waits
+    // for the GS stage, instead of copied into its ring (VCS_HLE_MESH_SHARE: the rigid lit meshes, vcs_hle_world.cpp)
+    bool submitNative(uint64_t prim, const GSNativeDraw &draw,
+                      const std::shared_ptr<const std::vector<uint8_t>> *mesh = nullptr);
 
     // [gta-recomp] the GS stage takes / drops the state lock around a run of its records (gs_frontend.cpp, gsHoldRecords)
     void lockStateForStage() { m_stateMutex.lock(); }

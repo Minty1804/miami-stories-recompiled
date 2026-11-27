@@ -10,8 +10,13 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <string>
+#include <unordered_map>
 #include <vector>
 #include "runtime/ps2_host_std.h"
+
+#define XXH_INLINE_ALL
+#include "xxhash.h" // the decode cache's keys
 
 namespace
 {
@@ -435,6 +440,272 @@ namespace
         }
     }
 
+    // ---- the decode cache (VCS_INFLATE_CACHE; NicoWayne95's LCS Recomp v0.3.0, FORK_IMPORTS 65) ------------------------
+    // A call's result depends only on what it reads: the input bits from next_in (and the hold), the code tables, the
+    // output already written before next_out that a match can reach (32 KB), the sliding window, and where it has to stop
+    // (avail_out / avail_in). Those keyed - the input by its first 64 bytes (the game may still be loading the file behind
+    // what a call reads), then all of what the call consumed checked on a hit - a call made before is played back: its
+    // output copied, the stream's state set as the decode left it. The level swap's ~150 calls (~5 MB, ~20 ms of its
+    // ~40 ms frame, PERFORMANCE.md 24) and the streamed sectors that come again are the ones that repeat.
+    // VCS_INFLATE_CACHE=0 off; VCS_INFLATE_CACHE_VERIFY=1: every hit decoded as well and compared (and the decode used
+    // when they differ); VCS_INFLATE_CACHE_MB (default 256): emptied above that; its counts in VCS_NATIVE_INFLATE_LOG=1's lines.
+    // Kept across runs in <data>/cache/inflate_cache.bin (vcs::setInflateCacheFile; decompressed game data, in the
+    // player's data folder like the staged ELF - never in the repository).
+    struct CachedCall
+    {
+        uint64_t consumedHash = 0;
+        // why the decode stopped: at avail_out's limit (bit 0) / avail_in's (bit 1) - then a play-back needs the same
+        // value - or at the block's end (then any avail_out / avail_in at least as large as what it took will do: the
+        // game's avail_out is the room left in its buffer and can differ from run to run)
+        uint32_t recAvailOut = 0, recAvailIn = 0;
+        uint8_t stop = 0;
+        uint32_t consumed = 0;
+        std::vector<uint8_t> output;
+        uint64_t hold = 0;
+        uint32_t bits = 0;
+        bool endOfBlock = false;
+    };
+    std::unordered_map<uint64_t, CachedCall> g_cache; // game thread
+    size_t g_cacheBytes = 0;
+    uint64_t g_cacheHits = 0, g_cacheMisses = 0, g_cacheVerifyDiffer = 0;
+    bool g_cacheDirty = false;
+    std::string g_cacheFile; // empty: not kept across runs
+    constexpr uint32_t kCacheMagic = 0x31464E56u; // 'VNF1'
+
+    bool cacheOn()
+    {
+        static const bool on = [] {
+            const char *e = std::getenv("VCS_INFLATE_CACHE");
+            return !(e && *e == '0');
+        }();
+        return on;
+    }
+
+    uint64_t hashBytes(const uint8_t *p, size_t n) { return XXH3_64bits(p, n); }
+    uint64_t mix64(uint64_t h, uint64_t v)
+    {
+        h ^= v + 0x9E3779B97F4A7C15ull + (h << 6) + (h >> 2);
+        return h * 0xFF51AFD7ED558CCDull;
+    }
+
+    void saveCache()
+    {
+        if (!g_cacheDirty || g_cacheFile.empty())
+            return;
+        const std::string tmp = g_cacheFile + ".tmp";
+        std::FILE *f = std::fopen(tmp.c_str(), "wb");
+        if (!f)
+            return;
+        bool ok = true;
+        auto put = [&](const void *d, size_t n) { ok = ok && std::fwrite(d, 1, n, f) == n; };
+        const uint32_t head[2] = {kCacheMagic, static_cast<uint32_t>(g_cache.size())};
+        put(head, sizeof(head));
+        for (const auto &[key, c] : g_cache)
+        {
+            const uint32_t size = static_cast<uint32_t>(c.output.size());
+            const uint8_t eob = c.endOfBlock ? 1u : 0u;
+            put(&key, 8);
+            put(&c.consumedHash, 8);
+            put(&c.consumed, 4);
+            put(&c.hold, 8);
+            put(&c.bits, 4);
+            put(&eob, 1);
+            put(&c.recAvailOut, 4);
+            put(&c.recAvailIn, 4);
+            put(&c.stop, 1);
+            put(&size, 4);
+            put(c.output.data(), size);
+        }
+        ok = (std::fclose(f) == 0) && ok;
+        if (ok)
+        {
+            std::remove(g_cacheFile.c_str());
+            ok = std::rename(tmp.c_str(), g_cacheFile.c_str()) == 0;
+        }
+        if (!ok)
+            std::remove(tmp.c_str());
+        else
+            std::fprintf(stderr, "[inflate] cache: %zu calls (%zu MB) kept in %s\n", g_cache.size(), g_cacheBytes >> 20,
+                         g_cacheFile.c_str());
+        g_cacheDirty = false;
+    }
+
+    void loadCache() // at the first call (the boot's loading screen)
+    {
+        static bool loaded = false;
+        if (loaded)
+            return;
+        loaded = true;
+        if (g_cacheFile.empty())
+            return;
+        std::FILE *f = std::fopen(g_cacheFile.c_str(), "rb");
+        if (!f)
+            return;
+        auto get = [&](void *d, size_t n) { return std::fread(d, 1, n, f) == n; };
+        uint32_t head[2] = {};
+        if (get(head, sizeof(head)) && head[0] == kCacheMagic)
+            for (uint32_t i = 0; i < head[1]; ++i)
+            {
+                uint64_t key;
+                CachedCall c;
+                uint8_t eob = 0;
+                uint32_t size = 0;
+                if (!get(&key, 8) || !get(&c.consumedHash, 8) || !get(&c.consumed, 4) || !get(&c.hold, 8) || !get(&c.bits, 4) ||
+                    !get(&eob, 1) || !get(&c.recAvailOut, 4) || !get(&c.recAvailIn, 4) || !get(&c.stop, 1) || !get(&size, 4) ||
+                    size > (64u << 20))
+                    break;
+                c.endOfBlock = eob != 0;
+                c.output.resize(size);
+                if (!get(c.output.data(), size))
+                    break;
+                g_cacheBytes += size;
+                g_cache.emplace(key, std::move(c));
+            }
+        std::fclose(f);
+        std::fprintf(stderr, "[inflate] cache: %zu calls (%zu MB) from %s\n", g_cache.size(), g_cacheBytes >> 20,
+                     g_cacheFile.c_str());
+    }
+
+    // the call's key, 0 when a part of it is outside main RAM (not cached)
+    uint64_t callKey(const uint8_t *ram, uint32_t strm, uint32_t in0, uint32_t out0, uint32_t outBeg, uint32_t availIn)
+    {
+        const uint32_t state = rd32(ram, strm + kState) & 0x1FFFFFFFu;
+        uint64_t hold;
+        std::memcpy(&hold, ram + state + kHold, 8);
+        const uint32_t bits = rd32(ram, state + kBits);
+        const uint32_t wsize = rd32(ram, state + kWsize), whave = rd32(ram, state + kWhave), write = rd32(ram, state + kWrite);
+        const uint32_t window = rd32(ram, state + kWindow) & 0x1FFFFFFFu;
+        const uint32_t lcode = rd32(ram, state + kLencode) & 0x1FFFFFFFu, dcode = rd32(ram, state + kDistcode) & 0x1FFFFFFFu;
+        const uint32_t lbits = rd32(ram, state + kLenbits), dbits = rd32(ram, state + kDistbits);
+        if (lbits > 15u || dbits > 15u || bits > 64u)
+            return 0;
+        // the code tables: a dynamic block's are built in the state's codes[] (root tables and the sub-tables a lookup can
+        // go on to, up to `next` at state + 0x78); the fixed ones are zlib's static tables (root entries only). Only what
+        // was built is hashed - stale entries past it would make the same call look different from run to run.
+        uint32_t lbytes = (1u << lbits) * 4u, dbytes = (1u << dbits) * 4u;
+        uint32_t tableFrom = 0, tableBytes = 0;
+        if (lcode >= state && lcode < state + 0x2000u && dcode >= state && dcode < state + 0x2000u)
+        {
+            const uint32_t next = rd32(ram, state + 0x78u) & 0x1FFFFFFFu;
+            tableFrom = std::min(lcode, dcode);
+            if (next > tableFrom && next <= state + 0x2000u)
+                tableBytes = next - tableFrom;
+            else
+                tableBytes = std::min<uint32_t>(1440u * 4u, state + 0x2000u - tableFrom);
+            lbytes = dbytes = 0u;
+        }
+        const uint32_t prior = std::min<uint32_t>(32768u, out0 - outBeg); // the output a match can reach back into
+        const uint32_t head = std::min<uint32_t>(64u, availIn);
+        const uint32_t windowBytes = std::min(whave, wsize); // the part of the window a match can reach
+        if (ramOffset(lcode, lbytes) == kRamSize || ramOffset(dcode, dbytes) == kRamSize || ramOffset(in0, head) == kRamSize ||
+            (tableBytes && ramOffset(tableFrom, tableBytes) == kRamSize) ||
+            (windowBytes && ramOffset(window, windowBytes) == kRamSize))
+            return 0;
+        uint64_t k = hashBytes(ram + in0, head);
+        k = mix64(k, hold & (bits < 64u ? (uint64_t(1) << bits) - 1u : ~0ull));
+        k = mix64(k, bits | (uint64_t(lbits) << 8) | (uint64_t(dbits) << 16) | (uint64_t(prior) << 32));
+        if (tableBytes)
+            k = mix64(mix64(k, hashBytes(ram + tableFrom, tableBytes)), uint64_t(lcode - tableFrom) | (uint64_t(dcode - tableFrom) << 32));
+        else
+        {
+            k = mix64(k, hashBytes(ram + lcode, lbytes));
+            k = mix64(k, hashBytes(ram + dcode, dbytes));
+        }
+        k = mix64(k, hashBytes(ram + out0 - prior, prior));
+        k = mix64(k, wsize | (uint64_t(whave) << 32));
+        k = mix64(k, write);
+        if (windowBytes)
+            k = mix64(k, hashBytes(ram + window, windowBytes));
+        return k | 1u;
+    }
+
+    // a call made before, played back into r (false: none, or it does not fit this call)
+    bool playBack(uint8_t *rdram, uint64_t key, uint32_t strm, uint32_t start, uint32_t in0, uint32_t out0, uint32_t outBeg,
+                  uint32_t availIn, uint32_t availOut, Result &r)
+    {
+        const auto hit = g_cache.find(key);
+        if (hit == g_cache.end())
+            return false;
+        const CachedCall &c = hit->second;
+        // Where it stopped must be where this call would stop. At avail_out's / avail_in's limit: the same limit. At the
+        // block's end: room for all of it - the loop tests `out < end` (end = next_out + avail_out - 257) and `in < last`
+        // (last = next_in + avail_in - 5) on what zlib has loaded into its hold, up to 8 bytes past what it consumes in
+        // the end (LCS's test, consumed + 6, left that out).
+        const uint32_t produced = static_cast<uint32_t>(c.output.size());
+        const bool outOk = (c.stop & 1u) ? availOut == c.recAvailOut : availOut >= produced + 258u;
+        const bool inOk = (c.stop & 2u) ? availIn == c.recAvailIn : availIn >= c.consumed + 6u + 8u;
+        if (!outOk || !inOk || ramOffset(in0, c.consumed) == kRamSize || ramOffset(out0, produced) == kRamSize ||
+            hashBytes(rdram + in0, c.consumed) != c.consumedHash)
+            return false;
+        static const bool cacheVerify = [] {
+            const char *e = std::getenv("VCS_INFLATE_CACHE_VERIFY");
+            return e && *e && *e != '0';
+        }();
+        if (cacheVerify)
+        {
+            thread_local std::vector<uint8_t> shadow;
+            shadow.assign(rdram + outBeg, rdram + outBeg + start);
+            Result v{};
+            const bool same = decode(rdram, shadow.data(), outBeg, strm, start, v) && v.in - in0 == c.consumed &&
+                              v.out - out0 == produced && v.hold == c.hold && v.bits == c.bits && v.endOfBlock == c.endOfBlock &&
+                              v.availIn == availIn - c.consumed && v.availOut == availOut - produced &&
+                              std::memcmp(shadow.data() + (out0 - outBeg), c.output.data(), produced) == 0;
+            static uint64_t checked = 0;
+            ++checked;
+            if (!same)
+            {
+                if (++g_cacheVerifyDiffer <= 10u)
+                    std::fprintf(stderr, "[inflate] cache verify: a played-back call differs from its decode (in 0x%08x, out 0x%08x, %u bytes)\n",
+                                 in0, out0, produced);
+                return false; // (decoded instead)
+            }
+            if (checked % 200u == 0u)
+                std::fprintf(stderr, "[inflate] cache verify: %llu played-back calls checked, %llu differ\n",
+                             (unsigned long long)checked, (unsigned long long)g_cacheVerifyDiffer);
+        }
+        std::memcpy(rdram + out0, c.output.data(), produced);
+        r.in = in0 + c.consumed;
+        r.out = out0 + produced;
+        r.availIn = availIn - c.consumed;
+        r.availOut = availOut - produced;
+        r.hold = c.hold;
+        r.bits = c.bits;
+        r.endOfBlock = c.endOfBlock;
+        ++g_cacheHits;
+        return true;
+    }
+
+    void keep(const uint8_t *rdram, uint64_t key, uint32_t in0, uint32_t out0, uint32_t availIn, uint32_t availOut, const Result &r)
+    {
+        static const size_t limit = [] {
+            const char *e = std::getenv("VCS_INFLATE_CACHE_MB");
+            return static_cast<size_t>(e && *e ? std::strtoul(e, nullptr, 10) : 256ul) << 20;
+        }();
+        const uint32_t produced = r.out - out0, consumed = r.in - in0;
+        if (g_cacheBytes + produced > limit)
+        {
+            static uint32_t n = 0;
+            if (++n <= 20u || n % 100u == 0u)
+                std::fprintf(stderr, "[inflate] cache emptied at its limit (VCS_INFLATE_CACHE_MB) - %u times\n", n);
+            g_cache.clear();
+            g_cacheBytes = 0;
+        }
+        CachedCall &c = g_cache[key];
+        g_cacheBytes -= c.output.size();
+        c.consumed = consumed;
+        c.consumedHash = hashBytes(rdram + in0, consumed);
+        c.output.assign(rdram + out0, rdram + out0 + produced);
+        c.hold = r.hold;
+        c.bits = r.bits;
+        c.endOfBlock = r.endOfBlock;
+        c.recAvailOut = availOut;
+        c.recAvailIn = availIn;
+        c.stop = static_cast<uint8_t>((!r.endOfBlock && r.availOut < 258u ? 1u : 0u) | (!r.endOfBlock && r.availIn < 6u ? 2u : 0u));
+        g_cacheBytes += produced;
+        ++g_cacheMisses;
+        g_cacheDirty = true;
+    }
+
     void report()
     {
         static auto at = ps2x::hostNow();
@@ -442,6 +713,13 @@ namespace
         if (!g_log || now - at < std::chrono::seconds(10))
             return;
         at = now;
+        if (cacheOn())
+        {
+            std::fprintf(stderr, "[inflate] cache: %llu calls played back, %llu decoded (%zu kept, %zu MB)%s\n",
+                         (unsigned long long)g_cacheHits, (unsigned long long)g_cacheMisses, g_cache.size(), g_cacheBytes >> 20,
+                         g_cacheVerifyDiffer ? " - VERIFY FOUND DIFFERENCES" : "");
+            g_cacheHits = g_cacheMisses = 0;
+        }
         std::fprintf(stderr, "[inflate] %llu calls natively, %.1f MB out in %.1f ms (slowest call %.2f ms, %u bytes), %llu to the original%s",
                      (unsigned long long)g_calls.exchange(0), g_bytes.exchange(0) / 1048576.0, g_ms, g_maxMs, g_maxBytes,
                      (unsigned long long)g_fallbacks.exchange(0), g_verify ? "" : "\n");
@@ -521,11 +799,23 @@ namespace
                              (unsigned long long)differ);
         }
         const auto t0 = ps2x::hostNow();
-        if (!decode(rdram, rdram, 0u, strm, start, r)) // bad data: zlib's error path is the original's (it redoes the call
-        {                                              // from the same input - nothing of the state was written)
-            ++g_fallbacks;
-            g_original(rdram, ctx, runtime);
-            return;
+        const uint32_t in0 = nextIn & 0x1FFFFFFFu, out0 = nextOut & 0x1FFFFFFFu;
+        uint64_t key = 0;
+        if (cacheOn())
+        {
+            loadCache();
+            key = callKey(rdram, strm, in0, out0, outBeg, availIn);
+        }
+        if (!(key && playBack(rdram, key, strm, start, in0, out0, outBeg, availIn, availOut, r)))
+        {
+            if (!decode(rdram, rdram, 0u, strm, start, r)) // bad data: zlib's error path is the original's (it redoes the
+            {                                              // call from the same input - nothing of the state was written)
+                ++g_fallbacks;
+                g_original(rdram, ctx, runtime);
+                return;
+            }
+            if (key)
+                keep(rdram, key, in0, out0, availIn, availOut, r);
         }
         const uint32_t seg = nextIn & 0xE0000000u, segOut = nextOut & 0xE0000000u; // (the pointers' segment bits kept)
         const uint32_t state = rd32(rdram, strm + kState) & 0x1FFFFFFFu;
@@ -566,5 +856,17 @@ namespace vcs
         g_verify = std::getenv("VCS_NATIVE_INFLATE_VERIFY") != nullptr;
         g_log = g_verify || std::getenv("VCS_NATIVE_INFLATE_LOG") != nullptr;
         runtime.replaceFunction(kInflateFast, &inflateFastHook);
+    }
+
+    void setInflateCacheFile(const std::string &path)
+    {
+        const char *e = std::getenv("VCS_INFLATE_CACHE_FILE");
+        g_cacheFile = e && *e ? std::string(e) : path;
+    }
+
+    void saveInflateCache()
+    {
+        if (cacheOn())
+            saveCache();
     }
 }

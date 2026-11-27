@@ -184,6 +184,19 @@ void gsHwSetTargetFilter(uint32_t fbp, uint32_t fbw, int mode);
 void gsHwSetUploadSource(uint32_t address, uint32_t bytes);
 // [gta-recomp] this thread's upload source, cleared: handed to the GS stage with the next command (gs_frontend.cpp)
 void gsHwTakeUploadSource(uint32_t &address, uint32_t &bytes);
+// [gta-recomp] (after NicoWayne95's LCS Recomp v0.3.0, FORK_IMPORTS 66; PS2X_GS_IMAGE_REF) An IMAGE packet's pixels held
+// by reference: the render worker keeps each texture it sends once, by content, and hands the GS stage the buffer
+// instead of copying it into the ring. The hash of an upload's pixels (the renderer's own, so the worker computes it
+// once for both), and the upload the stage is about to process: its pixels (data, bytes), their hash and the buffer they
+// lie in - the next UploadImage of exactly those bytes on this thread takes the hash instead of hashing again, and a
+// queued (lazy) upload keeps the buffer instead of a copy. nullptr / 0 clears it.
+using GsImageBlob = std::shared_ptr<const std::vector<uint8_t>>;
+uint64_t gsHwUploadHash(const uint8_t *data, uint32_t bytes);
+void gsHwSetKnownUploadHash(const uint8_t *data, uint32_t bytes, uint64_t hash, const GsImageBlob *blob = nullptr);
+// [gta-recomp] (PS2X_GS_IMAGE_SRC_CACHE, FORK_IMPORTS 66) The bytes the render worker is about to send through the VIF
+// lie in an immutable buffer named `id` (an RSL recording's DIRECT data, a raster copy): IMAGE data inside it is found
+// again by (id, offset, size) without hashing it. The id must never name other bytes; nullptr clears it. Render worker.
+void gsSetImmutableImageSource(const uint8_t *base, size_t size, uint64_t id);
 // [gta-recomp] The renderer's texture key of the raster at `address` (the latest made from it), 0 if none. Render thread.
 uint64_t gsHwTextureForRaster(uint32_t address);
 // [gta-recomp] Texture packs (src/game/vcs_texture_pack.cpp; PCSX2's replacement format). When the renderer makes a new

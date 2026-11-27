@@ -101,6 +101,14 @@ PCSX2's region (`-r<w>x<h>-`) and mip-level (`-mip<n>`) file names (skipped and 
   instead of a quarter (fewer buffers released in one frame driving into a new area); texture helper threads follow
   the processor (2 - 6); the EE scheduler's checkpoint takes no lock when nothing is due; the card backup before a save
   is written off the game thread. Each has a switch back (PROGRESS.md's table).
+- Also from NicoWayne95's LCS Recomp v0.3.0 (2026-11-27), the larger ones, re-done on our code: texture pixels go to
+  the GS stage by reference instead of three copies, found again without hashing when they come from a recording or a
+  shared raster copy, and the items' raster uploads are no longer copied at every kick (~2 MB a frame on the game
+  thread); a CLUT load the same as the last one, an upload the GS already holds and an upload over the same layout
+  cost no bookkeeping; vehicles' and props' rigid meshes are built once and shared, with a faster key, a remembered
+  code check and a box clip test; car paint's reflection pass is native (both passes through one vertex program, so
+  no stripes); zlib calls made before are played back, also in the next session (`<data>/cache/inflate_cache.bin`,
+  shorter loads). Each has a switch back and a verify mode (PROGRESS.md's table; FORK_IMPORTS rows 62 - 66).
 
 ## Mods
 

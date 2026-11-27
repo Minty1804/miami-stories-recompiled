@@ -1206,3 +1206,37 @@ vcs.ini (MSAA 2x, aniso 16x, draw distance 300 %, car distance 200 %, traffic 14
 - `memcheck.py --minutes 20`, both from `build\` with the texture pack loaded: before 465 -> 1048 MB (6.1 MB a minute
   over the second half; pack cache 495 MB), after 507 -> 1059 MB (6.0; pack cache 483 MB) - the same. (A test build in
   another folder found no pack and gave 348 -> 621 MB: not comparable.)
+
+### 39. LCS Recomp v0.3.0's performance rows, re-done (2026-11-27)
+
+FORK_IMPORTS rows 62 - 66 (NicoWayne95). Each was checked with its verify on the cruise route (`cruise.py run`, 150 s
+at 144 km/h, 60 fps, hidden). The counts are from those runs.
+
+- **Texture pixels (66).** IMAGE data reaches the GS stage as a reference to a buffer the worker holds by content.
+  Before, each upload's pixels were copied into the VIF packet, into the ring and into the queued upload, then hashed
+  on the stage. Now they are hashed once and copied once when first seen. On the route that is ~70,000 images, ~350
+  MB a second, almost all of them seen before.
+  - **Found without a hash:** ~98% of them come from a recording's DIRECT data (~226 MB/s replayed) or a shared raster
+    copy, which are found again by source without hashing.
+  - **Raster uploads at the kick:** the items' raster uploads were copied into the arena at every kick on the game
+    thread, ~133 MB/s (~2 MB a frame). Now ~95% of those bytes are a reused copy (~1 M reuses against ~20 k new copies
+    every 10 s).
+  - **Verify:** 0 buffers with other data, 0 sources changed, 0 raster copies stale.
+- **GS stage bookkeeping (62).** Per second on the route:
+  - **CLUT loads:** ~13,000 - 28,000 reused without a reload or rehash; their verify (`PS2X_HW_CLUT_REUSE_VERIFY`) found
+    2,203,012 the same and 0 different over the route.
+  - **Uploads:** up to ~3,000 not queued (no-op), and up to ~14,000 replacing the queued one in place. In-place verify:
+    646,826 results the same as the normal path, 0 not.
+- **Rigid meshes (63).** Two thirds of the rigid lit draws (vehicles, props) find their mesh, so no vertices are built
+  and none go through the ring. The other third (~4,500 a second at 144 km/h) bring a mesh not seen before. The box
+  clip test settles ~5% of the skinned clip tests (the rest are near an edge). Verify: 1.35 M shared draws equal to
+  their packet.
+- **Car paint (64).** 408,351 table-0x13 packets on the route: both passes native, the shader's ST the same as the VU
+  kick's on every one. No kicks are built any more (48 bytes a vertex each).
+- **Inflate cache (65).**
+  - **The file:** after one run it held 1,224 calls (42 MB); after the second, 1,709 (58 MB).
+  - **Second launch:** played back 733 calls in its loading and first streaming; 600 were checked, 0 differ.
+  - **Not measured:** the load time saved. Under the verify every playback is decoded anyway.
+- **Not measured yet:** the frame time before and after. A same-build A/B (`bench.py` / `cruise.py` with the switches
+  at 0) is the next check. The kick's resolve (0.25 - 0.45 ms a chain, per window) gave no difference that rose
+  above how much it varies between windows.

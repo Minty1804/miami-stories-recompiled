@@ -32,9 +32,15 @@
 #include <cstdlib>
 #include <cstring>
 #include <map>
+#include <memory>
 #include <string>
+#include <thread>
+#include <unordered_map>
 #include <vector>
 #include "runtime/ps2_host_std.h"
+
+#define XXH_INLINE_ALL
+#include "xxhash.h" // mesh keys, the code checks' memo
 
 namespace
 {
@@ -136,11 +142,34 @@ namespace
         return f;
     }
 
-    uint64_t fnv(const uint8_t *p, uint32_t from, uint32_t to, uint64_t h)
+    uint64_t fnvSlow(const uint8_t *p, uint32_t from, uint32_t to, uint64_t h)
     {
         for (uint32_t i = from; i < to; ++i)
             h = (h ^ p[i]) * 0x100000001B3ull;
         return h;
+    }
+
+    // [Minty1804 fork] VCS_HLE_FNV_MEMO (default on, =0: computed each time; after NicoWayne95's LCS Recomp v0.3.0,
+    // FORK_IMPORTS 63): the resident-code checks hash up to 10 KB of VU1 code byte by byte (one serial multiply per
+    // byte, ~10 us) each time VU1 code memory changed, which it does many times a frame (the game swaps its rigid / lit /
+    // setup images). The few images there are are remembered by content: XXH3 of the same bytes (~0.5 us) finds the FNV
+    // value again - the same value, so the checks against the hashes written in this file are unchanged. Short ranges are
+    // hashed directly.
+    uint64_t fnv(const uint8_t *p, uint32_t from, uint32_t to, uint64_t h)
+    {
+        static const bool memo = !(std::getenv("VCS_HLE_FNV_MEMO") && *std::getenv("VCS_HLE_FNV_MEMO") == '0');
+        if (!memo || to <= from || to - from < 1024u)
+            return fnvSlow(p, from, to, h);
+        thread_local std::unordered_map<uint64_t, uint64_t> memoized;
+        uint64_t key = XXH3_64bits_withSeed(p + from, to - from, h);
+        key ^= (uint64_t(from) | (uint64_t(to) << 32)) * 0x9E3779B97F4A7C15ull;
+        if (const auto it = memoized.find(key); it != memoized.end())
+            return it->second;
+        const uint64_t value = fnvSlow(p, from, to, h);
+        if (memoized.size() > 4096u)
+            memoized.clear();
+        memoized.emplace(key, value);
+        return value;
     }
 
     // A GIF packet of a C++ reproduction to the GS (PATH1): strips / fans recorded at once (GS::submitPackedKick), the
@@ -391,12 +420,60 @@ namespace
         }
     }
 
+    // VCS_HLE_FAST_CLIP (rigidClipTest, litClip): every corner of the box lo..hi inside the view and the guard band by a
+    // margin
+    bool boxInside(const Vec4 (&cm)[4], const Vec4 &guard, const float (&lo)[3], const float (&hi)[3])
+    {
+        for (int corner = 0; corner < 8; ++corner)
+        {
+            Vec4 v;
+            for (int k = 0; k < 3; ++k)
+                v.v[k] = (corner >> k) & 1 ? hi[k] : lo[k];
+            v.v[3] = 1.0f;
+            const Vec4 p = transform(cm, v);
+            const float w = p.v[3];
+            if (!(w > 0.0f))
+                return false;
+            for (int k = 0; k < 3; ++k)
+            {
+                const float m = 1e-4f * (w + std::fabs(p.v[k])) + 1e-6f;
+                if (!(std::fabs(p.v[k]) + m < w && std::fabs(p.v[k] * guard.v[k]) + m < w))
+                    return false;
+            }
+        }
+        return true;
+    }
+
     // clip test on the skinned positions (lit pass 0x0c38: clip matrix 24-27 as is); returns (any, all) flags
     void litClip(const uint8_t *vu, const LitPacket &lp, uint32_t &any, uint32_t &all)
     {
         Vec4 cm[4] = {loadF(vu, 24), loadF(vu, 25), loadF(vu, 26), loadF(vu, 27)};
         const Vec4 guard = loadF(vu, 65);
         any = 0;
+        // [Minty1804 fork] VCS_HLE_FAST_CLIP (default on; after NicoWayne95's LCS Recomp v0.3.0, FORK_IMPORTS 63): every
+        // tested vertex is a skinned one (6 or more) and their box lies inside the view and the guard band by a margin -
+        // then no vertex has a flag (the transform is linear): no flags, without transforming each vertex again.
+        // VCS_HLE_FAST_CLIP_VERIFY=1: the exact test as well, which must find none.
+        static const bool fast = !(std::getenv("VCS_HLE_FAST_CLIP") && *std::getenv("VCS_HLE_FAST_CLIP") == '0');
+        static const bool verify = std::getenv("VCS_HLE_FAST_CLIP_VERIFY") != nullptr;
+        static uint64_t verifySame = 0, verifyDiffer = 0;
+        bool inside = false;
+        if (fast && lp.count >= 6u)
+        {
+            float lo[3] = {1e30f, 1e30f, 1e30f}, hi[3] = {-1e30f, -1e30f, -1e30f};
+            for (uint32_t i = 0; i < lp.count; ++i)
+                for (int k = 0; k < 3; ++k)
+                {
+                    lo[k] = std::min(lo[k], lp.pos[i][k]);
+                    hi[k] = std::max(hi[k], lp.pos[i][k]);
+                }
+            inside = boxInside(cm, guard, lo, hi);
+            if (inside && !verify)
+            {
+                all = 0u;
+                return;
+            }
+        }
         all = 0xFFFu;
         for (uint32_t i = 0; i < std::max(lp.count, 6u); ++i)
         {
@@ -412,6 +489,17 @@ namespace
             const uint32_t f = (clipFlags(g, pc.v[3]) << 6) | clipFlags(pc, pc.v[3]);
             any |= f;
             all &= f;
+        }
+        if (inside) // (VCS_HLE_FAST_CLIP_VERIFY)
+        {
+            const bool same = any == 0u && all == 0u;
+            ++(same ? verifySame : verifyDiffer);
+            if (!same && verifyDiffer <= 8u)
+                std::fprintf(stderr, "[hle-clip] verify: skinned box inside, but the vertices have flags (any %03x all %03x)\n",
+                             any, all);
+            if ((verifySame + verifyDiffer) % 20000u == 0u)
+                std::fprintf(stderr, "[hle-clip] verify (skinned): %llu boxes as the vertices, %llu not\n",
+                             (unsigned long long)verifySame, (unsigned long long)verifyDiffer);
         }
     }
 
@@ -1913,8 +2001,23 @@ namespace
 
     int g_callerRounding = FE_TONEAREST; // the rounding mode beforeNative found (GS work runs in it)
 
+    // [Minty1804 fork] VCS_HLE_FAST_HASH (default on, =0: the single FNV chain as before; after NicoWayne95's LCS Recomp
+    // v0.3.0, FORK_IMPORTS 63): a mesh key is XXH3 of the qwords as they lie in VU memory (one run, or two where the
+    // buffer wraps), seeded with the key so far. The FNV chain - one serial multiply per 8 bytes over every vertex
+    // (positions, UVs, normals / colours: ~150 qwords a vehicle part, every part, every frame) - was a quarter of a rigid
+    // lit packet's worker time in LCS. Only the keys' values change: they name meshes in the GPU cache and the RSL
+    // recordings' hints (both made by this function, in memory only); nothing compares them with a stored value.
     uint64_t hashQwords(const uint8_t *vu, uint32_t base, uint32_t count, uint64_t h)
     {
+        static const bool fast = !(std::getenv("VCS_HLE_FAST_HASH") && *std::getenv("VCS_HLE_FAST_HASH") == '0');
+        if (fast && count)
+        {
+            const uint32_t start = base & (kQwords - 1u), first = std::min(count, kQwords - start);
+            h = XXH3_64bits_withSeed(vu + size_t(start) * 16u, size_t(first) * 16u, h);
+            if (first < count)
+                h = XXH3_64bits_withSeed(vu, size_t(count - first) * 16u, h);
+            return h;
+        }
         for (uint32_t i = 0; i < count; ++i)
         {
             uint64_t w[2];
@@ -2137,62 +2240,154 @@ namespace
 
     NativeStats g_nativeLit, g_nativeRigid;
 
-    bool drawNativeRigid(const ps2hle::MscalContext &c)
+    // [Minty1804 fork] VCS_HLE_MESH_SHARE (default on, =0: the vertices copied with every draw as before; after
+    // NicoWayne95's LCS Recomp v0.3.0, FORK_IMPORTS 63): a rigid lit mesh (vehicles, props) is built once on the worker
+    // and kept by its content key; its draws hand the GS stage a reference (GS::submitNative's mesh) instead of copying
+    // its vertices (48 bytes each, ~5 KB a part) through the stage's ring every frame, and the stage reads them only when
+    // its GPU cache misses. Bounded by VCS_HLE_MESH_SHARE_MB (default 128; draws still queued keep theirs) in two
+    // generations: when the current one passes half of it, it becomes the old one and the one before is let go (on a thread
+    // of its own); a mesh found in the old one moves back. (Emptied whole at the limit, as LCS does, it was emptied 14
+    // times on the cruise route and every mesh in use was built again after each.) VCS_HLE_MESH_SHARE_VERIFY=1: every hit
+    // builds the vertices anyway and compares.
+    struct RigidMeshCache
     {
-        uint8_t *vu = c.vuData;
-        const IVec4 i47 = loadI(vu, 47), i48 = loadI(vu, 48);
-        const uint32_t top = c.top & 0x3FFu, base = top & static_cast<uint32_t>(i48.v[2]);
-        const uint32_t posBase = static_cast<uint32_t>(i47.v[0]) + base, nrmBase = static_cast<uint32_t>(i47.v[1]) + base,
-                       uvBase = static_cast<uint32_t>(i47.v[2]) + base;
-        const IVec4 header = loadI(vu, posBase - 1u);
-        const uint32_t count = static_cast<uint32_t>(header.v[2]);
-        if (count == 0u || count > 256u)
-            return false;
-        ++g_nativeRigid.packets;
-        Vec4 cm[4];
-        foldMatrix(vu, 24, cm);
-        uint32_t any = 0, all = 0;
-        if ((loadI(vu, 52).v[0] & 0xFFFF) == 0xE9)
+        struct Entry
         {
-            const Vec4 guard = loadF(vu, 65);
-            all = 0xFFFu;
-            for (uint32_t i = 0; i < std::max(count, 6u); ++i)
+            std::shared_ptr<const std::vector<uint8_t>> vertices;
+            float lo[3], hi[3]; // the positions' box in object space (VCS_HLE_FAST_CLIP)
+        };
+        std::unordered_map<uint64_t, Entry> meshes, oldMeshes;
+        size_t bytes = 0; // the current generation's
+        uint64_t hits = 0, made = 0, emptied = 0, verifySame = 0, verifyDiffer = 0;
+        uint64_t boxFast = 0, boxExact = 0, boxVerifySame = 0, boxVerifyDiffer = 0;
+
+        // the entry for a mesh key holding `bytes` of vertices, from either generation; null when there is none
+        const Entry *find(uint64_t key, size_t vertexBytes)
+        {
+            auto it = meshes.find(key);
+            if (it == meshes.end())
             {
-                const Vec4 p = transform(cm, itof(loadI(vu, posBase + i)));
-                Vec4 g;
-                for (int k = 0; k < 4; ++k)
-                    g.v[k] = p.v[k] * guard.v[k];
-                const uint32_t f = (clipFlags(g, p.v[3]) << 6) | clipFlags(p, p.v[3]);
-                any |= f;
-                all &= f;
+                const auto o = oldMeshes.find(key);
+                if (o == oldMeshes.end())
+                    return nullptr;
+                it = meshes.emplace(key, std::move(o->second)).first; // back into the current generation
+                oldMeshes.erase(o);
+                bytes += it->second.vertices->size();
             }
+            return it->second.vertices->size() == vertexBytes ? &it->second : nullptr;
         }
-        if (all != 0u)
+        void add(uint64_t key, Entry e, size_t limit)
         {
-            ++g_nativeRigid.culled;
-            return true;
+            if (bytes + e.vertices->size() > limit / 2u)
+            {
+                if (++emptied <= 20u || emptied % 100u == 0u)
+                    std::fprintf(stderr, "[hle-mesh] rigid mesh cache: a new generation (VCS_HLE_MESH_SHARE_MB) - %llu times\n",
+                                 (unsigned long long)emptied);
+                auto gone = std::move(oldMeshes);
+                oldMeshes = std::move(meshes);
+                meshes = {};
+                bytes = 0;
+                if (!gone.empty()) // tens of thousands of buffers: not on the worker
+                    std::thread([g = std::move(gone)]() mutable { g.clear(); }).detach();
+            }
+            if (const auto it = meshes.find(key); it != meshes.end())
+                bytes -= it->second.vertices->size();
+            bytes += e.vertices->size();
+            meshes[key] = std::move(e);
         }
-        const bool clipped = (any & 0xFC0u) != 0u;
-        GSNativeDraw d;
-        d.kind = GSNativeDraw::VcsLit;
-        d.vertexStride = 48;
-        d.vertexCount = count;
-        d.drawCount = std::min(static_cast<uint32_t>(header.v[3]), count);
+    };
+    thread_local RigidMeshCache t_rigidMeshes;
+
+    bool meshShareOn()
+    {
+        static const bool on = !(std::getenv("VCS_HLE_MESH_SHARE") && *std::getenv("VCS_HLE_MESH_SHARE") == '0');
+        return on;
+    }
+
+    uint64_t rigidMeshKey(const uint8_t *vu, uint32_t posBase, uint32_t uvBase, uint32_t nrmBase, uint32_t count)
+    {
         uint64_t key = 0x52494749ull ^ count;
         key = hashQwords(vu, posBase, count, key);
         key = hashQwords(vu, uvBase, count, key);
         key = hashQwords(vu, nrmBase, count, key);
-        d.meshKey = key;
-        static thread_local std::vector<uint8_t> verts;
-        verts.assign(size_t(count) * 48u, 0);
+        return key;
+    }
+
+    void buildRigidVertices(const uint8_t *vu, uint32_t posBase, uint32_t uvBase, uint32_t nrmBase, uint32_t count,
+                            std::vector<uint8_t> &out)
+    {
+        out.assign(size_t(count) * 48u, 0);
         for (uint32_t i = 0; i < count; ++i)
         {
-            uint8_t *v = verts.data() + size_t(i) * 48u;
+            uint8_t *v = out.data() + size_t(i) * 48u;
             std::memcpy(v, itof(loadI(vu, posBase + i)).v, 12);
             std::memcpy(v + 12, itof(loadI(vu, uvBase + i)).v, 12);
             std::memcpy(v + 24, itof(loadI(vu, nrmBase + i)).v, 12);
         }
-        d.vertices = verts.data();
+    }
+
+    // a rigid lit packet's native draw (vs_lit): mesh, matrices, texture rows, fog, lights. mesh: the shared vertices
+    // (VCS_HLE_MESH_SHARE), else empty and d.vertices the thread's scratch copy. key: the mesh key if known, else 0.
+    void fillRigidDraw(uint8_t *vu, const Vec4 (&cm)[4], uint32_t posBase, uint32_t uvBase, uint32_t nrmBase, uint32_t count,
+                       const IVec4 &header, uint64_t key, GSNativeDraw &d, std::shared_ptr<const std::vector<uint8_t>> &mesh)
+    {
+        mesh.reset();
+        d.kind = GSNativeDraw::VcsLit;
+        d.vertexStride = 48;
+        d.vertexCount = count;
+        d.drawCount = std::min(static_cast<uint32_t>(header.v[3]), count);
+        if (!key)
+            key = rigidMeshKey(vu, posBase, uvBase, nrmBase, count);
+        d.meshKey = key;
+        static thread_local std::vector<uint8_t> verts;
+        if (meshShareOn())
+        {
+            static const bool verify = std::getenv("VCS_HLE_MESH_SHARE_VERIFY") != nullptr;
+            static const size_t limit = [] {
+                const char *e = std::getenv("VCS_HLE_MESH_SHARE_MB");
+                return static_cast<size_t>(e && *e ? std::strtoul(e, nullptr, 10) : 128ul) << 20;
+            }();
+            RigidMeshCache &cache = t_rigidMeshes;
+            if (const RigidMeshCache::Entry *found = cache.find(key, size_t(count) * 48u))
+            {
+                mesh = found->vertices;
+                ++cache.hits;
+                if (verify)
+                {
+                    buildRigidVertices(vu, posBase, uvBase, nrmBase, count, verts);
+                    const bool same = verts == *mesh;
+                    ++(same ? cache.verifySame : cache.verifyDiffer);
+                    if (!same && cache.verifyDiffer <= 8u)
+                        std::fprintf(stderr, "[hle-mesh] verify: shared rigid mesh %016llx differs from its packet\n",
+                                     (unsigned long long)key);
+                }
+            }
+            else
+            {
+                auto made = std::make_shared<std::vector<uint8_t>>();
+                buildRigidVertices(vu, posBase, uvBase, nrmBase, count, *made);
+                RigidMeshCache::Entry e{made, {1e30f, 1e30f, 1e30f}, {-1e30f, -1e30f, -1e30f}};
+                for (uint32_t i = 0; i < count; ++i)
+                {
+                    float p[3];
+                    std::memcpy(p, made->data() + size_t(i) * 48u, 12);
+                    for (int k = 0; k < 3; ++k)
+                    {
+                        e.lo[k] = std::min(e.lo[k], p[k]);
+                        e.hi[k] = std::max(e.hi[k], p[k]);
+                    }
+                }
+                ++cache.made;
+                mesh = made;
+                cache.add(key, std::move(e), limit);
+            }
+            d.vertices = mesh->data();
+        }
+        else
+        {
+            buildRigidVertices(vu, posBase, uvBase, nrmBase, count, verts);
+            d.vertices = verts.data();
+        }
         float *k = d.constants;
         Vec4 m[4];
         foldMatrix(vu, 28, m);
@@ -2222,9 +2417,116 @@ namespace
         putRow(k + 80, L.clamp);
         k[84] = static_cast<float>(L.alpha);
         d.constantCount = 88;
+    }
+
+    // [Minty1804 fork] VCS_HLE_FAST_CLIP (default on, =0: every vertex as before; after NicoWayne95's LCS Recomp v0.3.0,
+    // FORK_IMPORTS 63): whether the kept mesh's object-space box lies inside the view and the guard band by a margin.
+    // Then every vertex does too (the transform is linear, the vertices inside their box), so the per-vertex clip test
+    // would find no flag at all: any = all = 0 without transforming each vertex. Anything else - a corner outside or near
+    // a plane, fewer than 6 vertices (the test reads 6, padding from stale VU memory), a mesh not kept yet - takes the
+    // exact test. VCS_HLE_FAST_CLIP_VERIFY=1: the exact test as well, which must find no flag.
+    bool fastClipOn()
+    {
+        static const bool on = !(std::getenv("VCS_HLE_FAST_CLIP") && *std::getenv("VCS_HLE_FAST_CLIP") == '0');
+        return on && meshShareOn();
+    }
+
+    bool fastClipVerify()
+    {
+        static const bool on = std::getenv("VCS_HLE_FAST_CLIP_VERIFY") != nullptr;
+        return on;
+    }
+
+    // the clip test of a rigid lit packet (0x0c38 on its positions, as clipTest), the kept mesh's box first. key: the
+    // packet's mesh key when the box was looked at (else left 0: fillRigidDraw makes it)
+    void rigidClipTest(const uint8_t *vu, const Vec4 (&cm)[4], uint32_t posBase, uint32_t uvBase, uint32_t nrmBase,
+                       uint32_t count, uint32_t &any, uint32_t &all, uint64_t &key)
+    {
+        any = all = 0;
+        if ((loadI(vu, 52).v[0] & 0xFFFF) != 0xE9)
+            return;
+        const Vec4 guard = loadF(vu, 65);
+        RigidMeshCache &cache = t_rigidMeshes;
+        bool inside = false;
+        if (fastClipOn() && count >= 6u)
+        {
+            key = rigidMeshKey(vu, posBase, uvBase, nrmBase, count);
+            const RigidMeshCache::Entry *found = cache.find(key, size_t(count) * 48u);
+            inside = found && boxInside(cm, guard, found->lo, found->hi);
+        }
+        ++(inside ? cache.boxFast : cache.boxExact);
+        if (inside && !fastClipVerify())
+            return;
+        all = 0xFFFu;
+        for (uint32_t i = 0; i < std::max(count, 6u); ++i)
+        {
+            const Vec4 p = transform(cm, itof(loadI(vu, posBase + i)));
+            Vec4 g;
+            for (int k = 0; k < 4; ++k)
+                g.v[k] = p.v[k] * guard.v[k];
+            const uint32_t f = (clipFlags(g, p.v[3]) << 6) | clipFlags(p, p.v[3]);
+            any |= f;
+            all &= f;
+        }
+        if (inside)
+        {
+            const bool same = any == 0u && all == 0u;
+            ++(same ? cache.boxVerifySame : cache.boxVerifyDiffer);
+            if (!same && cache.boxVerifyDiffer <= 8u)
+                std::fprintf(stderr, "[hle-clip] verify: box inside, but the vertices have flags (any %03x all %03x)\n", any, all);
+        }
+    }
+
+    // VCS_HLE_MESH_LOG=1 (or a _VERIFY of these): the rigid mesh cache and the box test every 10 s (this thread's)
+    void reportRigidMeshes()
+    {
+        static const bool on = std::getenv("VCS_HLE_MESH_LOG") || std::getenv("VCS_HLE_MESH_SHARE_VERIFY") ||
+                               std::getenv("VCS_HLE_FAST_CLIP_VERIFY");
+        if (!on)
+            return;
+        thread_local auto at = ps2x::hostNow();
+        const auto now = ps2x::hostNow();
+        if (now - at < std::chrono::seconds(10))
+            return;
+        at = now;
+        const RigidMeshCache &m = t_rigidMeshes;
+        std::fprintf(stderr, "[hle-mesh] rigid meshes: %llu draws shared, %llu built (%zu kept, %zu KB in the current generation, %llu generations); verify %llu the same, "
+                             "%llu differ; box test: %llu by the box, %llu per vertex; verify %llu as the vertices, %llu not\n",
+                     (unsigned long long)m.hits, (unsigned long long)m.made, m.meshes.size() + m.oldMeshes.size(), m.bytes >> 10,
+                     (unsigned long long)m.emptied, (unsigned long long)m.verifySame, (unsigned long long)m.verifyDiffer,
+                     (unsigned long long)m.boxFast, (unsigned long long)m.boxExact, (unsigned long long)m.boxVerifySame,
+                     (unsigned long long)m.boxVerifyDiffer);
+    }
+
+    bool drawNativeRigid(const ps2hle::MscalContext &c)
+    {
+        uint8_t *vu = c.vuData;
+        const IVec4 i47 = loadI(vu, 47), i48 = loadI(vu, 48);
+        const uint32_t top = c.top & 0x3FFu, base = top & static_cast<uint32_t>(i48.v[2]);
+        const uint32_t posBase = static_cast<uint32_t>(i47.v[0]) + base, nrmBase = static_cast<uint32_t>(i47.v[1]) + base,
+                       uvBase = static_cast<uint32_t>(i47.v[2]) + base;
+        const IVec4 header = loadI(vu, posBase - 1u);
+        const uint32_t count = static_cast<uint32_t>(header.v[2]);
+        if (count == 0u || count > 256u)
+            return false;
+        ++g_nativeRigid.packets;
+        Vec4 cm[4];
+        foldMatrix(vu, 24, cm);
+        uint32_t any = 0, all = 0;
+        uint64_t key = 0;
+        rigidClipTest(vu, cm, posBase, uvBase, nrmBase, count, any, all, key);
+        if (all != 0u)
+        {
+            ++g_nativeRigid.culled;
+            return true;
+        }
+        const bool clipped = (any & 0xFC0u) != 0u;
+        GSNativeDraw d;
+        std::shared_ptr<const std::vector<uint8_t>> mesh;
+        fillRigidDraw(vu, cm, posBase, uvBase, nrmBase, count, header, key, d, mesh);
         const IVec4 tag = loadI(vu, 49);
         const uint64_t tagLo = uint64_t(uint32_t(tag.v[0])) | (uint64_t(uint32_t(tag.v[1])) << 32);
-        if (!ps2hle::gs()->submitNative((tagLo >> 47) & 0x7FFu, d))
+        if (!ps2hle::gs()->submitNative((tagLo >> 47) & 0x7FFu, d, mesh ? &mesh : nullptr))
         {
             ++g_nativeRigid.fallback;
             return false;
@@ -2232,6 +2534,7 @@ namespace
         const int32_t variant = clipped ? 711 : 698;
         std::memcpy(vu + 52u * 16u + 8u, &variant, 4);
         (clipped ? g_nativeRigid.clipped : g_nativeRigid.drawn) += 1;
+        reportRigidMeshes();
         return true;
     }
 
@@ -2323,7 +2626,114 @@ namespace
     struct EnvStats
     {
         uint64_t packets = 0, culled = 0, drawn = 0, fallback = 0, clipped = 0;
+        uint64_t nativePasses = 0, verifySame = 0, verifyDiffer = 0; // (PS2X_HLE_ENV_NATIVE / _VERIFY)
     } g_nativeEnv;
+
+    // [Minty1804 fork] PS2X_HLE_ENV_NATIVE (default on, =0: the kicks as before; after NicoWayne95's LCS Recomp v0.3.0,
+    // FORK_IMPORTS 64): an unclipped table-0x13 packet (car paint, chrome, glass) as two native draws - pass 1 the rigid
+    // lit draw (tag 49), the TEXFLUSH packet at 41.y through the front end, pass 2 the same mesh and constants with the
+    // environment ST made in vs_lit (tag 50: context 2, the environment texture). Both passes go through the same vertex
+    // program, so pass 2's GEQUAL depth test meets pass 1's depth exactly: the stripes of PS2X_HLE_ENV_PASS1=native
+    // (game-internals.md 6g) came from a native pass 1 under a kicked pass 2. Saves building both kicks (48 bytes a vertex
+    // each, VU-exact transform) and sends the mesh by reference. PS2X_HLE_ENV_VERIFY=1: the shader's ST worked out on the
+    // CPU and compared with the VU-exact kick's (S/Q, T/Q).
+    bool drawNativeEnvPasses(const ps2hle::MscalContext &c, uint64_t key)
+    {
+        static const bool verify = std::getenv("PS2X_HLE_ENV_VERIFY") != nullptr;
+        uint8_t *vu = c.vuData;
+        const IVec4 i47 = loadI(vu, 47), i48 = loadI(vu, 48);
+        const uint32_t top = c.top & 0x3FFu, base = top & static_cast<uint32_t>(i48.v[2]);
+        const uint32_t posBase = static_cast<uint32_t>(i47.v[0]) + base, nrmBase = static_cast<uint32_t>(i47.v[1]) + base,
+                       uvBase = static_cast<uint32_t>(i47.v[2]) + base;
+        const IVec4 header = loadI(vu, posBase - 1u);
+        const uint32_t count = static_cast<uint32_t>(header.v[2]);
+        const uint32_t n = static_cast<uint32_t>(header.v[3]) & 0x7FFFu;
+        if (count == 0u || count > 256u || n > count)
+            return false;
+        const uint32_t param = static_cast<uint32_t>(loadI(vu, 41).v[1]) & 0x3FFu;
+        static thread_local std::vector<uint8_t> flush;
+        gifPacketAt(vu, param, flush);
+        if (flush.empty())
+            return false;
+        Vec4 cm[4];
+        foldMatrix(vu, 24, cm);
+        GSNativeDraw d;
+        std::shared_ptr<const std::vector<uint8_t>> mesh;
+        fillRigidDraw(vu, cm, posBase, uvBase, nrmBase, count, header, key, d, mesh);
+        GSNativeDraw d2 = d;
+        float *k = d2.constants;
+        k[85] = 1.0f; // nat[21].y: the environment pass
+        const float scale = bitsToFloat(0x3B800000u); // 0x5b1's I = 1/256 on the rows' x / y (envST)
+        for (uint32_t r = 0; r < 3u; ++r)
+        {
+            Vec4 row = loadF(vu, param + 5u + r);
+            row.v[0] = row.v[0] * scale;
+            row.v[1] = row.v[1] * scale;
+            putRow(k + 88 + r * 4, row);
+        }
+        d2.constantCount = 100;
+        if (verify)
+        {
+            static thread_local std::vector<std::vector<uint8_t>> ref;
+            if (envKicks(vu, c.top, ref) && ref.size() == 3u && ref[2].size() >= 16u + size_t(n) * 48u)
+            {
+                bool same = true;
+                for (uint32_t i = 0; i < n && same; ++i)
+                {
+                    float kick[3];
+                    std::memcpy(kick, ref[2].data() + 16u + size_t(i) * 48u, 12);
+                    const Vec4 nv = itof(loadI(vu, nrmBase + i));
+                    for (int l = 0; l < 2 && same; ++l)
+                    {
+                        const float e = k[88 + l] * nv.v[0] + k[92 + l] * nv.v[1] + k[96 + l] * nv.v[2];
+                        const float want = 0.5f + e, got = kick[2] != 0.0f ? kick[l] / kick[2] : want;
+                        same = std::fabs(want - got) <= 1e-4f * std::max(1.0f, std::fabs(want));
+                    }
+                }
+                ++(same ? g_nativeEnv.verifySame : g_nativeEnv.verifyDiffer);
+                if (!same && g_nativeEnv.verifyDiffer <= 8u)
+                    std::fprintf(stderr, "[hle-env] verify: environment ST differs from the VU's kick (%u vertices)\n", n);
+                if ((g_nativeEnv.verifySame + g_nativeEnv.verifyDiffer) % 20000u == 0u)
+                    std::fprintf(stderr, "[hle-env] verify: %llu packets the same, %llu differ\n",
+                                 (unsigned long long)g_nativeEnv.verifySame, (unsigned long long)g_nativeEnv.verifyDiffer);
+            }
+        }
+        const IVec4 tag49 = loadI(vu, 49), tag50 = loadI(vu, 50);
+        const uint64_t prim49 = ((uint64_t(uint32_t(tag49.v[0])) | (uint64_t(uint32_t(tag49.v[1])) << 32)) >> 47) & 0x7FFu;
+        const uint64_t prim50 = ((uint64_t(uint32_t(tag50.v[0])) | (uint64_t(uint32_t(tag50.v[1])) << 32)) >> 47) & 0x7FFu;
+        if (!ps2hle::gs()->submitNative(prim49, d, mesh ? &mesh : nullptr))
+            return false; // nothing drawn: the caller sends the kicks
+        const int rounding = sseRounding();
+        setSseRounding(g_callerRounding);
+        gsSetPath1Producer(c.startPc, true); // draw sources: a C++ reproduction sends these
+        gsSetCurrentGifPath(1u);
+        sendKick(flush);
+        if (!ps2hle::gs()->submitNative(prim50, d2, mesh ? &mesh : nullptr))
+        {
+            // not expected (the backend takes a kind or not): pass 2 as the VU's kick
+            static thread_local std::vector<std::vector<uint8_t>> kicks;
+            if (envKicks(vu, c.top, kicks) && kicks.size() == 3u)
+                sendKick(kicks[2]);
+        }
+        gsSetCurrentGifPath(3u);
+        setSseRounding(rounding);
+        const int32_t variant = 698; // what the VU leaves at 52.z for an unclipped packet
+        std::memcpy(vu + 52u * 16u + 8u, &variant, 4);
+        ++g_nativeEnv.nativePasses;
+        static const bool log = verify || std::getenv("VCS_HLE_MESH_LOG");
+        thread_local auto at = ps2x::hostNow();
+        if (log && ps2x::hostNow() - at >= std::chrono::seconds(10))
+        {
+            at = ps2x::hostNow();
+            std::fprintf(stderr, "[hle-env] table 0x13: %llu packets, %llu culled, %llu drawn (%llu both passes native), %llu through "
+                                 "the clipper, %llu on the VU1; verify %llu the same, %llu differ\n",
+                         (unsigned long long)g_nativeEnv.packets, (unsigned long long)g_nativeEnv.culled,
+                         (unsigned long long)g_nativeEnv.drawn, (unsigned long long)g_nativeEnv.nativePasses,
+                         (unsigned long long)g_nativeEnv.clipped, (unsigned long long)g_nativeEnv.fallback,
+                         (unsigned long long)g_nativeEnv.verifySame, (unsigned long long)g_nativeEnv.verifyDiffer);
+        }
+        return true;
+    }
 
     bool drawNativeEnv(const ps2hle::MscalContext &c)
     {
@@ -2334,7 +2744,16 @@ namespace
             return false;
         ++g_nativeEnv.packets;
         uint32_t any, all;
-        clipTest(vu, posBase, count, any, all);
+        uint64_t key = 0;
+        {
+            // the box test first (VCS_HLE_FAST_CLIP, as drawNativeRigid's)
+            const IVec4 i47 = loadI(vu, 47), i48 = loadI(vu, 48);
+            const uint32_t base = (c.top & 0x3FFu) & static_cast<uint32_t>(i48.v[2]);
+            Vec4 cm[4];
+            foldMatrix(vu, 24, cm);
+            rigidClipTest(vu, cm, posBase, static_cast<uint32_t>(i47.v[2]) + base, static_cast<uint32_t>(i47.v[1]) + base, count,
+                          any, all, key);
+        }
         if (all != 0u)
         {
             ++g_nativeEnv.culled;
@@ -2372,6 +2791,15 @@ namespace
             const char *e = std::getenv("PS2X_HLE_ENV_PASS1");
             return e && std::strcmp(e, "native") == 0;
         }();
+        static const bool nativePasses = [] { // both passes native (drawNativeEnvPasses)
+            const char *e = std::getenv("PS2X_HLE_ENV_NATIVE");
+            return !(e && *e == '0');
+        }();
+        if (nativePasses && !nativePass1 && drawNativeEnvPasses(c, key))
+        {
+            ++g_nativeEnv.drawn;
+            return true;
+        }
         if (!envKicks(vu, c.top, kicks) || (nativePass1 && !drawNativeRigid(c)))
         {
             ++g_nativeEnv.fallback;

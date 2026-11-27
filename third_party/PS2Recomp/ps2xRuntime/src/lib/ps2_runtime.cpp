@@ -1140,6 +1140,10 @@ bool PS2Runtime::syncCoreSubsystems()
     m_memory.setGifArbiter(&m_gifArbiter);
     // [gta-recomp] the same processing for a PATH2 packet handled in place (PS2Memory::submitGifPacket)
     m_memory.setGifPacketCallback([this](const uint8_t *data, uint32_t size) { m_gs.processGIFPacket(data, size); });
+    // [gta-recomp] a PATH2 IMAGE packet by reference (PS2X_GS_IMAGE_REF, PS2Memory::tryQueuePath2Image)
+    m_memory.setGifImageCallback([this](uint64_t tag, const uint8_t *data, uint32_t bytes) {
+        return m_gs.tryQueueImagePacket(tag, data, bytes);
+    });
     m_memory.setVu1MscalCallback([this](uint32_t startPC, uint32_t top, uint32_t itop)
                                  {
                                      // [gta-recomp] On the render worker the game thread's context is not ours to read or

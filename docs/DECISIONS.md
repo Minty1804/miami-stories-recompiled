@@ -2274,3 +2274,24 @@ down every frame and sends 0 when it ends (game-internals.md 12a), so a held lev
 behaviour, which the authentic-by-default rule keeps. The stuck case it guarded against (a game thread that stops
 sending) is covered by the 1.5 s without a command. Row 60 keeps a deadline at cycle 0, which LCS's early return would
 have skipped (`m_nextDeadlineCycle` 0 also means "none").
+
+## 2026-11-27 - from LCS Recomp v0.3.0: the performance rows 62 - 66, re-done here
+
+The user asked for rows 62 - 66. Each is re-done on our code with a switch back and a verify mode, and each was run
+with its verify on the cruise route (PERFORMANCE.md 39). Where ours differs from LCS's:
+
+- **Car paint (64) native by default, which undoes the 2026-11-06 choice of pass 1 as a kick.** That choice was made
+  because a native pass 1 under a VU-exact pass 2 gave two transforms and stripes (game-internals.md 6g). Now both passes
+  are native through the same vertex program, so their depths are equal by construction. The kicks stay behind
+  `PS2X_HLE_ENV_NATIVE=0`. The verify (the shader's ST against the kick's) is exact on every packet.
+- **The shared rigid meshes (63) and the raster copies (66) keep two generations.** LCS empties them whole at the
+  limit. Emptied whole, the mesh cache was cleared 14 times on one cruise, and each time every mesh in use was built
+  again. With two generations a mesh in use moves back from the old one.
+- **Fast skin (63, `LCS_SKIN_FAST`) is not taken: it does not apply.** Our `skin()` is plain SIMD IEEE arithmetic with no
+  per-operation VU float rules to drop, so DAZ / FTZ would only change results.
+- **The inflate cache's input test (65) is stricter than LCS's.** It needs 8 more bytes than the call consumed, for
+  zlib's bit-buffer look-ahead. The cache file holds decompressed game data, so it lives in the data folder, never in git.
+- **The upload command (66, `PS2X_GS_UPLOAD_CMD`) is not taken.** It sends a recording's header packet (96 bytes: four
+  A+D writes) and its pixels as one stage command. The pixels, which were the cost, already go by reference and are
+  found without a hash. What is left is one small ring record and four register writes per upload, and the stage
+  would need a second way into the transfer registers to keep in step with the packet path.

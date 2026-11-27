@@ -25,6 +25,7 @@
 #include "game/vcs_driveby.h"
 #include "game/vcs_headshots.h"
 #include "game/vcs_aim.h"
+#include "game/vcs_inflate.h"
 #include "game/vcs_fog.h"
 #include "game/vcs_gps.h"
 #include "game/vcs_lod_lights.h"
@@ -1021,6 +1022,9 @@ int main(int argc, char *argv[])
         // PS2X_PIPELINE_CACHE=0 none)
         if (const char *pc = std::getenv("PS2X_PIPELINE_CACHE"); !pc || pc[0] != '0')
             present::setPipelineCache((data / "cache" / "d3d12_pipelines.bin").string());
+        // [Minty1804 fork] the inflate cache across runs (game/vcs_inflate.h; NicoWayne95's LCS Recomp): decompressed game
+        // data, so in the player's data folder like the staged ELF
+        vcs::setInflateCacheFile((data / "cache" / "inflate_cache.bin").string());
         std::string error;
         if (const int code = stageElf(iso, elfPath, error))
         {
@@ -1154,6 +1158,7 @@ int main(int argc, char *argv[])
         vcs::startProfiler(runtime);
         runtime.run();
         ps2_stubs::waitCardBackups(5000); // a card backup still being written finished first (_Exit waits for nothing)
+        vcs::saveInflateCache();          // (likewise: no atexit handler runs)
 #if defined(PS2X_PGO_GEN)
         __llvm_profile_write_file(); // instrumented build: _Exit skips the atexit handler that writes the profile
 #endif

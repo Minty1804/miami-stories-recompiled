@@ -118,7 +118,7 @@ cbuffer Native : register(b1)
 //   11-14 clip-test matrix rows, folded (24-27)
 // VcsLit: 0-3 GS window matrix (28-31), 4-6 texture matrix * 1/255, 7 fog, 8-11 clip-test matrix (24-27),
 //   12-14 light direction rows (lanes = lights), 15-18 light colours * material, 19 ambient * material, 20 clamp,
-//   21.x material alpha
+//   21.x material alpha, 21.y 1 for the environment pass (table 0x13's second kick), 22-24 its rows (x / y * 1/256)
 
 // XYZF2 / STQ / clip planes from the GS window position S and the clip-test position C (shared by the native kinds)
 void nativePosition(float4 S, float4 C, float3 st, inout VSOut o)
@@ -185,7 +185,17 @@ VSOut vs_lit(LitIn i)
     VSOut o = (VSOut)0;
     const float4 S = nat[0] * i.pos.x + nat[1] * i.pos.y + nat[2] * i.pos.z + nat[3];
     const float4 C = nat[8] * i.pos.x + nat[9] * i.pos.y + nat[10] * i.pos.z + nat[11];
-    nativePosition(S, C, nat[4].xyz * i.uv.x + nat[5].xyz * i.uv.y + nat[6].xyz * i.uv.z, o);
+    float3 st = nat[4].xyz * i.uv.x + nat[5].xyz * i.uv.y + nat[6].xyz * i.uv.z;
+    // [Minty1804 fork] the environment pass (stage table 0x13's second kick, VU routine 0x5b1; nat[21].y = 1; after
+    // NicoWayne95's LCS Recomp v0.3.0): ST from the normal through three rows (x / y, pre-scaled by 1/256) plus 0.5, times
+    // the first pass's Q. The position is the first pass's, from the same math, so this pass's GEQUAL depth test passes
+    // over it exactly (vcs_hle_world.cpp drawNativeEnvPasses; PS2X_HLE_ENV_NATIVE)
+    [branch] if (nat[21].y != 0.0)
+    {
+        const float2 e = nat[22].xy * i.nrm.x + nat[23].xy * i.nrm.y + nat[24].xy * i.nrm.z;
+        st = float3((0.5 + e) * st.z, st.z);
+    }
+    nativePosition(S, C, st, o);
     const float4 d = max(nat[12] * i.nrm.x + nat[13] * i.nrm.y + nat[14] * i.nrm.z, 0.0);
     const float4 c = trunc(min(nat[20], nat[15] * d.x + nat[16] * d.y + nat[17] * d.z + nat[18] * d.w + nat[19]));
     o.col = float4(c.rgb, nat[21].x) / 255.0;

@@ -646,16 +646,21 @@ void PS2Memory::submitVif1DirectData(const uint8_t *data, uint32_t qwCount, bool
     if (m_vif1PendingPath2ImageQwc != 0u && qwCount != 0u)
     {
         const uint32_t chunkQw = std::min<uint32_t>(m_vif1PendingPath2ImageQwc, qwCount);
-        thread_local std::vector<uint8_t> imagePacket; // [gta-recomp] reused: one allocation per texture upload before
-        imagePacket.resize(16u + static_cast<size_t>(chunkQw) * 16u);
-        std::memset(imagePacket.data() + 8u, 0, 8u);
         const uint64_t imageTag =
             static_cast<uint64_t>(chunkQw & 0x7FFFu) |
             ((m_vif1PendingPath2ImageQwc == chunkQw) ? (1ull << 15) : 0ull) |
             (static_cast<uint64_t>(kGifFmtImage) << 58);
-        std::memcpy(imagePacket.data(), &imageTag, sizeof(imageTag));
-        std::memcpy(imagePacket.data() + 16u, data, static_cast<size_t>(chunkQw) * 16u);
-        submitGifPacket(GifPathId::Path2, imagePacket.data(), static_cast<uint32_t>(imagePacket.size()), true, m_vif1PendingPath2DirectHl);
+        // [gta-recomp] PS2X_GS_IMAGE_REF: the pixels to the GS stage by reference, without building the packet
+        if (!tryQueuePath2Image(imageTag, data, chunkQw * 16u))
+        {
+            thread_local std::vector<uint8_t> imagePacket; // [gta-recomp] reused: one allocation per texture upload before
+            imagePacket.resize(16u + static_cast<size_t>(chunkQw) * 16u);
+            std::memset(imagePacket.data() + 8u, 0, 8u);
+            std::memcpy(imagePacket.data(), &imageTag, sizeof(imageTag));
+            std::memcpy(imagePacket.data() + 16u, data, static_cast<size_t>(chunkQw) * 16u);
+            submitGifPacket(GifPathId::Path2, imagePacket.data(), static_cast<uint32_t>(imagePacket.size()), true,
+                            m_vif1PendingPath2DirectHl);
+        }
         m_vif1PendingPath2ImageQwc -= chunkQw;
         if (m_vif1PendingPath2ImageQwc == 0u)
             m_vif1PendingPath2DirectHl = false;

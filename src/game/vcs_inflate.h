@@ -6,12 +6,19 @@
 //
 // VCS_NATIVE_INFLATE=0: the original. VCS_NATIVE_INFLATE_VERIFY=1: the original runs; the native decode goes to a shadow
 // copy of the output and is compared with what the original wrote at the next call. VCS_NATIVE_INFLATE_LOG=1: counts
-// every 10 s.
+// every 10 s. VCS_INFLATE_CACHE (on; =0 off): calls made before played back from a cache kept across runs
+// (vcs_inflate.cpp; VCS_INFLATE_CACHE_VERIFY=1, VCS_INFLATE_CACHE_MB, VCS_INFLATE_CACHE_FILE).
 #pragma once
+
+#include <string>
 
 class PS2Runtime;
 
 namespace vcs
 {
     void installInflate(PS2Runtime &runtime);
+    // where the decode cache is kept across runs (before the game starts; VCS_INFLATE_CACHE_FILE wins)
+    void setInflateCacheFile(const std::string &path);
+    // written when it changed (after the game thread stopped)
+    void saveInflateCache();
 }

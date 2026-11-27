@@ -114,6 +114,11 @@ namespace
 namespace
 {
     thread_local uint32_t t_uploadSourceAddress = 0, t_uploadSourceBytes = 0; // [gta-recomp] gsHwSetUploadSource
+    // [gta-recomp] gsHwSetKnownUploadHash (PS2X_GS_IMAGE_REF)
+    thread_local const uint8_t *t_knownHashData = nullptr;
+    thread_local uint32_t t_knownHashBytes = 0;
+    thread_local uint64_t t_knownHash = 0;
+    thread_local const GsImageBlob *t_knownBlob = nullptr;
     std::unordered_map<uint32_t, uint64_t> g_rasterTextures;                // [gta-recomp] raster address -> texture key
     std::atomic<GSHwTexturePack *> g_texturePack{nullptr};                   // [gta-recomp] gsHwSetTexturePack
     std::atomic<uint64_t> g_packHashed{0}, g_packReplaced{0};
@@ -766,7 +771,7 @@ namespace
         // [gta-recomp] a joined native group (nativeMerge): its parts' strips in the frame's nativeParts, from partsFirst
         // (0: a single draw)
         uint32_t partsFirst = 0, partsCount = 0;
-        float constants[128] = {};    // the kind's (at most 88) + 123 the whole-unit depth per pixel (pixelZ: 0..2) + 124
+        float constants[128] = {};    // the kind's (at most 100: VcsLit's environment pass) + 123 the whole-unit depth per pixel (pixelZ: 0..2) + 124
                                       // (XYOFFSET x, y in pixels, Z scale, facing bias in Z units)
     };
 
@@ -1055,6 +1060,32 @@ namespace
     {
         h ^= v + 0x9E3779B97F4A7C15ull + (h << 6) + (h >> 2);
         return h * 0xFF51AFD7ED558CCDull;
+    }
+
+    // an upload's pixels (UploadImage's dataHash; gsHwUploadHash)
+    uint64_t uploadHash(const uint8_t *data, uint32_t size)
+    {
+        // [gta-recomp] four independent lanes (one multiply chain was the cost of hashing every streamed upload)
+        uint64_t h[4] = {0x9E3779B97F4A7C15ull ^ size, 0xC2B2AE3D27D4EB4Full, 0x165667B19E3779F9ull, 0x27D4EB2F165667C5ull};
+        uint32_t i = 0;
+        for (; i + 32u <= size; i += 32u)
+            for (int l = 0; l < 4; ++l)
+            {
+                uint64_t v;
+                std::memcpy(&v, data + i + l * 8u, 8);
+                h[l] = (h[l] ^ (v * 0xBF58476D1CE4E5B9ull)) * 0x94D049BB133111EBull;
+                h[l] ^= h[l] >> 29;
+            }
+        for (; i + 8u <= size; i += 8u)
+        {
+            uint64_t v;
+            std::memcpy(&v, data + i, 8);
+            h[0] = (h[0] ^ (v * 0xBF58476D1CE4E5B9ull)) * 0x94D049BB133111EBull;
+            h[0] ^= h[0] >> 29;
+        }
+        for (; i < size; ++i)
+            h[0] = (h[0] ^ data[i]) * 0x100000001B3ull;
+        return mix64(mix64(mix64(h[0], h[1]), h[2]), h[3]);
     }
 
     // ------------------------------------------------------------------------------------------------------
@@ -3598,7 +3629,11 @@ namespace
 
         // ---- GSRasterBackend (game thread) ----------------------------------------------------------------
         void Initialize(uint8_t *vram, uint32_t vramSize) override { m_cpu.Initialize(vram, vramSize); }
-        void Reset() override { m_cpu.Reset(); }
+        void Reset() override
+        {
+            m_cpu.Reset();
+            m_clutReuseValid = false; // [gta-recomp] PS2X_HW_CLUT_REUSE
+        }
 
         void Submit(const GSPrimitiveBatch &batch) override
         {
@@ -4775,11 +4810,18 @@ namespace
                 std::fprintf(stderr, "[gs-hw] clut cld=%u cbp=%u cpsm=%u csm=%u csa=%u psm=%u\n", tex0.cld, tex0.cbp, tex0.cpsm, tex0.csm,
                              tex0.csa, tex0.psm);
             }
-            if (tex0.cld != 0u && loadClutFromQueuedUpload(tex0, texclut))
+            // [gta-recomp] (after NicoWayne95's LCS Recomp v0.3.0, FORK_IMPORTS 62) Every TEX0 write lands here, mostly with
+            // CLD 0 (no load): the CLUT, CBP0 / CBP1 and the texture page cache stay as they are (GSCpuBackend's
+            // clutLoadWanted), so neither the CPU backend (its mutex) nor the bind cache (the version) need know.
+            // PS2X_HW_CLUT_REUSE=0: as before.
+            if (tex0.cld == 0u && clutReuseEnabled())
             {
-                ++m_texStateVersion;
+                ++m_clutNoLoad;
                 return;
             }
+            if (tex0.cld != 0u && loadClutFromQueuedUpload(tex0, texclut))
+                return; // (it bumps the version itself when the CLUT changed)
+            m_clutReuseValid = false;
             if (tex0.cld != 0u)
             {
                 const bool eightBit = tex0.psm == GS_PSM_T8 || tex0.psm == GS_PSM_T8H;
@@ -4828,14 +4870,14 @@ namespace
             }();
             if (fast && c.bitbltbuf.dpsm == t.psm && c.bitbltbuf.dbp == t.tbp0 && c.bitbltbuf.dbw == t.tbw && c.trxpos.dsax == 0u &&
                 c.trxpos.dsay == 0u && uw >= w && uh >= h && t.tbw != 0u && uw <= t.tbw * 64u &&
-                static_cast<uint64_t>(uw) * uh * ubits <= static_cast<uint64_t>(source->data.size()) * 8u)
+                static_cast<uint64_t>(uw) * uh * ubits <= static_cast<uint64_t>(source->size()) * 8u)
             {
                 uint32_t width = 0, bit = 0;
                 if (!GSMem::PixelBits(t.psm, t.tbp0, t.tbw, 0u, 0u, bit, width) || width != ubits)
                     goto general; // (a format whose texels are not the upload's whole pixels: P8H / P4HL / P4HH)
                 thread_local std::vector<uint32_t> direct;
                 direct.resize(static_cast<size_t>(w) * h);
-                const uint8_t *px = source->data.data();
+                const uint8_t *px = source->bytes();
                 for (uint32_t y = 0; y < h; ++y)
                 {
                     const size_t row = static_cast<size_t>(y) * uw;
@@ -4901,8 +4943,8 @@ namespace
             // each texel's bits out of the upload's pixel holding them
             thread_local std::vector<uint32_t> texels;
             texels.resize(static_cast<size_t>(w) * h);
-            const uint8_t *bytes = source->data.data();
-            const size_t dataBits = source->data.size() * 8u;
+            const uint8_t *bytes = source->bytes();
+            const size_t dataBits = source->size() * 8u;
             for (uint32_t y = 0; y < h; ++y)
                 for (uint32_t x = 0; x < w; ++x)
                 {
@@ -4916,7 +4958,7 @@ namespace
                     if (at + width > dataBits)
                         return false;
                     uint64_t word = 0;
-                    std::memcpy(&word, bytes + at / 8u, std::min<size_t>(8u, source->data.size() - at / 8u));
+                    std::memcpy(&word, bytes + at / 8u, std::min<size_t>(8u, source->size() - at / 8u));
                     texels[static_cast<size_t>(y) * w + x] = static_cast<uint32_t>((word >> (at % 8u)) & ((width >= 32u) ? 0xFFFFFFFFull : ((1ull << width) - 1ull)));
                 }
             m_cpu.DecodeTextureFromTexels(d, texels, out);
@@ -4976,9 +5018,39 @@ namespace
             if (c.bitbltbuf.dbp != tex0.cbp || c.bitbltbuf.dpsm != tex0.cpsm || c.trxpos.dsax != 0u || c.trxpos.dsay != 0u ||
                 (c.bitbltbuf.dpsm != GS_PSM_CT32 && c.bitbltbuf.dpsm != GS_PSM_CT16))
                 return false;
-            const int loaded = m_cpu.LoadClutFromRect(tex0, texclut, source->data.data(), c.trxreg.rrw, c.trxreg.rrh);
+            // [gta-recomp] PS2X_HW_CLUT_REUSE (after NicoWayne95's LCS Recomp v0.3.0, FORK_IMPORTS 62): the game loads its
+            // CLUT before nearly every draw (PERFORMANCE.md 6), most often the same one again. The same load (registers,
+            // CLD included) from the same queued upload as the last one, with nothing else having changed the CLUT since
+            // (every other load, a reset and an in-place replacement of that upload let the key go), leaves the CLUT,
+            // CBP0 / CBP1 and its hash as they are: no reload, no rehash, the bind cache stays valid. Not while verifying.
+            const ClutReuseKey reuseKey{source->id, tex0.cbp, tex0.cpsm, tex0.csm, tex0.csa, tex0.cld,
+                                        static_cast<uint32_t>(eightBit), texclut.cbw, texclut.cou, texclut.cov};
+            // PS2X_HW_CLUT_REUSE_VERIFY=1: a reuse loads all the same, and the CLUT it loads is compared with the one kept
+            static const bool reuseVerify = std::getenv("PS2X_HW_CLUT_REUSE_VERIFY") != nullptr;
+            const bool reuse = clutReuseEnabled() && !verify && m_clutReuseValid && reuseKey == m_clutReuseKey;
+            if (reuse && !reuseVerify)
+            {
+                ++m_clutReused;
+                return true;
+            }
+            std::array<uint16_t, 512> kept{};
+            if (reuse)
+                kept = m_cpu.ClutEntries();
+            const int loaded = m_cpu.LoadClutFromRect(tex0, texclut, source->bytes(), c.trxreg.rrw, c.trxreg.rrh);
             if (loaded < 0)
                 return false;
+            if (reuse)
+            {
+                ++m_clutReused;
+                const bool same = kept == m_cpu.ClutEntries();
+                ++(same ? m_clutReuseVerifySame : m_clutReuseVerifyDiffer);
+                if (!same && m_clutReuseVerifyDiffer <= 16u)
+                    std::fprintf(stderr, "[gs-hw] clut reuse verify: cbp %u cpsm %u csa %u loaded another CLUT than the one kept\n",
+                                 tex0.cbp, tex0.cpsm, tex0.csa);
+            }
+            ++m_texStateVersion;
+            m_clutReuseKey = reuseKey;
+            m_clutReuseValid = true;
             ++m_clutFromUpload;
             if (verify && loaded > 0)
             {
@@ -5103,7 +5175,9 @@ namespace
                 uploadKey = mix64(mix64(0x51ull, t.bitbltbuf.dbp | (uint64_t(t.bitbltbuf.dbw) << 16) | (uint64_t(t.bitbltbuf.dpsm) << 24) |
                                                      (uint64_t(t.trxpos.dsax) << 32) | (uint64_t(t.trxpos.dsay) << 48)),
                                   t.trxreg.rrw | (uint64_t(t.trxreg.rrh) << 16) | (uint64_t(sizeBytes) << 32));
-                dataHash = hashBytes(data, sizeBytes);
+                // [gta-recomp] PS2X_GS_IMAGE_REF: the worker hashed these pixels already (gsHwSetKnownUploadHash)
+                const bool known = t_knownHashData == data && t_knownHashBytes == sizeBytes;
+                dataHash = known ? t_knownHash : hashBytes(data, sizeBytes);
                 auto it = m_uploads.find(uploadKey);
                 if (it != m_uploads.end() && it->second.hash == dataHash && it->second.first == first && it->second.gens.size() == last - first)
                 {
@@ -5122,7 +5196,12 @@ namespace
                 (dpsm == GS_PSM_T4 || dpsm == GS_PSM_T8 || dpsm == GS_PSM_CT32 || dpsm == GS_PSM_CT16) && !overlapsRenderTarget(first, last))
             {
                 m_uploadRaster = raster;
-                deferUpload(data, sizeBytes);
+                if (uploadIsNoop(data, sizeBytes, uploadKey, dataHash))
+                    return; // PS2X_HW_UPLOAD_NOOP: its blocks hold exactly this upload already
+                // [gta-recomp] PS2X_GS_IMAGE_REF: the buffer these pixels lie in, kept by the queued upload instead of a copy
+                m_uploadBlob = t_knownHashData == data && t_knownHashBytes == sizeBytes ? t_knownBlob : nullptr;
+                deferUpload(data, sizeBytes, uploadKey, dataHash);
+                m_uploadBlob = nullptr;
             }
             else
             {
@@ -5189,37 +5268,14 @@ namespace
             }
         }
 
-        static uint64_t hashBytes(const uint8_t *data, uint32_t size)
-        {
-            // [gta-recomp] four independent lanes (one multiply chain was the cost of hashing every streamed upload)
-            uint64_t h[4] = {0x9E3779B97F4A7C15ull ^ size, 0xC2B2AE3D27D4EB4Full, 0x165667B19E3779F9ull, 0x27D4EB2F165667C5ull};
-            uint32_t i = 0;
-            for (; i + 32u <= size; i += 32u)
-                for (int l = 0; l < 4; ++l)
-                {
-                    uint64_t v;
-                    std::memcpy(&v, data + i + l * 8u, 8);
-                    h[l] = (h[l] ^ (v * 0xBF58476D1CE4E5B9ull)) * 0x94D049BB133111EBull;
-                    h[l] ^= h[l] >> 29;
-                }
-            for (; i + 8u <= size; i += 8u)
-            {
-                uint64_t v;
-                std::memcpy(&v, data + i, 8);
-                h[0] = (h[0] ^ (v * 0xBF58476D1CE4E5B9ull)) * 0x94D049BB133111EBull;
-                h[0] ^= h[0] >> 29;
-            }
-            for (; i < size; ++i)
-                h[0] = (h[0] ^ data[i]) * 0x100000001B3ull;
-            return mix64(mix64(mix64(h[0], h[1]), h[2]), h[3]);
-        }
+        static uint64_t hashBytes(const uint8_t *data, uint32_t size) { return uploadHash(data, size); }
 
         // [gta-recomp] queued uploads' data buffers, kept with their capacity (an allocation and a free per streamed
         // texture before)
         std::vector<std::vector<uint8_t>> m_uploadBufferPool;
         void recycleUploadData(std::vector<uint8_t> &data)
         {
-            if (m_uploadBufferPool.size() < 256u && data.capacity() <= (1u << 20))
+            if (data.capacity() && m_uploadBufferPool.size() < 256u && data.capacity() <= (1u << 20))
             {
                 data.clear();
                 m_uploadBufferPool.push_back(std::move(data));
@@ -5303,14 +5359,50 @@ namespace
         struct PendingUpload
         {
             GSTransferCommand cmd;
+            // [gta-recomp] its pixels: bytes() / size() - in `data` (a copy) or in `blob` (the render worker's buffer of an
+            // IMAGE packet sent by reference, PS2X_GS_IMAGE_REF: no copy)
             std::vector<uint8_t> data;
+            GsImageBlob blob;
+            const uint8_t *ptr = nullptr;
+            size_t len = 0;
+            const uint8_t *bytes() const { return ptr; }
+            size_t size() const { return len; }
             std::vector<uint16_t> blocks; // touched
             uint32_t live = 0;            // blocks not yet completely overwritten by a later upload
             bool done = false;            // written or dropped
             uint32_t takeStamp = 0;       // == m_wantGeneration: chosen by the current materializeBlocks
             uint32_t raster = 0;          // [gta-recomp] the game's raster it sends (step 3d), 0 unknown
+            uint64_t id = 0;              // [gta-recomp] its queue id (PS2X_HW_CLUT_REUSE)
+            uint64_t layoutKey = 0, dataHash = 0; // [gta-recomp] UploadImage's (PS2X_HW_UPLOAD_NOOP / _INPLACE)
         };
         uint32_t m_uploadRaster = 0; // [gta-recomp] UploadImage -> deferUpload
+        const GsImageBlob *m_uploadBlob = nullptr; // [gta-recomp] UploadImage -> deferUpload (that call only)
+        uint64_t m_uploadRefs = 0;                 // [gta-recomp] queued uploads that kept the worker's buffer
+
+        // [gta-recomp] a queued upload's pixels: the worker's buffer when they lie in it, else a copy
+        void holdUploadPixels(PendingUpload &u, const uint8_t *data, uint32_t sizeBytes)
+        {
+            u.blob.reset();
+            const GsImageBlob *blob = m_uploadBlob;
+            if (blob && *blob && data >= (*blob)->data() && data + sizeBytes <= (*blob)->data() + (*blob)->size())
+            {
+                recycleUploadData(u.data);
+                u.blob = *blob;
+                ++m_uploadRefs;
+            }
+            else
+            {
+                if (u.data.capacity() < sizeBytes && !m_uploadBufferPool.empty())
+                {
+                    u.data = std::move(m_uploadBufferPool.back());
+                    m_uploadBufferPool.pop_back();
+                }
+                u.data.assign(data, data + sizeBytes);
+                data = u.data.data(); // (the vector's buffer moves with it into the queue)
+            }
+            u.ptr = data;
+            u.len = sizeBytes;
+        }
 
         static bool flatMapsEnabled() // [gta-recomp] PS2X_HW_FLAT_MAPS=0: m_uploadAt / m_meshLru as unordered_maps
         {
@@ -5384,8 +5476,9 @@ namespace
             u.done = true;
             for (uint16_t b : u.blocks)
                 --m_blockPending[b];
-            m_pendingBytes -= u.data.size();
+            m_pendingBytes -= u.size();
             recycleUploadData(u.data);
+            u.blob.reset();
             recycleBlockList(u.blocks); // [gta-recomp]
             while (!m_pendingUploads.empty() && m_pendingUploads.front().done)
             {
@@ -5394,15 +5487,153 @@ namespace
             }
         }
 
-        void deferUpload(const uint8_t *data, uint32_t sizeBytes)
+        // [gta-recomp] (after NicoWayne95's LCS Recomp v0.3.0, FORK_IMPORTS 62) The blocks a transfer touches and those it
+        // covers completely (both sorted, unique) depend only on its layout - and the game streams its textures into the
+        // same few VRAM slots with the same few layouts: worked out once per layout (the swizzle walk and the sort ran for
+        // every upload). PS2X_HW_LAYOUT_CACHE=0: each time. The entry keeps the layout it was made for and a hit compares
+        // it: the map's key is a mix64 chain, not one-to-one (a key shared by two layouts would hand one the other's
+        // blocks).
+        struct LayoutBlocks
         {
-            const GSTransferCommand &t = m_transfer;
-            m_scratchTouched.clear();
-            m_scratchFull.clear();
+            std::vector<uint16_t> touched, full;
+            uint64_t a = 0, b = 0, c = 0; // the layout: dpsm / dbp / dbw, dsax / dsay, rrw / rrh
+        };
+        std::unordered_map<uint64_t, LayoutBlocks> m_layoutBlocks;
+        LayoutBlocks m_layoutScratch;
+        const LayoutBlocks &layoutBlocks(const GSTransferCommand &t)
+        {
+            static const bool cache = [] {
+                const char *v = std::getenv("PS2X_HW_LAYOUT_CACHE");
+                return !(v && v[0] == '0');
+            }();
+            const uint64_t a = t.bitbltbuf.dpsm | (uint64_t(t.bitbltbuf.dbp) << 8) | (uint64_t(t.bitbltbuf.dbw) << 24);
+            const uint64_t b = t.trxpos.dsax | (uint64_t(t.trxpos.dsay) << 16);
+            const uint64_t c = t.trxreg.rrw | (uint64_t(t.trxreg.rrh) << 16);
+            const uint64_t key = mix64(mix64(mix64(0x4C41594Full, a), b), c);
+            if (cache)
+                if (auto it = m_layoutBlocks.find(key); it != m_layoutBlocks.end() && it->second.a == a && it->second.b == b &&
+                                                        it->second.c == c)
+                    return it->second;
+            LayoutBlocks &lb = m_layoutScratch;
+            lb.touched.clear();
+            lb.full.clear();
             rectBlocks(t.bitbltbuf.dpsm, t.bitbltbuf.dbp, t.bitbltbuf.dbw, t.trxpos.dsax, t.trxpos.dsay, t.trxreg.rrw, t.trxreg.rrh,
-                       m_scratchTouched, &m_scratchFull);
+                       lb.touched, &lb.full);
+            std::sort(lb.touched.begin(), lb.touched.end());
+            lb.touched.erase(std::unique(lb.touched.begin(), lb.touched.end()), lb.touched.end());
+            std::sort(lb.full.begin(), lb.full.end());
+            lb.full.erase(std::unique(lb.full.begin(), lb.full.end()), lb.full.end());
+            if (!cache)
+                return lb;
+            if (m_layoutBlocks.size() > 32768u) // (bounded: a few hundred layouts in play)
+                m_layoutBlocks.clear();
+            lb.a = a;
+            lb.b = b;
+            lb.c = c;
+            LayoutBlocks &entry = m_layoutBlocks[key]; // (a key two layouts share holds the latest)
+            entry = lb;
+            return entry;
+        }
+
+        // [gta-recomp] the latest queued upload of this exact transfer (layout and size), if it is still whole - no block of
+        // it overwritten - and the only queued upload on its blocks (nothing else wrote them since: a direct write or a
+        // read would have written it out of the queue)
+        PendingUpload *soleUploadOfLayout(uint32_t sizeBytes, uint64_t layoutKey)
+        {
+            const auto it = m_pendingByLayout.find(layoutKey);
+            if (it == m_pendingByLayout.end())
+                return nullptr;
+            PendingUpload *old = pendingById(it->second);
+            const GSTransferCommand &t = m_transfer;
+            if (!old || old->layoutKey != layoutKey || old->size() != sizeBytes || old->live != old->blocks.size() ||
+                old->cmd.bitbltbuf.dbp != t.bitbltbuf.dbp || old->cmd.bitbltbuf.dbw != t.bitbltbuf.dbw ||
+                old->cmd.bitbltbuf.dpsm != t.bitbltbuf.dpsm || old->cmd.trxpos.dsax != t.trxpos.dsax ||
+                old->cmd.trxpos.dsay != t.trxpos.dsay || old->cmd.trxreg.rrw != t.trxreg.rrw || old->cmd.trxreg.rrh != t.trxreg.rrh)
+                return nullptr;
+            for (uint16_t b : old->blocks)
+                if (m_blockPending[b] != 1u)
+                    return nullptr;
+            return old;
+        }
+
+        // [gta-recomp] PS2X_HW_UPLOAD_NOOP (default on, =0 off; after NicoWayne95's LCS Recomp v0.3.0, FORK_IMPORTS 62): the
+        // game re-sends a texture and its CLUT for every draw, also when the draw before used the same ones. When the
+        // latest queued upload of this exact transfer carries the same bytes and is still whole and alone on its blocks
+        // (soleUploadOfLayout), those blocks already hold this upload: nothing to queue, page generations and records stay
+        // as they are (the bind caches keep their entries - the content is the same). PS2X_HW_UPLOAD_NOOP_VERIFY=1: the
+        // bytes compared as well (a hash match with other bytes is queued as usual and logged).
+        bool uploadIsNoop(const uint8_t *data, uint32_t sizeBytes, uint64_t layoutKey, uint64_t dataHash)
+        {
+            static const bool on = [] {
+                const char *v = std::getenv("PS2X_HW_UPLOAD_NOOP");
+                return !(v && v[0] == '0');
+            }();
+            static const bool verify = std::getenv("PS2X_HW_UPLOAD_NOOP_VERIFY") != nullptr;
+            if (!on)
+                return false;
+            const PendingUpload *old = soleUploadOfLayout(sizeBytes, layoutKey);
+            if (!old || old->dataHash != dataHash)
+                return false;
+            if (verify && std::memcmp(old->bytes(), data, sizeBytes) != 0)
+            {
+                if (++m_noopVerifyDiffer <= 8u)
+                    std::fprintf(stderr, "[upload] no-op verify: dbp %u %ux%u - same hash, different bytes\n", m_transfer.bitbltbuf.dbp,
+                                 m_transfer.trxreg.rrw, m_transfer.trxreg.rrh);
+                return false;
+            }
+            ++m_noopUploads;
+            return true;
+        }
+
+        // [gta-recomp] PS2X_HW_UPLOAD_INPLACE (default on, =0 off; after NicoWayne95's LCS Recomp v0.3.0, FORK_IMPORTS 62):
+        // the game refills the same VRAM slots with the same layouts all the time, nearly all of it overwritten before
+        // anything reads it. When the latest queued upload of this exact transfer is whole and alone on its blocks
+        // (soleUploadOfLayout) and this one covers every one of those blocks completely, this one replaces its pixels
+        // where it stands - what the normal path ends with (the old one dropped as completely overwritten, this one queued
+        // on the same blocks) without retiring, re-queueing and re-indexing its blocks. Its queue position moves earlier,
+        // which nothing can see: no other queued upload touches those blocks. The CLUT reuse key names uploads by id: it is
+        // let go when it names this one. PS2X_HW_UPLOAD_INPLACE_VERIFY=1: decided, but the normal path runs and checks
+        // that it dropped the old upload and queued the new one on the same blocks.
+        bool replaceInPlace(const uint8_t *data, uint32_t sizeBytes, uint64_t layoutKey, uint64_t dataHash, uint64_t &candidate)
+        {
+            candidate = 0;
+            static const bool on = [] {
+                const char *v = std::getenv("PS2X_HW_UPLOAD_INPLACE");
+                return !(v && v[0] == '0');
+            }();
+            static const bool verify = std::getenv("PS2X_HW_UPLOAD_INPLACE_VERIFY") != nullptr;
+            if (!on)
+                return false;
+            PendingUpload *old = soleUploadOfLayout(sizeBytes, layoutKey);
+            if (!old || layoutBlocks(m_transfer).full.size() != old->blocks.size())
+                return false;
+            if (verify)
+            {
+                candidate = old->id;
+                return false;
+            }
+            old->cmd = m_transfer;
+            old->dataHash = dataHash;
+            old->raster = m_uploadRaster;
+            holdUploadPixels(*old, data, sizeBytes); // (the same size: m_pendingBytes unchanged)
+            if (m_clutReuseValid && m_clutReuseKey.source == old->id)
+                m_clutReuseValid = false;
+            ++m_lazyDropped;
+            ++m_lazyDeferred;
+            ++m_lazyInPlace;
+            reportLazyStats();
+            return true;
+        }
+
+        void deferUpload(const uint8_t *data, uint32_t sizeBytes, uint64_t layoutKey, uint64_t dataHash)
+        {
+            uint64_t inPlaceCandidate = 0;
+            if (replaceInPlace(data, sizeBytes, layoutKey, dataHash, inPlaceCandidate))
+                return;
+            const GSTransferCommand &t = m_transfer;
+            const LayoutBlocks &layout = layoutBlocks(t);
             // blocks this upload overwrites completely: earlier queued writers of them lose those blocks
-            for (uint16_t b : m_scratchFull)
+            for (uint16_t b : layout.full)
             {
                 for (uint64_t id : m_blockWriters[b])
                     if (PendingUpload *old = pendingById(id))
@@ -5416,22 +5647,33 @@ namespace
             PendingUpload pu;
             pu.cmd = t;
             pu.raster = m_uploadRaster;
-            if (!m_uploadBufferPool.empty())
-            {
-                pu.data = std::move(m_uploadBufferPool.back());
-                m_uploadBufferPool.pop_back();
-            }
-            pu.data.assign(data, data + sizeBytes);
+            pu.layoutKey = layoutKey;
+            pu.dataHash = dataHash;
+            holdUploadPixels(pu, data, sizeBytes);
             if (!m_blockListPool.empty()) // [gta-recomp] (recycleBlockList)
             {
                 pu.blocks = std::move(m_blockListPool.back());
                 m_blockListPool.pop_back();
             }
-            pu.blocks.assign(m_scratchTouched.begin(), m_scratchTouched.end());
-            std::sort(pu.blocks.begin(), pu.blocks.end());
-            pu.blocks.erase(std::unique(pu.blocks.begin(), pu.blocks.end()), pu.blocks.end());
+            pu.blocks.assign(layout.touched.begin(), layout.touched.end()); // (sorted, unique)
             pu.live = static_cast<uint32_t>(pu.blocks.size());
             const uint64_t id = m_pendingFrontId + m_pendingUploads.size();
+            pu.id = id;
+            if (inPlaceCandidate) // PS2X_HW_UPLOAD_INPLACE_VERIFY: the old one dropped, the new one on its blocks
+            {
+                const PendingUpload *old = pendingById(inPlaceCandidate);
+                const bool same = !old && pu.blocks == layoutBlocks(t).touched;
+                ++(same ? m_inPlaceVerifySame : m_inPlaceVerifyDiffer);
+                if (!same && m_inPlaceVerifyDiffer <= 8u)
+                    std::fprintf(stderr, "[upload] in place verify: dbp %u %ux%u psm %u - the old upload %s\n", t.bitbltbuf.dbp,
+                                 t.trxreg.rrw, t.trxreg.rrh, t.bitbltbuf.dpsm, old ? "is still queued" : "had other blocks");
+            }
+            if (layoutKey)
+            {
+                if (m_pendingByLayout.size() > 65536u) // (ids of uploads gone are found dead when looked up)
+                    m_pendingByLayout.clear();
+                m_pendingByLayout[layoutKey] = id;
+            }
             for (uint16_t b : pu.blocks)
             {
                 ++m_blockPending[b];
@@ -5556,12 +5798,13 @@ namespace
             {
                 PendingUpload &u = m_pendingUploads[i];
                 m_cpu.BeginTransfer(u.cmd);
-                m_cpu.UploadImage(u.data.data(), static_cast<uint32_t>(u.data.size()));
+                m_cpu.UploadImage(u.bytes(), static_cast<uint32_t>(u.size()));
                 u.done = true;
                 for (uint16_t b : u.blocks)
                     --m_blockPending[b];
-                m_pendingBytes -= u.data.size();
+                m_pendingBytes -= u.size();
                 recycleUploadData(u.data);
+                u.blob.reset();
                 recycleBlockList(u.blocks); // [gta-recomp] (a done upload's blocks are never read again)
                 ++m_lazyWritten;
                 wrote = true;
@@ -5660,6 +5903,15 @@ namespace
                          (unsigned long long)m_bindCalls, (unsigned long long)m_bindRepeats, (unsigned long long)m_bindLookups,
                          (unsigned long long)m_bindLookupHits);
             std::fprintf(stderr, "[upload] texture binds from the memo: %llu\n", (unsigned long long)m_bindMemoHits);
+            std::fprintf(stderr, "[upload] no-op uploads %llu, replaced in place %llu (verify %llu as the normal path, %llu not; no-op "
+                                 "verify %llu with other bytes); TEX0 without a CLUT load %llu, CLUT loads reused %llu (verify %llu the same, %llu not)\n",
+                         (unsigned long long)m_noopUploads, (unsigned long long)m_lazyInPlace, (unsigned long long)m_inPlaceVerifySame,
+                         (unsigned long long)m_inPlaceVerifyDiffer, (unsigned long long)m_noopVerifyDiffer,
+                         (unsigned long long)m_clutNoLoad, (unsigned long long)m_clutReused,
+                         (unsigned long long)m_clutReuseVerifySame, (unsigned long long)m_clutReuseVerifyDiffer);
+            std::fprintf(stderr, "[upload] queued uploads holding the worker's buffer (PS2X_GS_IMAGE_REF): %llu\n",
+                         (unsigned long long)m_uploadRefs);
+            m_noopUploads = m_lazyInPlace = m_clutNoLoad = m_clutReused = m_uploadRefs = 0;
             m_bindMemoHits = 0;
             m_texNamed = m_texUnnamed = 0;
             m_bindCalls = m_bindRepeats = m_bindLookups = m_bindLookupHits = 0;
@@ -7392,6 +7644,30 @@ namespace
         std::vector<uint8_t> m_scratchTake;
         size_t m_pendingBytes = 0;
         uint64_t m_lazyDeferred = 0, m_lazyWritten = 0, m_lazyDropped = 0;
+        // [gta-recomp] FORK_IMPORTS 62 (PS2X_HW_UPLOAD_NOOP / _INPLACE / PS2X_HW_CLUT_REUSE)
+        std::unordered_map<uint64_t, uint64_t> m_pendingByLayout; // the latest queued upload per transfer (layout key -> id)
+        uint64_t m_noopUploads = 0, m_noopVerifyDiffer = 0, m_lazyInPlace = 0, m_inPlaceVerifySame = 0, m_inPlaceVerifyDiffer = 0;
+        static bool clutReuseEnabled()
+        {
+            static const bool on = [] {
+                const char *v = std::getenv("PS2X_HW_CLUT_REUSE");
+                return !(v && v[0] == '0');
+            }();
+            return on;
+        }
+        struct ClutReuseKey
+        {
+            uint64_t source;
+            uint32_t cbp, cpsm, csm, csa, cld, eightBit, cbw, cou, cov;
+            bool operator==(const ClutReuseKey &o) const
+            {
+                return source == o.source && cbp == o.cbp && cpsm == o.cpsm && csm == o.csm && csa == o.csa && cld == o.cld &&
+                       eightBit == o.eightBit && cbw == o.cbw && cou == o.cou && cov == o.cov;
+            }
+        };
+        ClutReuseKey m_clutReuseKey{};
+        bool m_clutReuseValid = false;
+        uint64_t m_clutNoLoad = 0, m_clutReused = 0, m_clutReuseVerifySame = 0, m_clutReuseVerifyDiffer = 0;
         uint64_t m_clutFromUpload = 0, m_clutVerifySame = 0, m_clutVerifyDiffer = 0; // [gta-recomp] loadClutFromQueuedUpload
         uint64_t m_decodeFromUpload = 0, m_decodeVerifySame = 0, m_decodeVerifyDiffer = 0; // [gta-recomp] decodeFromQueuedUpload
         uint64_t m_decodeCrossFormat = 0, m_decodeFromVram = 0, m_decodeFast = 0;
@@ -7515,4 +7791,18 @@ bool gsHwBlockCompression()
 void gsHwBuildMipChain(const std::vector<uint32_t> &base, uint32_t w, uint32_t h, std::vector<uint32_t> &out)
 {
     buildMipChain(base, w, h, out);
+}
+
+// [gta-recomp] PS2X_GS_IMAGE_REF (gs_hw.h)
+uint64_t gsHwUploadHash(const uint8_t *data, uint32_t bytes)
+{
+    return uploadHash(data, bytes);
+}
+
+void gsHwSetKnownUploadHash(const uint8_t *data, uint32_t bytes, uint64_t hash, const GsImageBlob *blob)
+{
+    t_knownHashData = data;
+    t_knownHashBytes = bytes;
+    t_knownHash = hash;
+    t_knownBlob = data ? blob : nullptr;
 }

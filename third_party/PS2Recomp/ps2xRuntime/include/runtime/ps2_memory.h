@@ -326,6 +326,10 @@ public:
 
     using GifPacketCallback = std::function<void(const uint8_t *, uint32_t)>;
     void setGifPacketCallback(GifPacketCallback cb) { m_gifPacketCallback = std::move(cb); }
+    // [gta-recomp] PS2X_GS_IMAGE_REF: an IMAGE packet (tag, pixels) handed over without being built (GS::tryQueueImagePacket);
+    // false: not taken
+    using GifImageCallback = std::function<bool(uint64_t tag, const uint8_t *data, uint32_t bytes)>;
+    void setGifImageCallback(GifImageCallback cb) { m_gifImageCallback = std::move(cb); }
     void setGifArbiter(GifArbiter *arbiter) { m_gifArbiter = arbiter; }
 
     using Vu1MscalCallback = std::function<void(uint32_t startPC, uint32_t top, uint32_t itop)>;
@@ -415,6 +419,7 @@ public:
     std::vector<TLBEntry> m_tlbEntries;
 
     GifPacketCallback m_gifPacketCallback;
+    GifImageCallback m_gifImageCallback; // [gta-recomp]
     GifArbiter *m_gifArbiter = nullptr;
     Vu1MscalCallback m_vu1MscalCallback;
     Vu1MscntCallback m_vu1MscntCallback;
@@ -430,6 +435,7 @@ public:
     uint32_t m_vif1DirectRemainQwc = 0u;
     bool m_vif1DirectRemainHl = false;
     void submitVif1DirectData(const uint8_t *data, uint32_t qwCount, bool directHl);
+    bool tryQueuePath2Image(uint64_t tag, const uint8_t *data, uint32_t bytes); // [gta-recomp] (m_gifImageCallback)
     std::vector<std::vector<uint8_t>> m_path3MaskedFifo;
 
     struct PendingTransfer

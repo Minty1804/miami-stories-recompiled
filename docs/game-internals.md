@@ -836,7 +836,13 @@ checked against the VU's three kicks: 27,243 packets over the reference scenes, 
 three as the reproduction's kicks (PATH1). Until 2026-11-06 pass 1 was a rigid lit model on the GPU
 (`PS2X_HLE_ENV_PASS1=native`): its own transform put vertices a Z unit or 1/16 pixel away from pass 2's, and pass
 2 (GEQUAL) failed in bands - stripes on car paint (6g). Clipped table-0x13 packets go through the C++ clipper, both
-passes as kicks.
+passes as kicks. **Since 2026-11-27 both passes are native** (`PS2X_HLE_ENV_NATIVE`, after NicoWayne95's LCS Recomp
+v0.3.0): pass 1 the rigid lit draw with tag 49's PRIM, the TEXFLUSH packet at 41.y through the front end, pass 2 the
+same mesh and constants with tag 50's PRIM and the environment rows (vi01+5..7, x / y times 1/256) in nat[22..24],
+nat[21].y = 1 telling vs_lit to replace the UVs by (0.5 + rows . normal) * Q. The stripes do not come back: they came
+from two transforms (GPU pass 1, VU pass 2); now both passes are the one vertex program, so their depths are equal.
+`PS2X_HLE_ENV_VERIFY=1` works out the shader's ST on the CPU and compares it with the VU-exact kick's S/Q, T/Q: on
+the cruise route 408,351 packets, 0 differ. `PS2X_HLE_ENV_NATIVE=0` = both as kicks.
 
 **Code images.** The code below 0x2700 is not fixed either: VCS uploads different variants of the transform
 (0x07f0) and clip test (0x0c38) per pass - every reproduction is tied to a hash of the exact code it was read from.
@@ -2607,6 +2613,15 @@ RDRAM for the difference.
   into a ring at 0x4D3E80 / 0x4D6080 / 0x4D8280 and relocates pointers in each chunk in place right after.
   With the native inflate the boot's loading screen shows 0.7-1.2 s (1.2-1.6 s before; `tools/scenes.py` shoots it
   at 1.0).
+- **The same zlib calls come back** (found 2026-11-27, the inflate cache, after NicoWayne95's LCS Recomp v0.3.0):
+  the boot's files and every streamed area are inflated again from the same compressed bytes, in the same chunks,
+  into the same window state, so a call's whole result (output, consumed input, hold / bits, end of block) can be
+  played back. A call is known by XXH3 of its first 64 input bytes, hold and bits, the decode tables up to `next`
+  (state + 0x78), the 32 KB of output before it and the window (wsize / whave / write and its bytes). Before playback
+  the consumed bytes are hashed and compared, and the call must have stopped the same way: by output (the same
+  avail_out, or room for 258 more bytes) or by input (the same avail_in, or 6 + 8 bytes more than it consumed - zlib's
+  inflate_fast reads ahead into its bit buffer). On the cruise route: 1,224 calls (42 MB) after one run, 1,709 (58 MB)
+  after two; the second launch played 733 back.
 
 ## 9. Streaming and sound (CDSTREAM.IRX)
 

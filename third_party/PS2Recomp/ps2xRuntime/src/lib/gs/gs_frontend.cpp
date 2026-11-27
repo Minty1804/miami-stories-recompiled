@@ -13,6 +13,8 @@
 #include <cstring>
 #include <iostream>
 #include <sstream>
+#include <thread>        // [gta-recomp] kGsImageRef: an old generation of buffers freed off the worker
+#include <unordered_map> // [gta-recomp] kGsImageRef
 
 namespace
 {
@@ -178,6 +180,23 @@ namespace
         kGsPackedKick = 2,
         kGsNative = 3,
         kGsRegister = 4,
+        kGsSharedMesh = 5, // [gta-recomp] a native draw whose vertices go by reference (SharedMeshCommand)
+        kGsImageRef = 6,   // [gta-recomp] an IMAGE packet by reference (ImageRefCommand, GS::tryQueueImagePacket)
+    };
+    // [gta-recomp] (after NicoWayne95's LCS Recomp v0.3.0, FORK_IMPORTS 66) the buffer holds the packet: its 16-byte IMAGE
+    // tag, then the pixels; hash is gsHwUploadHash of the pixels, so the stage's UploadImage need not hash them again
+    struct ImageRefCommand
+    {
+        GsImageBlob blob;
+        uint64_t hash;
+        uint32_t bytes;
+    };
+    // [gta-recomp] (after NicoWayne95's LCS Recomp v0.3.0) the draw and the owner of its vertices, constructed in the ring
+    // and destroyed by the stage after the draw: the backend reads the vertices only when its GPU cache misses
+    struct SharedMeshCommand
+    {
+        GSNativeDraw draw;
+        std::shared_ptr<const std::vector<uint8_t>> vertices;
     };
     GS *g_stageGs = nullptr;
 
@@ -245,6 +264,34 @@ namespace
             gs.submitNative(c.b, draw);
             break;
         }
+        case kGsSharedMesh:
+        {
+            auto *queued = reinterpret_cast<SharedMeshCommand *>(const_cast<uint8_t *>(payload));
+            struct Cleanup // (also when the draw throws)
+            {
+                SharedMeshCommand *queued;
+                ~Cleanup() { std::destroy_at(queued); }
+            } cleanup{queued};
+            gs.submitNative(c.b, queued->draw);
+            break;
+        }
+        case kGsImageRef:
+        {
+            auto *queued = reinterpret_cast<ImageRefCommand *>(const_cast<uint8_t *>(payload));
+            struct Cleanup // (also when the upload throws)
+            {
+                ImageRefCommand *queued;
+                ~Cleanup()
+                {
+                    gsHwSetKnownUploadHash(nullptr, 0u, 0u);
+                    std::destroy_at(queued);
+                }
+            } cleanup{queued};
+            const uint8_t *packet = queued->blob->data();
+            gsHwSetKnownUploadHash(packet + 16u, queued->bytes, queued->hash, &queued->blob);
+            gs.processGIFPacket(packet, 16u + queued->bytes);
+            break;
+        }
         case kGsRegister:
             gs.writeRegister(static_cast<uint8_t>(c.a), c.b);
             break;
@@ -256,7 +303,7 @@ namespace
     // On the worker: the command and its data to the GS stage. false: too large for the queue (the stage has been
     // drained - the caller does the work itself).
     bool toGsStage(uint32_t type, const void *data, uint32_t bytes, uint64_t a, uint64_t b, const void *extra = nullptr,
-                   uint32_t extraBytes = 0u)
+                   uint32_t extraBytes = 0u, const SharedMeshCommand *sharedMesh = nullptr)
     {
         ps2_render_worker::GsCommand c;
         c.type = type;
@@ -273,10 +320,252 @@ namespace
                 gsHwSetUploadSource(c.uploadAddress, c.uploadBytes);
             return false;
         }
-        if (bytes)
+        if (sharedMesh) // (the ring's records are 64-byte aligned)
+            std::construct_at(reinterpret_cast<SharedMeshCommand *>(p), *sharedMesh);
+        else if (bytes)
             std::memcpy(p, data, bytes);
         if (extraBytes)
             std::memcpy(p + bytes, extra, extraBytes);
+        ps2_render_worker::gsSend();
+        return true;
+    }
+
+    // [gta-recomp] PS2X_GS_IMAGE_REF (default on, =0: IMAGE data copied into the ring as before; after NicoWayne95's LCS
+    // Recomp v0.3.0, FORK_IMPORTS 66). The game re-sends the same textures every frame (PERFORMANCE.md 6: ~20 MB/s of
+    // model textures), and each upload's pixels were copied three times - into the VIF's IMAGE packet, into the GS
+    // stage's ring, into the queued (lazy) upload - and hashed on the stage. Now the worker hashes them once and sends a
+    // reference to a buffer it holds by content (hash, tag, size): an upload seen before is neither copied nor hashed
+    // again on the stage, and a queued upload keeps the buffer (gsHwSetKnownUploadHash). Two generations: when the
+    // current one passes half of PS2X_GS_IMAGE_REF_MB (default 128) it becomes the old one, whose entries a miss takes
+    // over (a full clear made the worker hash and copy every texture again at once), and the one before is freed on a
+    // thread of its own (buffers still queued live on in their commands). PS2X_GS_IMAGE_REF_MIN=<bytes>: smaller images
+    // are copied (default 2048). PS2X_GS_IMAGE_REF_VERIFY=1: every hit compared with the data (a mismatch is logged and
+    // sent as a new buffer).
+    uint32_t envU32(const char *name, uint32_t fallback)
+    {
+        const char *v = std::getenv(name);
+        return v && *v ? static_cast<uint32_t>(std::strtoul(v, nullptr, 10)) : fallback;
+    }
+
+    struct ImageBlobCache
+    {
+        std::unordered_map<uint64_t, GsImageBlob> blobs, oldBlobs;
+        uint64_t bytes = 0;
+        uint64_t hits = 0, misses = 0, hitBytes = 0, missBytes = 0, generations = 0, verifyDiffer = 0;
+        // [gta-recomp] PS2X_GS_IMAGE_SRC_CACHE: the buffer and hash of bytes at an offset of an immutable source
+        // (gsSetImmutableImageSource), found again without hashing; two generations, turned over with the buffers' and
+        // when the current one passes 32768 entries (the sources' names never come back once let go: a recording made
+        // again, a raster copy renewed, gets a new one - so the count has to be bounded too, GitHub issue 115)
+        // The key is the whole tuple, compared exactly: a 64-bit mix of it (hash_combine style, as first written) is not
+        // one-to-one - sequential raster copy ids met each other's keys (352 collisions in 300,000 ids), and the
+        // verify found another raster's pixels under a source's name.
+        struct SourceKey
+        {
+            uint64_t id = 0, tag = 0;
+            uint32_t offset = 0, bytes = 0;
+            bool operator==(const SourceKey &o) const
+            {
+                return id == o.id && tag == o.tag && offset == o.offset && bytes == o.bytes;
+            }
+        };
+        struct SourceKeyHash
+        {
+            static uint64_t fmix(uint64_t x) // (bijective: murmur3's finalizer)
+            {
+                x = (x ^ (x >> 33)) * 0xFF51AFD7ED558CCDull;
+                x = (x ^ (x >> 33)) * 0xC4CEB9FE1A85EC53ull;
+                return x ^ (x >> 33);
+            }
+            size_t operator()(const SourceKey &k) const
+            {
+                return static_cast<size_t>(fmix(fmix(k.id) ^ fmix(k.tag ^ ((uint64_t(k.offset) << 32) | k.bytes))));
+            }
+        };
+        struct Sourced
+        {
+            GsImageBlob blob;
+            uint64_t hash;
+        };
+        std::unordered_map<SourceKey, Sourced, SourceKeyHash> bySource, oldBySource;
+        uint64_t sourceHits = 0, sourceHitBytes = 0, sourceVerifyDiffer = 0;
+    };
+    thread_local ImageBlobCache t_imageBlobs;
+    thread_local const uint8_t *t_srcBase = nullptr;
+    thread_local size_t t_srcSize = 0;
+    thread_local uint64_t t_srcId = 0;
+
+    // the two generations of both maps turned over (a new buffer would pass half of the bound)
+    void newImageGeneration(ImageBlobCache &cache)
+    {
+        ++cache.generations;
+        auto gone = std::move(cache.oldBlobs);
+        auto goneSources = std::move(cache.oldBySource);
+        const size_t had = cache.blobs.size(), hadSources = cache.bySource.size();
+        cache.oldBlobs = std::move(cache.blobs);
+        cache.blobs = {};
+        cache.blobs.reserve(had);
+        cache.oldBySource = std::move(cache.bySource);
+        cache.bySource = {};
+        cache.bySource.reserve(hadSources);
+        cache.bytes = 0;
+        if (!gone.empty() || !goneSources.empty())
+            std::thread([g = std::move(gone), s = std::move(goneSources)]() mutable {
+                g.clear();
+                s.clear();
+            }).detach();
+    }
+
+    bool queueImageRef(uint64_t tag, const uint8_t *data, uint32_t bytes)
+    {
+        static const uint64_t limit = static_cast<uint64_t>(envU32("PS2X_GS_IMAGE_REF_MB", 128u)) << 20;
+        static const bool verify = envU32("PS2X_GS_IMAGE_REF_VERIFY", 0u) != 0u;
+        static const bool log = verify || std::getenv("PS2X_HW_UPSTATS") != nullptr;
+        static const bool sourceCache = envU32("PS2X_GS_IMAGE_SRC_CACHE", 1u) != 0u;
+        ImageBlobCache &cache = t_imageBlobs;
+        GsImageBlob blob;
+        uint64_t hash = 0;
+        // 1. bytes of an immutable source seen before: their buffer and hash without hashing them again
+        ImageBlobCache::SourceKey sourceKey;
+        const bool sourced = sourceCache && t_srcId && data >= t_srcBase && data + bytes <= t_srcBase + t_srcSize &&
+                             static_cast<size_t>(data - t_srcBase) <= 0xFFFFFFFFu;
+        if (sourced)
+        {
+            sourceKey = {t_srcId, tag, static_cast<uint32_t>(data - t_srcBase), bytes};
+            auto s = cache.bySource.find(sourceKey);
+            if (s == cache.bySource.end())
+                if (const auto o = cache.oldBySource.find(sourceKey); o != cache.oldBySource.end())
+                {
+                    s = cache.bySource.emplace(sourceKey, std::move(o->second)).first; // from the old generation
+                    cache.oldBySource.erase(o);
+                }
+            if (s != cache.bySource.end())
+            {
+                const std::vector<uint8_t> &held = *s->second.blob;
+                uint64_t heldTag;
+                std::memcpy(&heldTag, held.data(), 8);
+                bool same = held.size() == 16u + bytes && heldTag == tag;
+                if (same && verify && std::memcmp(held.data() + 16u, data, bytes) != 0)
+                {
+                    if (++cache.sourceVerifyDiffer <= 16u)
+                    {
+                        uint32_t first = 0, differ = 0;
+                        for (uint32_t i = 0; i < bytes; ++i)
+                            if (held[16u + i] != data[i] && differ++ == 0u)
+                                first = i;
+                        std::fprintf(stderr, "[gs-image-ref] verify: an immutable source's bytes changed (%u bytes at +%zu of %zu, "
+                                             "source %016llx, tag %016llx; %u bytes differ, the first at %u)\n",
+                                     bytes, static_cast<size_t>(data - t_srcBase), t_srcSize, (unsigned long long)t_srcId,
+                                     (unsigned long long)tag, differ, first);
+                    }
+                    same = false;
+                }
+                if (same)
+                {
+                    blob = s->second.blob;
+                    hash = s->second.hash;
+                    ++cache.sourceHits;
+                    cache.sourceHitBytes += bytes;
+                }
+                else
+                    cache.bySource.erase(s);
+            }
+        }
+        // 2. by content
+        if (!blob)
+            hash = gsHwUploadHash(data, bytes);
+        uint64_t key = hash ^ (tag * 0x9E3779B97F4A7C15ull);
+        key = (key ^ (key >> 29)) * 0xBF58476D1CE4E5B9ull ^ bytes;
+        auto it = blob ? cache.blobs.end() : cache.blobs.find(key);
+        if (!blob && it == cache.blobs.end())
+            if (const auto o = cache.oldBlobs.find(key); o != cache.oldBlobs.end())
+            {
+                it = cache.blobs.emplace(key, o->second).first; // from the old generation
+                cache.bytes += o->second->size();
+            }
+        if (it != cache.blobs.end())
+        {
+            const std::vector<uint8_t> &held = *it->second;
+            uint64_t heldTag;
+            std::memcpy(&heldTag, held.data(), 8);
+            bool same = held.size() == 16u + bytes && heldTag == tag;
+            if (same && verify && std::memcmp(held.data() + 16u, data, bytes) != 0)
+            {
+                if (++cache.verifyDiffer <= 16u)
+                    std::fprintf(stderr, "[gs-image-ref] verify: a buffer of the same hash holds other data (%u bytes, hash %016llx)\n",
+                                 bytes, static_cast<unsigned long long>(hash));
+                same = false;
+            }
+            if (same)
+                blob = it->second;
+            else
+            {
+                cache.bytes -= held.size();
+                cache.blobs.erase(it);
+            }
+        }
+        if (blob)
+        {
+            ++cache.hits;
+            cache.hitBytes += bytes;
+        }
+        else
+        {
+            if (cache.bytes + 16u + bytes > limit / 2u) // two generations: about `limit` in all
+                newImageGeneration(cache);
+            auto fresh = std::make_shared<std::vector<uint8_t>>(16u + bytes);
+            const uint64_t header[] = {tag, 0};
+            std::memcpy(fresh->data(), header, sizeof(header));
+            std::memcpy(fresh->data() + 16u, data, bytes);
+            blob = std::move(fresh);
+            cache.blobs.emplace(key, blob);
+            cache.bytes += 16u + bytes;
+            ++cache.misses;
+            cache.missBytes += bytes;
+        }
+        if (sourced && !cache.bySource.count(sourceKey)) // found by content (or new): by its source from now on
+        {
+            if (cache.bySource.size() >= 32768u)
+            {
+                auto gone = std::move(cache.oldBySource);
+                cache.oldBySource = std::move(cache.bySource);
+                cache.bySource = {};
+                if (!gone.empty())
+                    std::thread([g = std::move(gone)]() mutable { g.clear(); }).detach();
+            }
+            cache.bySource.emplace(sourceKey, ImageBlobCache::Sourced{blob, hash});
+        }
+        if (log)
+        {
+            thread_local auto at = ps2x::hostNow();
+            if (ps2x::hostNow() - at >= std::chrono::seconds(5))
+            {
+                at = ps2x::hostNow();
+                std::fprintf(stderr, "[gs-image-ref] %llu images by reference (%llu KB; %llu of them found by their source without a "
+                                     "hash, %llu KB), %llu new (%llu KB); %zu buffers held (%llu KB), %zu sources, %llu generations; "
+                                     "verify: %llu with other data, %llu sources changed\n",
+                             (unsigned long long)cache.hits, (unsigned long long)(cache.hitBytes >> 10),
+                             (unsigned long long)cache.sourceHits, (unsigned long long)(cache.sourceHitBytes >> 10),
+                             (unsigned long long)cache.misses, (unsigned long long)(cache.missBytes >> 10),
+                             cache.blobs.size() + cache.oldBlobs.size(), (unsigned long long)(cache.bytes >> 10),
+                             cache.bySource.size() + cache.oldBySource.size(), (unsigned long long)cache.generations,
+                             (unsigned long long)cache.verifyDiffer, (unsigned long long)cache.sourceVerifyDiffer);
+                cache.hits = cache.misses = cache.hitBytes = cache.missBytes = cache.sourceHits = cache.sourceHitBytes = 0;
+            }
+        }
+        ps2_render_worker::GsCommand c;
+        c.type = kGsImageRef;
+        c.bytes = sizeof(ImageRefCommand);
+        c.gifPath = g_currentGifPath;
+        c.producer = g_path1Producer;
+        gsHwTakeUploadSource(c.uploadAddress, c.uploadBytes);
+        uint8_t *p = ps2_render_worker::gsReserve(c);
+        if (!p)
+        {
+            if (c.uploadBytes)
+                gsHwSetUploadSource(c.uploadAddress, c.uploadBytes);
+            return false;
+        }
+        std::construct_at(reinterpret_cast<ImageRefCommand *>(p), ImageRefCommand{std::move(blob), hash, bytes});
         ps2_render_worker::gsSend();
         return true;
     }
@@ -2223,7 +2512,23 @@ void GS::WriteVram(uint32_t psm, uint32_t base, uint32_t bw, uint32_t x, uint32_
         m_backend->WriteVram(psm, base, bw, x, y, value);
 }
 
-bool GS::submitNative(uint64_t prim, const GSNativeDraw &draw)
+void gsSetImmutableImageSource(const uint8_t *base, size_t size, uint64_t id)
+{
+    t_srcBase = base;
+    t_srcSize = size;
+    t_srcId = base ? id : 0u;
+}
+
+bool GS::tryQueueImagePacket(uint64_t tag, const uint8_t *data, uint32_t bytes)
+{
+    static const bool on = envU32("PS2X_GS_IMAGE_REF", 1u) != 0u;
+    static const uint32_t minimum = envU32("PS2X_GS_IMAGE_REF_MIN", 2048u);
+    if (!on || !ps2_render_worker::gsStage() || !data || bytes < minimum || m_gpu)
+        return false;
+    return queueImageRef(tag, data, bytes);
+}
+
+bool GS::submitNative(uint64_t prim, const GSNativeDraw &draw, const std::shared_ptr<const std::vector<uint8_t>> *mesh)
 {
     if (ps2_render_worker::gsStage()) // [gta-recomp] PRIM written either way, as below
     {
@@ -2234,6 +2539,12 @@ bool GS::submitNative(uint64_t prim, const GSNativeDraw &draw)
             if (!toGsStage(kGsRegister, nullptr, 0u, GS_REG_PRIM, prim))
                 writeRegister(GS_REG_PRIM, prim);
             return false;
+        }
+        if (mesh && *mesh) // [gta-recomp] the vertices by reference
+        {
+            const SharedMeshCommand command{draw, *mesh};
+            if (toGsStage(kGsSharedMesh, nullptr, sizeof(command), 0u, prim, nullptr, 0u, &command))
+                return true;
         }
         const uint32_t vertexBytes = draw.vertices ? draw.vertexCount * draw.vertexStride : 0u;
         if (toGsStage(kGsNative, &draw, sizeof(GSNativeDraw), draw.vertices ? 1u : 0u, prim, draw.vertices, vertexBytes))

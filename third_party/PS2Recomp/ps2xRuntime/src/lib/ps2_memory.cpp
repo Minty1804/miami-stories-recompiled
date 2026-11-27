@@ -2628,6 +2628,20 @@ void PS2Memory::submitGifPacket(GifPathId pathId, const uint8_t *data, uint32_t 
         m_gifArbiter->drain();
 }
 
+// [gta-recomp] PS2X_GS_IMAGE_REF (after NicoWayne95's LCS Recomp v0.3.0, FORK_IMPORTS 66): an IMAGE packet's pixels
+// handed to the GS front end without building the packet, in the same order as submitGifPacket's in-place PATH2 path -
+// so only where that path would run (on the render worker, the arbiter's queue empty); elsewhere the packet is built
+// and goes through the arbiter as before
+bool PS2Memory::tryQueuePath2Image(uint64_t tag, const uint8_t *data, uint32_t bytes)
+{
+    if (!ps2_render_worker::onWorker() || !m_gifArbiter || !m_gifArbiter->empty() || !m_gifImageCallback)
+        return false;
+    gsSetCurrentGifPath(2u);
+    const bool queued = m_gifImageCallback(tag, data, bytes);
+    gsSetCurrentGifPath(3u);
+    return queued;
+}
+
 void PS2Memory::processGIFPacket(uint32_t srcPhysAddr, uint32_t qwCount)
 {
     if (!m_rdram || qwCount == 0)
