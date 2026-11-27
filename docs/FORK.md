@@ -96,6 +96,11 @@ PCSX2's region (`-r<w>x<h>-`) and mip-level (`-mip<n>`) file names (skipped and 
   tilts: the game's own vertical culling ended about an eighth inside the picture.
 - Traffic at a raised Car distance: the car spawner no longer builds cars only to throw them away (86 - 88 % of them
   in Little Havana at 200 %).
+- From NicoWayne95's LCS Recomp v0.3.0: the pad's vibration stops when the window loses the focus, when the game quits
+  and when the game stops renewing it (it could run on for good); the native mesh cache lets go of 1/16 at a time
+  instead of a quarter (fewer buffers released in one frame driving into a new area); texture helper threads follow
+  the processor (2 - 6); the EE scheduler's checkpoint takes no lock when nothing is due; the card backup before a save
+  is written off the game thread. Each has a switch back (PROGRESS.md's table).
 
 ## Mods
 

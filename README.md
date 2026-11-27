@@ -129,6 +129,9 @@ Everything taken from another fork keeps its author on its commit; the commits a
 - **[PerikiyoXD](https://github.com/PerikiyoXD)**: the additive cull (upstream PR #178).
 - **[batinium](https://github.com/batinium)**: runtime speed-ups and a GS crash fix, from
   [gta-stories-recompiled](https://github.com/batinium/gta-stories-recompiled).
+- **[NicoWayne95](https://github.com/NicoWayne95)**: vibration that stops, the mesh cache's eviction, more texture
+  helper threads, a lock-free scheduler checkpoint and card backups off the game thread, from
+  [LCS Recomp](https://github.com/NicoWayne95/lcs-ps2-recomp) v0.3.0.
 - **[aap](https://github.com/aap)**: [sharptrails](https://github.com/aap/sharptrails) (MIT), re-done for VCS.
 - **ThirteenAG**: Project2DFX's light table, from [WidescreenFixesPack](https://github.com/ThirteenAG/WidescreenFixesPack) (MIT).
 - **Libraries and assets**: [PCSX2](https://github.com/PCSX2/pcsx2)'s texture names; [bcdec](https://github.com/iOrange/bcdec)

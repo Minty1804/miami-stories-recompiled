@@ -2259,3 +2259,18 @@ Linux only and never to publish a Mac build. CI's tag run builds and publishes t
 the `macos` job runs on pushes and pull requests as a build check and makes no .dmg. A Mac player builds from git
 (docs/MACOS.md).
 
+## 2026-11-26 - from LCS Recomp v0.3.0: five small imports first, the rest as open rows
+
+The user asked what NicoWayne95's LCS Recomp v0.3.0 has for us and said to start. Its runtime and HLE come from the
+same upstream as ours but have diverged (gs_hw.cpp differs in ~4,900 of ~7,400 lines), so each item is re-done on our
+code with its switch back, not copied. Taken first, as the cheap and safe ones: vibration that stops (row 57), the
+mesh cache's eviction (58), texture helper threads by processor (59), the scheduler checkpoint without the lock (60)
+and the card backup off the game thread (61). The larger ones (GS upload / CLUT reuse, the vehicles' HLE hashing and
+shared meshes, native car paint, the inflate cache, SMAA, HDR, text size, occlusion culling) are open rows 62-70, each
+to be measured here - LCS's numbers do not carry over (batinium's LCS gains mostly vanished here, PERFORMANCE.md 37).
+
+Left out of row 57: LCS's second vibration limit (the same levels for more than 2 s cut). VCS counts its shake timer
+down every frame and sends 0 when it ends (game-internals.md 12a), so a held level is one the game re-arms - its own
+behaviour, which the authentic-by-default rule keeps. The stuck case it guarded against (a game thread that stops
+sending) is covered by the 1.5 s without a command. Row 60 keeps a deadline at cycle 0, which LCS's early return would
+have skipped (`m_nextDeadlineCycle` 0 also means "none").

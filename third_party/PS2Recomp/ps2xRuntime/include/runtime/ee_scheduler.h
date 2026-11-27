@@ -446,6 +446,11 @@ private:
     std::atomic<bool> m_guestExecuting{false};
     std::atomic<bool> m_stopRequested{false};
     std::atomic<bool> m_checkpointPending{false};
+    // [gta-recomp] PS2X_SCHED_FAST (processPendingEvents): m_events is not empty (set under m_eventMutex with the push,
+    // cleared under it with the swap), and m_deadlines is not empty (updateNextDeadline: a deadline at cycle 0 leaves
+    // m_nextDeadlineCycle 0, which also means "none")
+    std::atomic<bool> m_eventsQueued{false};
+    std::atomic<bool> m_haveDeadlines{false};
     uint32_t m_debugPublishCountdown = 0u;
 
     mutable std::mutex m_eventMutex;

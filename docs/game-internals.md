@@ -3410,6 +3410,11 @@ timing at 60 fps; independent timing at 60 / 144 fps got through, by luck (below
   is FUN_00285258 (0x285294). A grenade's explosion 2 m from Vic gives level 128 (`tools/controls_check.py`).
   The host maps the large motor to the gamepad's low-frequency rumble and the small one to the high-frequency one,
   scaled by Gamepad > Vibration.
+  Since the game sends the level every frame of a shake and a 0 when it ends, a game thread that stops mid-shake (a
+  hang, a long load) used to leave the motors on - the host renews its last command every 500 ms. Now the host stops
+  them after 1.5 s without a new command (`VCS_RUMBLE_MAX_MS`), while the window has no focus, and at a quit
+  (NicoWayne95's LCS Recomp, FORK_IMPORTS 57). A level the game holds (the shake timer re-armed every frame) is the
+  game's own and is kept.
 - **The pad's stick curve** (2026-10-29, FUN_002842e8, called for the four stick bytes in FUN_002843d8; decompiled):
   v = byte - 128; |v| <= 42 is 0, past that (|v| - 42) * 127 / 85 (integer, truncated), sign kept - **a third of the
   stick's travel is dead** on top of any gamepad deadzone. The results are CPad 0 (`0x5147A8`, 0xD4 bytes per pad,

@@ -1259,6 +1259,8 @@ Python scripts still usable on their own. docs/LAUNCHER.md has the whole of it; 
 | `VCS_TIMESTEP=N` | independent timing: exactly 1/N s per game frame, unpaced (frame-dependence tests) |
 | `VCS_SKIP_MOVIES=0\|1` | play / skip the intro movies (Display > Skip intro movies); test tools default to 1 |
 | `PS2X_MC_BACKUP=0` | no automatic card backup (`<data>/backups/auto-*.zip`) before the game deletes or overwrites a card file |
+| `PS2X_MC_BACKUP_SYNC=1` | the card backup's zip written on the game thread, as before 2026-11-26 (default: the bytes taken there, the zip written on a thread of its own) |
+| `VCS_RUMBLE_MAX_MS=<ms>` | a vibration the game has not renewed for this long stops (default 1500; 0: never, as before 2026-11-26) |
 | `VCS_MOVIE_LOG=1` | movie playback: sound pushed / queued / played vs the pictures, every second |
 | `VCS_NATIVE_STREAM=0`, `VCS_STREAM_LOG=1` | disc streaming through the IOP (the reference); native read stats every 5 s |
 | `VCS_NATIVE_SOUND=0` | sound through the emulated IOP's CDSTREAM / LIBSD (the reference) |
@@ -1310,6 +1312,10 @@ Python scripts still usable on their own. docs/LAUNCHER.md has the whole of it; 
 | `PS2X_GS_BATCH=<n>` | GS stage records published every n (default 32; 1: each as sent, as before 2026-11-23) |
 | `PS2X_GS_HOLD=<n>` | the GS stage holds the GS state lock across n records (default 32; 0 / 1: per record, as before 2026-11-23) |
 | `PS2X_CLUT_CHUNKS=0` | the CLUT hash over all 32 chunks every time (default: only the chunks a load wrote) |
+| `PS2X_HW_MAX_MESHES=<n>` | the native mesh cache's count bound (at least 1000; default 64000, 12000 before 2026-11-26; its bytes stay at 192 MB) |
+| `PS2X_HW_MESH_EVICT_DIV=<n>` | the mesh cache lets go of the oldest 1/n at a time (2..256; default 16, 4 before 2026-11-26); `PS2X_HW_NATIVE_MERGE_LOG=1` counts the evictions |
+| `PS2X_HW_TEX_MAKERS=<n>` | texture helper threads (1..16; default a quarter of the logical processors, 2..6; 2 before 2026-11-26) |
+| `PS2X_SCHED_FAST=0` | the EE scheduler's checkpoint takes the event lock and reads the clock every time, as before 2026-11-26 |
 | `PS2X_HW_FLAT_MAPS=0` | the HW renderer's mesh LRU and last-upload-per-base table as unordered_maps (as before 2026-11-23) |
 | `PS2X_GS_RECT_VERIFY=1` | every 64th rect upload also written pixel by pixel and compared |
 | `PS2X_HW_LAZY_INDEX=0` | lazy uploads to write found by rescanning the queue (the old way) |

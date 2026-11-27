@@ -961,6 +961,8 @@ namespace
     }
 }
 
+namespace ps2_stubs { void waitCardBackups(int timeoutMs); } // runtime: Kernel/Stubs/MemoryCard.cpp
+
 int main(int argc, char *argv[])
 {
     if (const int code = vcs::rwconv::commandLine(argc, argv); code >= 0) // --rwconv-dff / --rwconv-txd: no game
@@ -1151,6 +1153,7 @@ int main(int argc, char *argv[])
         vcs::startWatchdog(runtime);
         vcs::startProfiler(runtime);
         runtime.run();
+        ps2_stubs::waitCardBackups(5000); // a card backup still being written finished first (_Exit waits for nothing)
 #if defined(PS2X_PGO_GEN)
         __llvm_profile_write_file(); // instrumented build: _Exit skips the atexit handler that writes the profile
 #endif

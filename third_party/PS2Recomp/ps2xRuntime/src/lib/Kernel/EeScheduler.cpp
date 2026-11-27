@@ -136,7 +136,10 @@ void EeScheduler::reset(uint8_t *rdram, const R5900Context &mainContext)
     {
         std::lock_guard lock(m_eventMutex);
         m_events.clear();
+        m_eventsQueued.store(false, std::memory_order_seq_cst);
         m_deadlines.clear();
+        m_haveDeadlines.store(false, std::memory_order_release);
+        m_nextDeadlineCycle.store(0u, std::memory_order_release);
         m_pendingInvocations.clear();
     }
     m_eventSequence = 0;
@@ -367,7 +370,10 @@ void EeScheduler::postEvent(EeEvent event)
     {
         std::lock_guard lock(m_eventMutex);
         m_events.push_back(event);
-        m_checkpointPending.store(true, std::memory_order_release);
+        // [gta-recomp] both seq_cst: processPendingEvents' fast path clears the checkpoint flag without the lock and
+        // reads m_eventsQueued after it (either it sees this flag, or this store of the checkpoint flag comes after its)
+        m_eventsQueued.store(true, std::memory_order_seq_cst);
+        m_checkpointPending.store(true, std::memory_order_seq_cst);
     }
     m_eventCv.notify_one();
 }
@@ -1810,15 +1816,38 @@ void EeScheduler::processPendingEvents()
     // [gta-recomp] into a buffer kept between calls (not reentered: interrupts are queued as invocations), not a
     // container allocated and freed per call (~2% of the game thread with the scheduler's other allocations)
     m_eventsTaken.clear();
+    // [gta-recomp] PS2X_SCHED_FAST=0: as before. From NicoWayne95's LCS Recomp v0.3.0 (FORK_IMPORTS 60): the checkpoint
+    // runs this very often on the game thread, and it took the event mutex three times and read the host clock every
+    // time, mostly with nothing due. Now no lock when no event was queued (m_eventsQueued), no clock read unless a
+    // deadline's cycle has come (processDueDeadlines), and the checkpoint flag cleared without the lock - checked again
+    // afterwards against an event posted meanwhile (postEvent: both seq_cst, so either this sees its m_eventsQueued or
+    // its checkpoint flag lands after the one stored here).
+    static const bool fast = [] {
+        const char *e = std::getenv("PS2X_SCHED_FAST");
+        return !(e && *e == '0');
+    }();
+    if (!fast || m_eventsQueued.load(std::memory_order_seq_cst))
     {
         std::lock_guard lock(m_eventMutex);
         m_eventsTaken.swap(m_events);
+        m_eventsQueued.store(false, std::memory_order_seq_cst);
     }
     for (const EeEvent &event : m_eventsTaken)
     {
         processEvent(event);
     }
 
+    if (fast)
+    {
+        const uint64_t nextEventCycle = m_nextDeadlineCycle.load(std::memory_order_acquire);
+        const bool cycleEventDue = nextEventCycle != 0u && m_clock.cycle >= nextEventCycle; // (as the locked path)
+        const bool pendingWork = m_eventsQueued.load(std::memory_order_seq_cst) || cycleEventDue ||
+                                 m_stopRequested.load(std::memory_order_acquire);
+        m_checkpointPending.store(pendingWork, std::memory_order_seq_cst);
+        if (!pendingWork && m_eventsQueued.load(std::memory_order_seq_cst))
+            m_checkpointPending.store(true, std::memory_order_seq_cst);
+    }
+    else
     {
         std::lock_guard lock(m_eventMutex);
         const uint64_t nextEventCycle = m_nextDeadlineCycle.load(std::memory_order_acquire);
@@ -1836,6 +1865,16 @@ void EeScheduler::processDueDeadlines()
         std::vector<ScheduledEvent> &due = m_dueScratch; // [gta-recomp] kept between calls (see processPendingEvents)
         due.clear();
         std::chrono::steady_clock::time_point pacingDeadline{};
+        { // [gta-recomp] PS2X_SCHED_FAST: no deadline, or none whose cycle has come - nothing due, no lock, no clock
+            // (the locked scan below finds nothing then either; a deadline at cycle 0 takes it: m_haveDeadlines)
+            static const bool fast = [] {
+                const char *e = std::getenv("PS2X_SCHED_FAST");
+                return !(e && *e == '0');
+            }();
+            const uint64_t next = m_nextDeadlineCycle.load(std::memory_order_acquire);
+            if (fast && (next == 0u ? !m_haveDeadlines.load(std::memory_order_acquire) : m_clock.cycle < next))
+                return;
+        }
         {
             std::unique_lock lock(m_eventMutex);
             const auto now = ps2x::hostNow();
@@ -2193,6 +2232,7 @@ void EeScheduler::scheduleEvent(uint64_t deadlineCycle,
 
 void EeScheduler::updateNextDeadline()
 {
+    m_haveDeadlines.store(!m_deadlines.empty(), std::memory_order_release); // [gta-recomp] PS2X_SCHED_FAST
     if (m_deadlines.empty())
     {
         m_nextDeadlineCycle.store(0u, std::memory_order_release);

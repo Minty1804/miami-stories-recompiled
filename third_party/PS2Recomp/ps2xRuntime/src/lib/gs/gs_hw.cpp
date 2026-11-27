@@ -5962,7 +5962,7 @@ namespace
             m_meshBytes += size;
             ++m_mergeStats.creates;
             m_mergeStats.createBytes += size;
-            if (m_meshLru.size() > kMaxMeshes || m_meshBytes > kMaxMeshBytes)
+            if ((m_meshLru.size() > maxMeshes() || m_meshBytes > kMaxMeshBytes) && m_evictBlockedFrame != m_frameIndex)
                 evictMeshes();
         }
 
@@ -6048,26 +6048,61 @@ namespace
             const MergeStats &m = m_mergeStats;
             std::fprintf(stderr,
                          "[gs-hw] native merge %s: %llu draws in -> %llu out (%llu joined); groups drawn whole %llu, in parts "
-                         "%llu; meshes made %llu (%.1f MB), cached %zu (%.1f MB)\n",
+                         "%llu; meshes made %llu (%.1f MB), cached %zu (%.1f MB); evictions %llu (%llu meshes, largest %llu)\n",
                          nativeMerge() ? "on" : "off", (unsigned long long)m.in, (unsigned long long)m.out,
                          (unsigned long long)m.joined, (unsigned long long)g_mergeDrawnWhole.exchange(0),
                          (unsigned long long)g_mergeDrawnInParts.exchange(0), (unsigned long long)m.creates,
-                         m.createBytes / 1048576.0, m_meshLru.size(), m_meshBytes / 1048576.0);
+                         m.createBytes / 1048576.0, m_meshLru.size(), m_meshBytes / 1048576.0,
+                         (unsigned long long)m_evictCalls, (unsigned long long)m_evicted, (unsigned long long)m_evictLargest);
             m_mergeStats = {};
+            m_evictCalls = m_evicted = m_evictLargest = 0;
         }
 
-        // the oldest quarter of the cached meshes, and more while their bytes are above 3/4 of the bound; never one used in
-        // this frame
+        // [gta-recomp] PS2X_HW_MAX_MESHES=<n> (at least 1000): the native mesh cache's count bound (default 64000; 12000
+        // before 2026-11-26). Its bytes stay bounded by kMaxMeshBytes as well.
+        static size_t maxMeshes()
+        {
+            static const size_t n = [] {
+                const char *v = std::getenv("PS2X_HW_MAX_MESHES");
+                const unsigned long parsed = v && *v ? std::strtoul(v, nullptr, 10) : 0ul;
+                return parsed >= 1000ul ? static_cast<size_t>(parsed) : kMaxMeshes;
+            }();
+            return n;
+        }
+
+        // [gta-recomp] The oldest 1/n of the cached meshes (PS2X_HW_MESH_EVICT_DIV, default 16; 4 before 2026-11-26), and
+        // more while their bytes are above the bound less 1/n of it; never one used in this frame. From NicoWayne95's LCS
+        // Recomp v0.3.0 (FORK_IMPORTS 58): a quarter at once was thousands of GPU buffers released on the main thread in
+        // one frame, and the whole list was sorted at every eviction - now nth_element, then only the part let go sorted.
+        // When nothing (or too little) is old enough, not again in this frame: every further mesh it creates would have
+        // gone through the whole list again for nothing.
         void evictMeshes()
         {
-            std::vector<std::pair<uint64_t, uint64_t>> byAge;
+            static const size_t div = [] {
+                const char *e = std::getenv("PS2X_HW_MESH_EVICT_DIV");
+                const unsigned long v = e && *e ? std::strtoul(e, nullptr, 10) : 16ul;
+                return static_cast<size_t>(std::clamp<unsigned long>(v, 2ul, 256ul));
+            }();
+            std::vector<std::pair<uint64_t, uint64_t>> &byAge = m_evictScratch;
+            byAge.clear();
             byAge.reserve(m_meshLru.size());
             m_meshLru.forEach([&](uint64_t key, const MeshUse &use) { byAge.emplace_back(key, use.frame); });
-            std::sort(byAge.begin(), byAge.end(), [](auto &a, auto &b) { return a.second < b.second; });
+            const auto older = [](const auto &a, const auto &b) { return a.second < b.second; };
+            const size_t part = std::max<size_t>(1u, byAge.size() / div);
+            const size_t bytesGoal = kMaxMeshBytes - kMaxMeshBytes / div;
+            size_t sorted = 0; // byAge[0, sorted) is in age order and older than everything after it
             Frame &f = *m_frame;
-            const size_t quarter = byAge.size() / 4;
-            for (size_t i = 0; i < byAge.size() && (i < quarter || m_meshBytes > kMaxMeshBytes / 4 * 3); ++i)
+            size_t i = 0;
+            for (; i < byAge.size() && (i < part || m_meshBytes > bytesGoal); ++i)
             {
+                if (i == sorted) // the next part in age order (more than one only while the bytes are above the goal)
+                {
+                    const size_t next = std::min(byAge.size(), sorted + part);
+                    if (next < byAge.size())
+                        std::nth_element(byAge.begin() + sorted, byAge.begin() + next, byAge.end(), older);
+                    std::sort(byAge.begin() + sorted, byAge.begin() + next, older);
+                    sorted = next;
+                }
                 if (byAge[i].second == m_frameIndex)
                     break;
                 f.cmds.push_back({CmdType::MeshDelete, static_cast<uint32_t>(f.meshDeletes.size())});
@@ -6075,6 +6110,11 @@ namespace
                 m_meshBytes -= m_meshLru.find(byAge[i].first)->bytes;
                 m_meshLru.erase(byAge[i].first);
             }
+            ++m_evictCalls;
+            m_evicted += i;
+            m_evictLargest = std::max<uint64_t>(m_evictLargest, i);
+            if (m_meshLru.size() > maxMeshes() || m_meshBytes > kMaxMeshBytes)
+                m_evictBlockedFrame = m_frameIndex;
         }
 
         GSHwPresenter &presenter() override { return *this; }
@@ -6826,9 +6866,22 @@ namespace
             tc.early = job;
             {
                 std::lock_guard<std::mutex> lock(m_makeMutex);
+                // [gta-recomp] PS2X_HW_TEX_MAKERS=<n> (1..16; default a quarter of the logical processors, 2..6; 2 before
+                // 2026-11-26). From NicoWayne95's LCS Recomp v0.3.0 (FORK_IMPORTS 59): during a texture burst (driving into
+                // a new area, a pack's images) the main thread reached a new texture's creation and waited on two
+                // helpers; a processor with few cores keeps the two (PERFORMANCE.md 25: more slowed the GS stage there)
+                static const int makers = [] {
+                    const char *e = std::getenv("PS2X_HW_TEX_MAKERS");
+                    if (e && *e)
+                        return std::clamp(std::atoi(e), 1, 16);
+                    return std::clamp(static_cast<int>(std::thread::hardware_concurrency() / 4u), 2, 6);
+                }();
                 if (m_makers.empty())
-                    for (int i = 0; i < 2; ++i)
+                {
+                    for (int i = 0; i < makers; ++i)
                         m_makers.emplace_back([this, dev] { textureMaker(*dev); });
+                    std::fprintf(stderr, "[gs-hw] %d texture helper threads\n", makers);
+                }
                 // [gta-recomp] a pack swap waits behind the textures a frame needs now (pollPackMaking)
                 (background ? m_makeQueueLow : m_makeQueue).push_back(std::move(job));
             }
@@ -7178,7 +7231,7 @@ namespace
         }
         static constexpr uint32_t kPages = 512u; // 4 MiB / 8 KiB
         static constexpr size_t kMaxTextures = 3000u;
-        static constexpr size_t kMaxMeshes = 12000u; // [gta-recomp] native draws' vertex data (~3-10 KB each)
+        static constexpr size_t kMaxMeshes = 64000u; // [gta-recomp] native draws' vertex data (~3-10 KB each); maxMeshes()
         // [gta-recomp] and their bytes: joined native groups (nativeMerge) are several batches' meshes in one, so the count
         // alone no longer bounds the memory (GitHub issue 115's class of leak)
         static constexpr size_t kMaxMeshBytes = size_t(192) << 20;
@@ -7282,6 +7335,9 @@ namespace
             }
         };
         MeshLru m_meshLru;
+        std::vector<std::pair<uint64_t, uint64_t>> m_evictScratch; // [gta-recomp] evictMeshes' list, kept between calls
+        uint64_t m_evictBlockedFrame = ~0ull;                      // [gta-recomp] evictMeshes found too little old enough
+        uint64_t m_evictCalls = 0, m_evicted = 0, m_evictLargest = 0; // [gta-recomp] since the last merge log line
         size_t m_meshBytes = 0;                           // [gta-recomp] their bytes
         std::unordered_map<uint32_t, RtInfo> m_rts;       // fbp -> extent (game thread's view)
         // [gta-recomp] texture packs (bindTextureUncached, pollTexturePack)

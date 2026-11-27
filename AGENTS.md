@@ -293,9 +293,11 @@ commit, then tag - only when the user asks for a release.
   `perf_*.txt`); keep the numbers in the docs.
 - Keep the regression rig (milestone 1) green; add a check when you fix a bug so it stays fixed.
 - **Checks in proportion** (the user's rule, 2026-11-24, after ~5 hours of checks for one batch of imports): every
-  check plays the game in real time, one after another, so a run costs minutes to an hour. Per change, only what
-  `tools/quickcheck.py` picks for the files touched; the whole suite (`--full`, ~1.5 h) once at the end of a batch, or
-  when the user asks. Say beforehand what a verification will cost when it is more than ~30 minutes. Before believing a
+  check plays the game in real time, one after another, so a run costs minutes to an hour. Per change, short and to
+  the point (said again 2026-11-27, after ~1 h of checks for five small imports): `tools/quickcheck.py`'s list for the
+  files touched is the upper bound, not the plan - run only the checks that exercise what was just implemented (a few
+  minutes), not the suites that re-test unrelated areas. Ask before anything over ~10 minutes and before any check,
+  bench or rerun beyond that list. The whole suite (`--full`, ~1.5 h) only when the user asks. Before believing a
   FAIL, check the check fits this fork (try it on saved screenshots / logs, not a new run). Before comparing numbers,
   make sure both builds see the same data (build folder, vcs.ini, texture pack). A flaky result: report it with its
   numbers and ask before spending another hour on it.

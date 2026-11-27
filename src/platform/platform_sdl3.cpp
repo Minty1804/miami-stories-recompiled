@@ -102,6 +102,25 @@ namespace platform
         std::atomic<uint32_t> g_rumbleWanted{0}; // low << 16 | high
         uint32_t g_rumbleSent = 0;
         uint64_t g_rumbleSentNs = 0;
+        // When the game last set the motors (SDL_GetTicksNS; NicoWayne95's LCS Recomp v0.3.0, FORK_IMPORTS 57). The game
+        // sets them every frame while its shake timer runs and once more with 0 when it ends (game-internals.md 12a);
+        // the host renews what it last got every 500 ms, so a game thread that stopped mid-shake (a hang, a long load,
+        // a debugger) left the motors running for good - and after the process ended, as a controller keeps its last
+        // command.
+        std::atomic<uint64_t> g_rumbleWantedNs{0};
+        // VCS_RUMBLE_MAX_MS (default 1500, 0: no limit): a vibration the game has not renewed for this long stops
+        uint64_t rumbleMaxNs()
+        {
+            static const uint64_t ns = [] {
+                const char *e = std::getenv("VCS_RUMBLE_MAX_MS");
+                return (e && *e ? std::strtoull(e, nullptr, 10) : 1500ull) * 1000000ull;
+            }();
+            return ns;
+        }
+        // the motors off when the process ends: platform::shutdown and a quit (the window's close) do it; the atexit
+        // handler covers a std::exit that skips both (main's own std::_Exit runs no handlers, after shutdown)
+        void stopRumbleAtExit();
+        void stopRumbleNow();
 
         struct ScanKey
         {
@@ -430,6 +449,7 @@ namespace platform
 
     void shutdown()
     {
+        stopRumbleNow(); // the motors off before anything else closes
         if (!g_window)
             return;
         if (g_placementDirtyNs)
@@ -540,6 +560,7 @@ namespace platform
             case SDL_EVENT_QUIT:
             case SDL_EVENT_WINDOW_CLOSE_REQUESTED:
                 g_quit = true;
+                stopRumbleNow(); // at once: the game thread and the render worker still finish before shutdown
                 break;
             case SDL_EVENT_WINDOW_MOVED:
             case SDL_EVENT_WINDOW_RESIZED:
@@ -680,8 +701,13 @@ namespace platform
             g_motionX = g_motionY = 0.0f;
         }
 
-        // vibration: sent on a change, and renewed while it lasts (SDL ends a rumble after its duration)
-        const uint32_t rumble = g_rumbleWanted.load(std::memory_order_relaxed);
+        // vibration: sent on a change, and renewed while it lasts (SDL ends a rumble after its duration). Off while the
+        // window has no focus (the player is elsewhere; Game > In the background's pause stops it too), after a quit,
+        // and once the game has not set the motors for VCS_RUMBLE_MAX_MS.
+        uint32_t rumble = g_rumbleWanted.load(std::memory_order_relaxed);
+        if (rumble && (g_quit || !windowFocused() ||
+                       (rumbleMaxNs() && nowNs - g_rumbleWantedNs.load(std::memory_order_relaxed) > rumbleMaxNs())))
+            rumble = 0;
         if (g_gamepad && (rumble != g_rumbleSent || (rumble && nowNs - g_rumbleSentNs > 500000000ull)))
         {
             SDL_RumbleGamepad(g_gamepad, static_cast<Uint16>(rumble >> 16), static_cast<Uint16>(rumble & 0xFFFF), rumble ? 1000 : 0);
@@ -840,7 +866,13 @@ namespace platform
     void gamepadRumble(float low, float high)
     {
         auto level = [](float v) { return static_cast<uint32_t>(std::clamp(v, 0.0f, 1.0f) * 65535.0f + 0.5f); };
+        g_rumbleWantedNs.store(SDL_GetTicksNS(), std::memory_order_relaxed);
         g_rumbleWanted.store(level(low) << 16 | level(high), std::memory_order_relaxed);
+        static const bool atExit = [] {
+            std::atexit(&stopRumbleAtExit);
+            return true;
+        }();
+        (void)atExit;
     }
 
     void setMouseCaptured(bool on) { g_wantCapture = on && !g_hiddenWindow; }
@@ -1044,5 +1076,23 @@ namespace platform
         }
         SDL_DestroySurface(s);
         return ok;
+    }
+    namespace
+    {
+        void stopRumbleAtExit()
+        {
+            if (g_gamepad) // (shutdown closed it already when it ran)
+                SDL_RumbleGamepad(g_gamepad, 0, 0, 0);
+        }
+        // the motors off now (a quit): HIDAPI controllers get the command from SDL's rumble thread, so a short wait lets
+        // it go out before the process can end
+        void stopRumbleNow()
+        {
+            if (!g_gamepad || !g_rumbleSent)
+                return;
+            SDL_RumbleGamepad(g_gamepad, 0, 0, 0);
+            g_rumbleSent = 0;
+            SDL_Delay(30);
+        }
     }
 }

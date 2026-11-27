@@ -2,8 +2,13 @@
 #include "MemoryCard.h"
 
 #include <chrono>
+#include <condition_variable> // [gta-recomp] the card backups written in the background
 #include <fstream>
 #include <iterator>
+#include <memory>
+#include <system_error>
+#include <thread>
+#include <unordered_map>
 #include "runtime/ps2_host_std.h"
 
 #if defined(_WIN32) // [gta-recomp] file creation times (card directory order)
@@ -23,6 +28,21 @@
 
 namespace ps2_stubs
 {
+    // [gta-recomp] the card backups written in the background (backupMcCardsLocked)
+    namespace
+    {
+        std::mutex g_mcBackupMutex;      // g_mcBackupsInFlight
+        std::mutex g_mcBackupWriteMutex; // one backup written at a time (its name is chosen under it)
+        std::condition_variable g_mcBackupCv;
+        int g_mcBackupsInFlight = 0;
+    }
+    // main, before it exits: the backups still being written finished (at most timeoutMs)
+    void waitCardBackups(int timeoutMs)
+    {
+        std::unique_lock<std::mutex> lock(g_mcBackupMutex);
+        g_mcBackupCv.wait_for(lock, std::chrono::milliseconds(timeoutMs), [] { return g_mcBackupsInFlight == 0; });
+    }
+
     namespace
     {
         constexpr int32_t kMcCmdGetInfo = 0x01;
@@ -1132,9 +1152,27 @@ namespace ps2_stubs
                         files.emplace_back(e.rel + "/", std::vector<uint8_t>{});
                         continue;
                     }
-                    std::ifstream in(e.full, std::ios::binary);
-                    std::vector<uint8_t> bytes((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
-                    files.emplace_back(e.rel, std::move(bytes));
+                    // [gta-recomp] a file unchanged since the last backup (the same modification time and size) from memory:
+                    // reading every card file again on the game thread was most of a ~33 ms hitch whenever the game saved
+                    // (NicoWayne95's LCS Recomp v0.3.0, FORK_IMPORTS 61). The card's files are a few hundred KB.
+                    struct Kept
+                    {
+                        double mtime = 0.0;
+                        uintmax_t size = 0;
+                        std::vector<uint8_t> bytes;
+                    };
+                    static std::unordered_map<std::string, Kept> s_kept;
+                    std::error_code sizeEc;
+                    const uintmax_t size = std::filesystem::file_size(e.full, sizeEc);
+                    Kept &kept = s_kept[e.full.string()];
+                    if (sizeEc || kept.mtime != e.mtime || kept.size != size || kept.bytes.size() != size)
+                    {
+                        std::ifstream in(e.full, std::ios::binary);
+                        kept.bytes.assign((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
+                        kept.mtime = sizeEc ? -1.0 : e.mtime; // (an unknown size: read again next time)
+                        kept.size = kept.bytes.size();
+                    }
+                    files.emplace_back(e.rel, kept.bytes);
                 }
                 manifest << "]}";
                 const std::string text = manifest.str();
@@ -1148,31 +1186,86 @@ namespace ps2_stubs
                 localtimeSafeMc(&wall, &tm);
                 char stamp[32];
                 std::strftime(stamp, sizeof(stamp), "auto-%Y%m%d-%H%M%S", &tm);
-                std::filesystem::path out = dir / (std::string(stamp) + ".zip");
-                for (int n = 2; std::filesystem::exists(out, ec); ++n)
+                // [gta-recomp] The bytes are taken here, before the change, as they must be; the zip (CRCs, the write) and
+                // the pruning of old backups run on a thread of their own, off the game thread (NicoWayne95's LCS Recomp
+                // v0.3.0, FORK_IMPORTS 61). One at a time: the name is chosen there, under the write mutex, so two
+                // backups in one second still get two names; writeZipMc writes a .tmp and renames it, so a backup cut
+                // short is never a .zip the pruning or the launcher counts; main waits for them before it exits
+                // (waitCardBackups). PS2X_MC_BACKUP_SYNC=1: written here, as before.
+                auto write = [files = std::move(files), dir, stampText = std::string(stamp), fileCount]()
                 {
-                    out = dir / (std::string(stamp) + "-" + std::to_string(n) + ".zip");
-                }
-                if (!writeZipMc(out, files))
+                    std::lock_guard<std::mutex> serial(g_mcBackupWriteMutex);
+                    try
+                    {
+                        std::error_code wec;
+                        std::filesystem::path out = dir / (stampText + ".zip");
+                        for (int n = 2; std::filesystem::exists(out, wec); ++n)
+                        {
+                            out = dir / (stampText + "-" + std::to_string(n) + ".zip");
+                        }
+                        if (!writeZipMc(out, files))
+                        {
+                            std::fprintf(stderr, "[MC] card backup to %s failed\n", out.string().c_str());
+                            std::filesystem::remove(out.string() + ".tmp", wec);
+                            return;
+                        }
+                        std::fprintf(stderr, "[MC] card backup before a change: %s (%zu files)\n", out.string().c_str(), fileCount);
+
+                        std::vector<std::filesystem::path> autos;
+                        for (const auto &entry : std::filesystem::directory_iterator(dir, wec))
+                        {
+                            const std::string name = entry.path().filename().string();
+                            if (name.rfind("auto-", 0) == 0 && entry.path().extension() == ".zip")
+                            {
+                                autos.push_back(entry.path());
+                            }
+                        }
+                        std::sort(autos.begin(), autos.end()); // the names sort by time
+                        for (size_t i = 0; i + kMcAutoBackups < autos.size(); ++i)
+                        {
+                            std::filesystem::remove(autos[i], wec);
+                        }
+                    }
+                    catch (const std::exception &e)
+                    {
+                        std::fprintf(stderr, "[MC] card backup failed: %s\n", e.what());
+                    }
+                };
+                static const bool sync = [] {
+                    const char *e = std::getenv("PS2X_MC_BACKUP_SYNC");
+                    return e && e[0] == '1';
+                }();
+                if (sync)
                 {
-                    std::fprintf(stderr, "[MC] card backup to %s failed\n", out.string().c_str());
+                    write();
                     return;
                 }
-                std::fprintf(stderr, "[MC] card backup before a change: %s (%zu files)\n", out.string().c_str(), fileCount);
-
-                std::vector<std::filesystem::path> autos;
-                for (const auto &entry : std::filesystem::directory_iterator(dir, ec))
+                auto job = std::make_shared<decltype(write)>(std::move(write));
                 {
-                    const std::string name = entry.path().filename().string();
-                    if (name.rfind("auto-", 0) == 0 && entry.path().extension() == ".zip")
-                    {
-                        autos.push_back(entry.path());
-                    }
+                    std::lock_guard<std::mutex> lock(g_mcBackupMutex);
+                    ++g_mcBackupsInFlight;
                 }
-                std::sort(autos.begin(), autos.end()); // the names sort by time
-                for (size_t i = 0; i + kMcAutoBackups < autos.size(); ++i)
+                auto finished = []
                 {
-                    std::filesystem::remove(autos[i], ec);
+                    {
+                        std::lock_guard<std::mutex> lock(g_mcBackupMutex);
+                        --g_mcBackupsInFlight;
+                    }
+                    g_mcBackupCv.notify_all();
+                };
+                try
+                {
+                    std::thread([job, finished]()
+                                {
+                                    (*job)();
+                                    finished();
+                                })
+                        .detach();
+                }
+                catch (const std::system_error &) // no thread to be had: written here
+                {
+                    (*job)();
+                    finished();
                 }
             }
             catch (const std::exception &e)
