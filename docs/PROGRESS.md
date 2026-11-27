@@ -1441,6 +1441,8 @@ Python scripts still usable on their own. docs/LAUNCHER.md has the whole of it; 
 | `VCS_CAR_DISTANCE=100..200` | World > Draw distance > Car distance for this run (percent of GenerationDistMultiplier while the car spawner and RemoveDistantCars run; game-internals.md 12d) |
 | `VCS_PED_SHADOWS=0\|1` | World > Details > Character shadows for this run (0: no `shad_ped` shadow is stored; game-internals.md 12d) |
 | `VCS_VEHICLE_SHADOW_DISTANCE=100..500` | World > Details > Vehicle shadow distance for this run (% of the game's 18 m; game-internals.md 12d) |
+| `VCS_KEEP_PEDS_OUT_OF_VIEW=0\|1`, `VCS_KEEP_CARS_OUT_OF_VIEW=0\|1` | World > Traffic and people > Keep people / cars out of view for this run (CEntity::IsVisible answers yes to the two removals; game-internals.md 12d) |
+| `VCS_WANTED_TRAFFIC=0\|1` | World > Traffic and people > Traffic while wanted for this run (the car cap grows by NumLawEnforcerCars; game-internals.md 12d) |
 | `VCS_INTERIOR_FAR_VIEW=0` | the original game's 1000 m far plane indoors for this run (the far view from interiors is always on since 2026-11-20; game-internals.md 6o) |
 | `VCS_HEADSHOTS_KILL=0\|1` | Game > Combat > Headshots always kill for this run (game-internals.md 12c) |
 | `VCS_HEADSHOT_HOOKS=0` | CPed::InflictDamage left alone: headshots as in the original game (the setting then does nothing) |

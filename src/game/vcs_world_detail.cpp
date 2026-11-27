@@ -254,6 +254,16 @@ namespace vcs::world
                 mean /= static_cast<float>(count);
         }
 
+        // [Minty1804 fork] Traffic while wanted (the user's report, 2026-11-27: with a few patrol cars after the player
+        // no more traffic came). FUN_00430290 makes a car only while NumRandomCars + the five other counters (police
+        // 0x48A970 among them, kCarCounters) are below the cap 0x48A9A8 (16; 0x430420), and it makes the police cars
+        // itself: with the player's wanted level (ped +0x920) at 2 or more and fewer police cars than the wanted
+        // level's maximum (ped +0x91A; 0x430464 - 0x430478) a spot gets a police car. So the police took the traffic's
+        // places one by one. On: the cap grows by the police cars there are (cars only: the zone's random-car limit,
+        // 0x4303D4, is the game's), the pool reserve still the bound.
+        constexpr uint32_t kLawCars = 0x0048A970u; // NumLawEnforcerCars
+        std::atomic<int> g_wantedTraffic{0}, g_stLawCars{0};
+
         int carCount(const uint8_t *ram)
         {
             int sum = 0;
@@ -267,7 +277,16 @@ namespace vcs::world
             const int traffic = std::clamp(g_traffic.load(std::memory_order_relaxed), 100, kMaxPercent);
             const int vehicleFree = poolFree(ram, kVehiclePool), pedFree = poolFree(ram, kPedPool);
             const int room = std::min(vehicleFree - kVehicleReserve, pedFree - kPedReserve - kDriverSlots);
-            const int cap = poolCap(g_orig.carCap, scaledCap(g_orig.carCap, traffic, kCarCapMax), carCount(ram), room);
+            int cap = poolCap(g_orig.carCap, scaledCap(g_orig.carCap, traffic, kCarCapMax), carCount(ram), room);
+            // [Minty1804 fork] Traffic while wanted: the police cars (kLawCars) do not take the traffic's places - as far
+            // as the pools keep their reserve
+            if (g_wantedTraffic.load(std::memory_order_relaxed))
+            {
+                const int law = std::clamp(static_cast<int>(rd32(ram, kLawCars)), 0, 40);
+                if (law > 0)
+                    cap = std::max(cap, std::min(cap + law, carCount(ram) + std::max(room, 0)));
+                g_stLawCars.store(law, std::memory_order_relaxed);
+            }
             wr32(ram, kCarCap, static_cast<uint32_t>(cap));
             g_stCarCap.store(cap, std::memory_order_relaxed);
             noteMin(g_stMinVehicleFree, vehicleFree);
@@ -415,6 +434,41 @@ namespace vcs::world
                 }
             }
             g_origFindObjectsInRange(rdram, ctx, runtime);
+        }
+
+        // [Minty1804 fork] People and cars out of view (the user's wish, 2026-11-27: look away for a second and everyone
+        // around was gone, or new ones were there). Both removals ask CEntity::IsVisible (FUN_003C4318: the entity's
+        // bound sphere against the camera) and use a much shorter distance when the answer is no:
+        // - peds (FUN_002B0200, the call returning to 0x2B08E8): beyond 20 m x the population factor, 4 s after the ped
+        //   was last within it (+0x4EC), and not on screen -> removed. So a ped you looked at 25 m away went the moment
+        //   the camera turned. In view the limits are 65 / 51 m x GenerationDistMultiplier x the factor.
+        // - cars (PossiblyRemoveVehicle FUN_00433378): the call returning to 0x43346C picks the limit, 60 m when not on
+        //   screen instead of 160 m x GenerationDistMultiplier; the one returning to 0x433648 removes a random car
+        //   (status 2, or 3 with autopilot mission 0 / 4) beyond 22 m when not on screen, 5 s after its +0x1FC. Wrecks
+        //   (status 5, 60 s, 0x4337C0) are left to the game.
+        // On: IsVisible answers yes for these three callers only (decided before it runs, AGENTS.md rule 2), so the
+        // in-view limits apply all round; the spawners' caps (and the pool reserve, poolCap) still bound how many there
+        // are. Every other caller gets the game's test.
+        constexpr uint32_t kIsVisible = 0x003C4318u;
+        constexpr uint32_t kPedOffscreenRet = 0x002B08E8u;
+        constexpr uint32_t kCarLimitRet = 0x0043346Cu;
+        constexpr uint32_t kCarNearRet = 0x00433648u;
+        std::atomic<int> g_keepPedsOutOfView{0}, g_keepCarsOutOfView{0};
+        std::atomic<uint64_t> g_stPedsKeptOut{0}, g_stCarsKeptOut{0}; // the answers turned to yes (worlddetail)
+        PS2Runtime::RecompiledFunction g_origIsVisible = nullptr;
+        PS2_GUEST_CC void isVisible(uint8_t *rdram, R5900Context *ctx, PS2Runtime *runtime)
+        {
+            const uint32_t ra = GPR_U32(ctx, 31);
+            const bool ped = ra == kPedOffscreenRet && g_keepPedsOutOfView.load(std::memory_order_relaxed);
+            const bool car = (ra == kCarLimitRet || ra == kCarNearRet) && g_keepCarsOutOfView.load(std::memory_order_relaxed);
+            if (ped || car)
+            {
+                (ped ? g_stPedsKeptOut : g_stCarsKeptOut).fetch_add(1, std::memory_order_relaxed);
+                SET_GPR_U64(ctx, 2, 1);
+                ctx->pc = ra;
+                return;
+            }
+            g_origIsVisible(rdram, ctx, runtime);
         }
 
         // the car spawner (FUN_00430290, six calls a frame): its chance table and its cap from the pools as they are now
@@ -842,6 +896,35 @@ namespace vcs::world
             settings::add(peds);
         }
 
+        // [Minty1804 fork] (2026-11-27)
+        auto toggle = [](const char *key, const char *label, const char *help, const char *env, std::atomic<int> &target) {
+            settings::Spec t;
+            t.key = key;
+            t.page = "World";
+            t.section = "Traffic and people";
+            t.label = label;
+            t.help = help;
+            t.type = settings::Type::Toggle;
+            t.defaultValue = 0;
+            t.env = env;
+            t.onChange = [&target](int v) { target.store(v != 0 ? 1 : 0, std::memory_order_relaxed); };
+            settings::add(t);
+        };
+        toggle("enhance.keep_peds_out_of_view", "Keep people out of view",
+               "People you turn away from stay. In the original game anyone more than 20 m away is removed as soon as "
+               "they are off screen, so looking back shows other people or nobody. On: they go only when they are as "
+               "far away as people in view (about 50-65 m). Off is the original game.",
+               "VCS_KEEP_PEDS_OUT_OF_VIEW", g_keepPedsOutOfView);
+        toggle("enhance.keep_cars_out_of_view", "Keep cars out of view",
+               "Cars you turn away from stay. In the original game traffic more than 22 m away is removed soon after it "
+               "is off screen, and any car beyond 60 m. On: cars go only when they are as far away as cars in view "
+               "(160 m, more with Car distance). Wrecks are still cleared. Off is the original game.",
+               "VCS_KEEP_CARS_OUT_OF_VIEW", g_keepCarsOutOfView);
+        toggle("enhance.wanted_traffic", "Traffic while wanted",
+               "Traffic keeps coming while the police chase you. In the original game every police car takes the place "
+               "of a car in traffic, so with a few patrol cars after you the streets empty. Off is the original game.",
+               "VCS_WANTED_TRAFFIC", g_wantedTraffic);
+
         {
             settings::Spec draw = percentSpec("enhance.draw_distance", "Draw distance",
                                   "How far away people, cars, props and detailed models still show. 100% is the original "
@@ -952,6 +1035,10 @@ namespace vcs::world
                     runtime.replaceFunction(0x0036EBF8u, &visibilityCamera);
                 if ((g_origFindObjectsInRange = runtime.lookupFunction(kFindObjectsInRange)))
                     runtime.replaceFunction(kFindObjectsInRange, &findObjectsInRange); // [Minty1804 fork] row 42
+                if ((g_origIsVisible = runtime.lookupFunction(kIsVisible))) // [Minty1804 fork] out of view
+                    runtime.replaceFunction(kIsVisible, &isVisible);
+                else
+                    std::fprintf(stderr, "[world] CEntity::IsVisible not found: people and cars out of view are removed\n");
             }
             else
             {
@@ -1023,7 +1110,7 @@ namespace vcs::world
         //   minpedfree minvehfree (since the last query) kept (cars kept in view, total) playerinview packets peak far
         //   carchance pedchance
         ps2control::addCommand("worlddetail", [](const std::string &, ps2control::Reply reply) {
-            char text[1400];
+            char text[2048];
             std::snprintf(text, sizeof(text),
                           "ok enabled=%d valid=%d traffic=%d peds=%d draw=%d carcap=%d pedcap=%d/%d lod=%.3f pedfree=%d "
                           "vehfree=%d pedsused=%d vehused=%d minpedfree=%u minvehfree=%u kept=%llu vanished=%llu playerinview=%d "
@@ -1059,6 +1146,13 @@ namespace vcs::world
             std::snprintf(text + k, sizeof(text) - k, " vehshadow=%d/%llu shadowstore=%u/%llu", g_vehShadowDistance.load(),
                           (unsigned long long)g_vehShadowCalls.load(),
                           g_shadowStorePeak.exchange(0), (unsigned long long)g_shadowStoreFull.load());
+            // keepout=<people>/<cars> setting, keptout=<people>/<cars> IsVisible answers turned to yes so far,
+            // wanted=<setting>/<police cars at the last cap>
+            const size_t w = std::strlen(text);
+            std::snprintf(text + w, sizeof(text) - w, " keepout=%d/%d keptout=%llu/%llu wanted=%d/%d",
+                          g_keepPedsOutOfView.load(), g_keepCarsOutOfView.load(),
+                          (unsigned long long)g_stPedsKeptOut.load(), (unsigned long long)g_stCarsKeptOut.load(),
+                          g_wantedTraffic.load(), g_stLawCars.load());
             reply(text);
         });
     }

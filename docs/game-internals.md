@@ -3382,6 +3382,33 @@ timing at 60 fps; independent timing at 60 / 144 fps got through, by luck (below
 - **Ped fields** used below: +0x48 entity flags (64-bit; bits 4..8 = status, bit 32 = bRemoveFromWorld), +0x56 model
   index, +0x1C8 ped flags (64-bit; **bit 63 = bFadeOut**), +0x6F8 near peds (10) with the count at +0x77A, +0x8A4 /
   +0x8C4 ped state (0x37 driving, 0x39 / 0x3A dying / dead), +0x8F4 created by (1 random, 2 mission).
+- **Removal out of view** (2026-11-27, the user's report: look away for a second and the people around are gone or
+  others are there, cars too; tools/eedis.py on FUN_002B0200 / FUN_00433378). Both removals ask **`FUN_003C4318` =
+  CEntity::IsVisible** (the model's bound sphere at the entity's matrix against the camera) and use a much shorter
+  distance when the answer is no:
+  - peds (FUN_002B0200's ped loop, 0x2B068C on): d = 2D distance to the player (minus 30 for ped types 7..15). Beyond
+    65 x GenDist x k, or 51 x GenDist x k unless +0x1D0 bit 2: removed. Beyond 20 x k (`lui 0x41A0` at 0x2B08B0):
+    removed when +0x4EC (a time) has passed, IsVisible (the call returning to **0x2B08E8**) says no and the camera is
+    not in mode 7 / 0x27 / 0x2E / 0x2F nor has +0xF4 / +0xF8 / +0xFC set; within 20 x k, +0x4EC = now + 4000 (10000
+    for ped type 6). So a ped looked at 25 m away goes the moment the camera turns.
+  - cars (PossiblyRemoveVehicle): the call returning to **0x43346C** picks the limit, 60 m when not visible (and the
+    camera conditions, `FUN_003774A8`, +0x288 passed) instead of 160 m x GenDist; the one returning to **0x433648**
+    removes a car of status 2, or 3 with +0x214 = 0 / 4 (random traffic), beyond 22 m (`0x41B0`) when not visible,
+    5 s after its +0x1FC. Status 5 (wrecks): 60 s after +0x290, beyond 6.5 m, not visible (0x4337B8).
+  - World > Traffic and people > **Keep people out of view** / **Keep cars out of view** (`vcs_world_detail.cpp`
+    isVisible): IsVisible answers yes for those three return addresses only, so the in-view limits apply all round;
+    the spawners' caps and the pool reserve still bound the numbers. Measured (tools/outofview_check.py, Little Havana
+    at noon, the camera turned away 6 s and back, two rounds each): peds beyond 25 m still there afterwards 37 % off
+    -> 78 % on (3-5 -> 16 of them beyond 25 m: they no longer go); cars 89 % -> 91 % (few cars there met the 22 m rule).
+- **Traffic while wanted** (2026-11-27, the user's report: with several patrol cars after the player no more traffic
+  came). FUN_00430290 returns at once unless NumRandomCars (0x48A96C) is below the zone's allowance (0x4303D4) and
+  NumRandomCars + 0x48A970 + 0x48A974 + 0x48A978 + 0x48A980 + 0x48A984 is below the cap 0x48A9A8 (16; 0x430420). It
+  makes the police cars itself: with the player ped's +0x920 at 2 or more, 0x48A970 below the ped's +0x91A and
+  +0x918 < +0x919 (0x430464 - 0x430490), the spot gets a police model (`FUN_00432BE8`) - so **0x48A970 is
+  NumLawEnforcerCars**, and every police car takes a place under the same cap as the traffic. World > Traffic and
+  people > **Traffic while wanted**: the cap grows by NumLawEnforcerCars (writeCarCap), never past the pool reserve.
+  Not shown in the rig yet: the trainer's wanted level 4 on foot or in an AI-driven car brought 0 - 1 police cars
+  there (and the player was moved off 600 m within 3 s in the car), so the effect is for the player to judge.
 - **Frame functions** (found tracing ped removal, 2026-10-25): FUN_003ba8d8 = CGame::Process (scripts, then the world,
   population and cars); FUN_001933c0 = CWorld::Process (each entity's ProcessControl through its vtable; entities with
   bRemoveFromWorld go to FUN_00198408, which removes and deletes them); FUN_00210780 =
