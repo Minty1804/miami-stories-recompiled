@@ -66,6 +66,11 @@ While fighting, Cross, Square and Triangle come only from these rows: an on-foot
 are bound to - before 2026-11-24, with the heavy attack moved off Space, Shift (Sprint) still heavy-attacked.
 `VCS_FIGHT_BUTTONS=0` = before.
 
+Look behind and Activity (recruit, buy sites, sub-missions) are both R3 to the game: before 2026-11-27 Activity's key
+(Caps Lock) also looked behind on foot, and Look behind's key could start a sub-mission. Now each key reaches only its
+own action: the cameras see R3 only from Look behind, the mission scripts only from Activity. A gamepad's R3 is still
+both, as on the PS2. `VCS_R3_SPLIT=0` = before.
+
 A melee weapon fights with the same buttons: locked on with a machete, Cross is a blow (a ped lost 39 health to three,
 to a bat 32) and Triangle / Square none, as with the fists. Until 2026-11-24 only the fists counted, so with a machete
 in hand Shift (Sprint, Cross) swung it and the heavy attack's own key did what it does on foot (the player's report:

@@ -1437,6 +1437,7 @@ Python scripts still usable on their own. docs/LAUNCHER.md has the whole of it; 
 | `VCS_STREAK_LOS=0`, `VCS_STREAK_LOG=1` | the headlights' streaks tested for sight every 2 s and with peds left out, as the game has it (they cross walls and Vic); log the streak coronas in sight every 5 s (game-internals.md 6g, "Headlight streaks over the player") |
 | `VCS_FIGHT_MELEE=0` | fighting (the Fighting section's keys) with the fists only: with a melee weapon locked on, the on-foot keys press Cross / Square / Triangle as before 2026-11-24 (Sprint's Shift swings the machete; CONTROLS.md, Fighting) |
 | `VCS_FIGHT_BUTTONS=0` | while fighting, an on-foot key with a fighting button (Sprint's Cross, Jump's Square, Enter vehicle's Triangle) still presses it - Shift heavy-attacks once the heavy attack has another key (CONTROLS.md, Fighting) |
+| `VCS_R3_SPLIT=0` | Activity's key (R3) looks behind again and Look behind's key (R3) reaches the mission scripts' button checks (CONTROLS.md; game-internals.md 12a "R3") |
 | `VCS_CAR_SPAWN_GATES=game` | The car spawner's clear20A / not_toward checks as the game has them at a raised Car distance or Traffic density (default: relaxed; game-internals.md 12d) |
 | `VCS_CAR_DISTANCE=100..200` | World > Draw distance > Car distance for this run (percent of GenerationDistMultiplier while the car spawner and RemoveDistantCars run; game-internals.md 12d) |
 | `VCS_PED_SHADOWS=0\|1` | World > Details > Character shadows for this run (0: no `shad_ped` shadow is stored; game-internals.md 12d) |

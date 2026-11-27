@@ -3487,6 +3487,21 @@ timing at 60 fps; independent timing at 60 / 144 fps got through, by luck (below
   sites, recruiting)**, **unarmed combat, locked on** (UCBT_01..03): PUNA Circle light attack, PUHA Cross heavy
   attack, PUBL Square block (held), PUGR Triangle grab ("making them defenseless to your attacks"), TAXJU L3, SWIMF Cross, SWIMO Square, AMBUY / AMEXI Cross / Triangle (shops), AMLEF / AMRIG
   D-pad left / right. The controls' actions press these (src/game/vcs_input.cpp, docs/CONTROLS.md).
+- **R3: look behind and activities, the pad's layout** (2026-11-27; the user's report: Activity's key, Caps Lock,
+  looked behind on foot. Found from the pad getters' listing, FUN_00285000-00288800, and a hidden run with each key
+  injected). **CPad** (CPad::GetPad **FUN_002852A8**: `0x5147A8` + 0xD4 x pad): the new state is 24 halfwords from
+  **+2** (left stick +2 / +4, right +6 / +8, L1 +0xA, Square +0x26, L3 +0x2E, **R3 +0x30**; a pressed button reads 255,
+  a held key 0xFF00 in some), the last frame's from +0x32; +0x92 the control mode, +0x96 DisablePlayerControls. Not VC's
+  layout: **+0x28 is not R3** (the getters reading it, FUN_002860B0 / FUN_00286100, are another button). R3's readers:
+  **FUN_00285DD0** (held, 0 with `0x489F7C` or +0x96 set) and **FUN_00286DE8** (held in modes 0-2, Square in mode 3; only
+  the scripts call it). Their callers by return address: look behind - the follow camera FUN_0029DAB0 `0x29F8EC`,
+  FUN_00294540 `0x29518C`, FUN_002A2868 `0x2A2BE0`, FUN_00376ED8 `0x376F24`, FUN_00286630 `0x286654` (L1's "camera
+  behind him", R3 first); the mission scripts' pad query FUN_003A7C68 (a jump table by button) `0x3A7DC4` and `0x3A7CD0`.
+  Measured on foot, R3 held 1 s: the camera's forward against Vic's goes from 1.00 to -1.00, three readers (0x29F8EC,
+  0x29518C, 0x286654) each read it every frame. In a car R3 does not look behind (L2 + R2 does, through FUN_00285FA0).
+  **The fix** (src/game/vcs_input.cpp, `g_r3Rows` / `r3Hook`): the pad read notes which rows pressed R3; with only
+  Activity's, the look-behind callers above get 0, with only Look behind's the scripts' do. Measured with the player's
+  bindings: Caps Lock on foot 1.00 / 1.00 (was -1.00), Look behind's key -1.00 as before. `VCS_R3_SPLIT=0`: off.
   **A melee weapon fights the same way** (2026-11-24, the rig: a ped 1.4 m ahead, R1 held from the injected gamepad,
   three presses of each button): with a machete (weapon slot 1, ped +0x789) Cross took 39 health off the ped and a
   baseball bat's 32, Circle 58 / 98, Triangle and Square none - Cross is a blow with a melee weapon too, not only with

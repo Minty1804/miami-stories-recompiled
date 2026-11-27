@@ -462,6 +462,14 @@ namespace vcs::input
         bool g_enabled = true; // VCS_INPUT_MAP
         std::atomic<bool> g_backgroundPause{false}; // game.background = Pause and the window is behind others
         std::atomic<uint64_t> g_lastReport{0};       // buttons | rx << 16 | ry << 24 | lx << 32 | ly << 40 ("padstate")
+
+        // [Minty1804 fork] R3 is two actions in VCS: look behind on foot (held: the cameras read it) and the activities
+        // / sub-missions (the mission scripts' pad query). The PC scheme gives them separate keys, but both press R3, so
+        // Activity's key looked behind and Look behind's key could start sub-missions (the user's report, 2026-11-27). Which rows pressed R3 in the last read (kR3Look / kR3Activity / kR3Other): with
+        // only one of them, the game's R3 readers that belong to the other action see R3 up (r3Hook below). A gamepad's
+        // R3 is both rows' button, so it stays the PS2's. VCS_R3_SPLIT=0: as before.
+        constexpr uint8_t kR3Look = 1, kR3Activity = 2, kR3Other = 4;
+        std::atomic<uint8_t> g_r3Rows{0};
         std::atomic<uint32_t> g_reads{0};            // pad reads so far ("padstate")
         std::atomic<int> g_lastDevice{static_cast<int>(Device::Keyboard)}; // lastDevice()
 
@@ -726,6 +734,63 @@ namespace vcs::input
             ctx->pc = kBlendAnimation;
         }
 
+        // [Minty1804 fork] The game's R3 readers by caller (g_r3Rows above; game-internals.md 12a "R3"). The pad's state
+        // (CPad::GetPad FUN_002852A8: 0x5147A8 + 0xD4 x pad) is 24 halfwords from +2 - the left stick +2 / +4, the right
+        // +6 / +8, L1 +0xA, Square +0x26, L3 +0x2E, **R3 +0x30** -, the last frame's from +0x32 (measured: each key's
+        // halfword in a hidden run). Its two readers: FUN_00285DD0 (R3 held, unless controls are off) and FUN_00286DE8
+        // (R3 held in control modes 0-2, Square in 3; only the scripts call it). By return address:
+        //   look behind  the follow camera FUN_0029DAB0 0x29F8EC, the cameras' FUN_00294540 0x29518C / FUN_002A2868
+        //                0x2A2BE0 / FUN_00376ED8 0x376F24, the "camera behind him" getter FUN_00286630 0x286654
+        //   activities   the mission scripts' pad query FUN_003A7C68: 0x3A7DC4 (FUN_00285DD0), 0x3A7CD0 (FUN_00286DE8)
+        struct R3Site
+        {
+            uint32_t ra;
+            uint8_t owner; // kR3Look: R3 from Activity's key alone is hidden here; kR3Activity: from Look behind's alone
+            std::atomic<uint32_t> seen{0}, hidden{0};
+        };
+        R3Site g_r3Sites[] = {
+            {0x0029F8ECu, kR3Look}, {0x0029518Cu, kR3Look},     {0x002A2BE0u, kR3Look},     {0x00376F24u, kR3Look},
+            {0x00286654u, kR3Look}, {0x003A7DC4u, kR3Activity}, {0x003A7CD0u, kR3Activity},
+        };
+        std::atomic<uint32_t> g_r3Unknown{0}, g_r3UnknownRa{0}; // R3 read from a caller not above (the last one)
+        bool g_r3Split = true;
+        PS2Runtime::RecompiledFunction g_origR3Held = nullptr, g_origR3Script = nullptr;
+
+        // true: the reader at ra sees R3 up this time (the PS2's R3 pressed only by the other action's row)
+        bool r3Hidden(uint8_t *rdram, R5900Context *ctx)
+        {
+            const uint32_t pad = GPR_U32(ctx, 4), ra = GPR_U32(ctx, 31);
+            if (!pad || *reinterpret_cast<const int16_t *>(rdram + ((pad + 0x30u) & 0x1FFFFFFu)) == 0 ||
+                *reinterpret_cast<const uint16_t *>(rdram + ((pad + 0x92u) & 0x1FFFFFFu)) >= 3) // mode 3: FUN_00286DE8 is Square
+                return false;
+            const uint8_t rows = g_r3Rows.load(std::memory_order_relaxed);
+            for (R3Site &s : g_r3Sites)
+                if (s.ra == ra)
+                {
+                    s.seen.fetch_add(1, std::memory_order_relaxed);
+                    const uint8_t other = s.owner == kR3Look ? kR3Activity : kR3Look;
+                    const bool hide = g_r3Split && s.owner && rows == other;
+                    if (hide)
+                        s.hidden.fetch_add(1, std::memory_order_relaxed);
+                    return hide;
+                }
+            g_r3Unknown.fetch_add(1, std::memory_order_relaxed);
+            g_r3UnknownRa.store(ra, std::memory_order_relaxed);
+            return false;
+        }
+
+        template <PS2Runtime::RecompiledFunction *Orig>
+        PS2_GUEST_CC void r3Hook(uint8_t *rdram, R5900Context *ctx, PS2Runtime *runtime)
+        {
+            if (r3Hidden(rdram, ctx))
+            {
+                SET_GPR_U64(ctx, 2, 0);
+                ctx->pc = GPR_U32(ctx, 31);
+                return;
+            }
+            (*Orig)(rdram, ctx, runtime);
+        }
+
         // A guest address no recompiled function covers, for afterBlend (the table's empty slots: padding between
         // functions). 0 when there is none.
         uint32_t freeGuestAddress(const PS2Runtime &runtime)
@@ -797,6 +862,14 @@ namespace vcs::input
                 m = g_map;
             }
             uint16_t buttons = 0;
+            uint8_t r3Rows = 0; // which rows pressed R3 (g_r3Rows)
+            auto r3Row = [&](const Control &c) {
+                if (!(c.mask & kR3))
+                    return;
+                r3Rows |= std::strncmp(c.id, "pc_look_behind", 14) == 0 ? kR3Look
+                          : std::strstr(c.id, "submission")             ? kR3Activity
+                                                                        : kR3Other;
+            };
             float lx = 0.0f, ly = 0.0f, rx = 0.0f, ry = 0.0f;
             const bool physical = ps2control::physicalInputOn();
             // the free camera has the controls (and the mouse, takeFreeCameraInput): the game gets a pad left alone
@@ -931,6 +1004,7 @@ namespace vcs::input
                         else
                         {
                             buttons |= c.mask;
+                            r3Row(c);
                             padR1 = padR1 || c.mask == kR1;
                         }
                     }
@@ -966,6 +1040,7 @@ namespace vcs::input
                 if (c.target == Target::Button)
                 {
                     buttons |= c.mask;
+                    r3Row(c);
                     keyR1 = keyR1 || (c.mask == kR1 && (c.when & (kOnFoot | kInScope))); // not a vehicle's or aircraft's R1
                     if (c.mask == kR1 && vehicleOnly(c))
                         (std::strstr(c.id, "handbrake") ? keyHandbrake : keyDriverAim) = true;
@@ -1456,6 +1531,8 @@ namespace vcs::input
             if (padUsed != keysUsed) // both at once: as it was
                 g_lastDevice.store(static_cast<int>(padUsed ? Device::Gamepad : Device::Keyboard), std::memory_order_relaxed);
 
+            // the menus' gamepad buttons (above) are the PS2's own: R3 there is no row's
+            g_r3Rows.store((buttons & kR3) ? (r3Rows ? r3Rows : kR3Other) : 0, std::memory_order_relaxed);
             const uint16_t word = static_cast<uint16_t>(~buttons);
             data[2] = static_cast<uint8_t>(word & 0xFF);
             data[3] = static_cast<uint8_t>(word >> 8);
@@ -1956,6 +2033,31 @@ namespace vcs::input
         }
         else
             g_reloadAnimOn = false;
+        // R3's two actions apart (g_r3Rows, r3Hook)
+        if (const char *e = std::getenv("VCS_R3_SPLIT"); e && e[0] == '0')
+            g_r3Split = false;
+        if (g_enabled && (g_origR3Held = runtime.lookupFunction(0x00285DD0u)) &&
+            (g_origR3Script = runtime.lookupFunction(0x00286DE8u)))
+        {
+            runtime.replaceFunction(0x00285DD0u, &r3Hook<&g_origR3Held>);
+            runtime.replaceFunction(0x00286DE8u, &r3Hook<&g_origR3Script>);
+            std::fprintf(stderr, "[input] R3: look behind and activities apart%s\n", g_r3Split ? "" : " - off (VCS_R3_SPLIT=0)");
+        }
+        // r3sites -> ok split=<0/1> rows=<g_r3Rows> <ra>=<seen>/<hidden> ... unknown=<count>@<last ra> (the R3 readers)
+        ps2control::addCommand("r3sites", [](const std::string &, ps2control::Reply reply) {
+            std::string text = "ok split=" + std::to_string(g_r3Split ? 1 : 0) +
+                               " rows=" + std::to_string(g_r3Rows.load(std::memory_order_relaxed));
+            char buf[64];
+            for (const R3Site &s : g_r3Sites)
+            {
+                std::snprintf(buf, sizeof(buf), " %x=%u/%u", s.ra, s.seen.load(std::memory_order_relaxed),
+                              s.hidden.load(std::memory_order_relaxed));
+                text += buf;
+            }
+            std::snprintf(buf, sizeof(buf), " unknown=%u@%x", g_r3Unknown.load(std::memory_order_relaxed),
+                          g_r3UnknownRa.load(std::memory_order_relaxed));
+            reply(text + buf);
+        });
         // padstate -> ok buttons=<pressed, hex> rx= ry= lx= ly= reads= (the last report the bindings made, the reads so
         // far; tools/controls_check.py)
         ps2control::addCommand("padstate", [](const std::string &, ps2control::Reply reply) {
