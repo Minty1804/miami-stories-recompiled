@@ -1324,7 +1324,7 @@ UV mapping per primitive fitted from the vertices, u = du/dx * x + offset in tex
   1's everywhere. The port drew pass 1 natively (the GPU's own transform, FTOI4 imitated in float) and pass 2 from the
   reproduction's VU-exact kick. Some vertices came out a Z unit or 1/16 pixel apart, and pass 2 failed its depth test
   in bands. Pass 1 now goes out as the reproduction's kick too (`drawNativeEnv`; `PS2X_HLE_ENV_PASS1=native` = the old
-  way). Seen at 1080p Match window, a parked car's door and fender: native pass 1 hatched, 34% of paint pixels more
+  way; since 2026-11-27 both passes are native through one vertex program instead, 6d). Seen at 1080p Match window, a parked car's door and fender: native pass 1 hatched, 34% of paint pixels more
   than 4 off from all-VU drawing (`PS2X_HLE_ENV=0`); now no hatching, 17.5% - the rest edges, where the car had
   settled a fraction of a pixel elsewhere in the other run (two shots of one run: 8.9%). It was there at every
   resolution and with either reflections setting.

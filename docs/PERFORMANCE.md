@@ -1002,7 +1002,8 @@ no watchdog or VU fallback line.
 - **Game thread** (guest code ~64-80% of it, flat: the top function 1.4%): deeper codegen (guest registers kept in host
   registers across calls). The kick's item resolve copies (~2% driving) and the write-watch fold (~2%) are the largest
   host-side items.
-- GS stage: per-upload / per-CLUT-load bookkeeping; content-derived page generations (more texture-bind memo hits).
+- GS stage: content-derived page generations (more texture-bind memo hits). The per-upload / per-CLUT-load
+  bookkeeping was done 2026-11-27 (section 39).
 - **Stutter, what the cruise still shows** (section 21): the level swap's one ~40 ms game frame, half of it zlib's
   inflate of the new level (`src/game/vcs_inflate.cpp`, ~275 MB/s; a wider bit buffer would be faster, but must stop
   each call at the same symbol as zlib's loop, or the outer inflate's state differs per call); a texture burst's frame
@@ -1236,7 +1237,16 @@ at 144 km/h, 60 fps, hidden). The counts are from those runs.
 - **Inflate cache (65).**
   - **The file:** after one run it held 1,224 calls (42 MB); after the second, 1,709 (58 MB).
   - **Second launch:** played back 733 calls in its loading and first streaming; 600 were checked, 0 differ.
-  - **Not measured:** the load time saved. Under the verify every playback is decoded anyway.
+  - **What it saves:** the boot's inflate without the cache was ~78 ms (27 MB in 737 calls). Reading the file was
+    ~27 ms of the first call (42 MB). So it saves ~40 - 50 ms a launch, for 42 - 84 MB of RAM and disk (bound 256 MB).
+  - **The streamed areas' calls do not repeat between sessions:** the file grew on each of three cruises
+    (1,224 -> 1,880 -> 2,515 calls). An area streamed again in the same session is played back (142 calls on
+    the route).
 - **Not measured yet:** the frame time before and after. A same-build A/B (`bench.py` / `cruise.py` with the switches
-  at 0) is the next check. The kick's resolve (0.25 - 0.45 ms a chain, per window) gave no difference that rose
-  above how much it varies between windows.
+  at 0, no verify) is the next check. The kick's resolve (0.25 - 0.45 ms a chain, per window) gave no difference that
+  rose above how much it varies between windows.
+- **The route's hitches are older than this change.** Every run above has max ~70 ms and 4 hitches, at t ~64, 114,
+  122 and 136 s (game ~31 ms, wait ~35 ms). The cruises of 2026-11-25 (`build/cruise/ll_drive*`, before these
+  imports) have the same frames at the same size. Section 38's 35 ms and some cruises of 2026-11-24 / 25 (`hd_r0`,
+  `hp_off`: 35 ms) are lower; whether those ran other settings was not looked into. p99.9 was 17.3 ms in the second run, with every verify on,
+  and 27.7 in the last, with the image and CLUT-reuse verify; 2026-11-25 had 17.2 - 17.4.

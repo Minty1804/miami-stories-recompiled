@@ -107,8 +107,8 @@ PCSX2's region (`-r<w>x<h>-`) and mip-level (`-mip<n>`) file names (skipped and 
   thread); a CLUT load the same as the last one, an upload the GS already holds and an upload over the same layout
   cost no bookkeeping; vehicles' and props' rigid meshes are built once and shared, with a faster key, a remembered
   code check and a box clip test; car paint's reflection pass is native (both passes through one vertex program, so
-  no stripes); zlib calls made before are played back, also in the next session (`<data>/cache/inflate_cache.bin`,
-  shorter loads). Each has a switch back and a verify mode (PROGRESS.md's table; FORK_IMPORTS rows 62 - 66).
+  no stripes); zlib calls made before are played back, also in the next session (`<data>/cache/inflate_cache.bin`:
+  ~40 - 50 ms off a launch's ~80 ms of inflate, and areas streamed again in a session). Each has a switch back and a verify mode (PROGRESS.md's table; FORK_IMPORTS rows 62 - 66).
 
 ## Mods
 

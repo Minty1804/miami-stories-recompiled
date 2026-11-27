@@ -2286,7 +2286,9 @@ with its verify on the cruise route (PERFORMANCE.md 39). Where ours differs from
   `PS2X_HLE_ENV_NATIVE=0`. The verify (the shader's ST against the kick's) is exact on every packet.
 - **The shared rigid meshes (63) and the raster copies (66) keep two generations.** LCS empties them whole at the
   limit. Emptied whole, the mesh cache was cleared 14 times on one cruise, and each time every mesh in use was built
-  again. With two generations a mesh in use moves back from the old one.
+  again at once. With two generations a mesh in use moves back from the old one, so a turnover costs no burst of
+  rebuilds. On the cruise route the share built stayed the same (34% of rigid draws either way): its meshes need
+  more than the 128 MB bound. A larger bound is a memory trade, not a fix; it was not changed.
 - **Fast skin (63, `LCS_SKIN_FAST`) is not taken: it does not apply.** Our `skin()` is plain SIMD IEEE arithmetic with no
   per-operation VU float rules to drop, so DAZ / FTZ would only change results.
 - **The inflate cache's input test (65) is stricter than LCS's.** It needs 8 more bytes than the call consumed, for
