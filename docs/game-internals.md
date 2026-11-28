@@ -2022,7 +2022,7 @@ maths, then checked in the game (`tools/world_check.py`, the free camera).
   above 100 % (at 100 % the original runs) with G x the draw distance: read back at 200 %, 140 / 180 / 200 m and 300 /
   120 m for big vehicles, the ped and component distances unchanged (the game's own LODDist values).
 - Other readers of G: the car spawner `FUN_00430290`, PossiblyRemoveVehicle `FUN_00433378`, the ped population
-  `FUN_002AFE80` / `FUN_002B0200`, `FUN_003DA070` (165 / 110 m: likely the parked-car generators), `FUN_003F29D8`
+  `FUN_002AFE80` / `FUN_002B0200`, `FUN_003DA070` (165 / 110 m: the scripts' car generators, 12i), `FUN_003F29D8`
   (two (70 x G)^2 tests against FUN_0036F130, the distance squared from the camera; not identified), `FUN_00219898`
   (writes it).
 
@@ -4218,6 +4218,7 @@ probes in the game (rig, `worlddetail`).
   Their fork also kept the police's spawn ring at the game's distance while wanted (57d661f): there the population
   distance scaled the out-of-view ring (60 / 90 / 70 m), here Car distance only scales GenerationDistMultiplier (the
   in-view spot 110 m x it ahead and the removal), so the police come from where they did on the PS2 already.
+- **The scripts' car generators** (the Empire sites' parked cars) are another system, with their own 110 m: 12i.
 - **The car spawner's two gates** (2026-11-23, with Car distance; found by willzmkv (dejot) in their fork, commit
   bca7997; FORK_IMPORTS row 42): FUN_00430290 checks a spot with CWorld::FindObjectsInRange (`0x195380`, a leaf: the
   count it found at 0x1F0($sp), nothing else written) three times, told apart by `$ra`: **clear10** (returns to
@@ -4416,6 +4417,47 @@ Keyboard > Shortcuts > Radar zoom-out, M). Found by reading the recompiled code,
   `FUN_0019B2E8` handed its dictionary; the slots' ids go back after. Blips past the edge stay on it, as in the game.
   Measured (2026-11-27, Vice Point, driving, zoom-out 600 %): ranges up to 1205 m, ~30 extra tiles a frame, 42 tiles
   built; game_ms 5.8 at 100 % and 5.3 zoomed out (no cost seen).
+
+### 12i. Empire sites at a distance: their buildings and parked cars (2026-11-27, this fork)
+
+The player's report: with Draw distance and Detailed city distance at their most, the Empire businesses (theirs and the
+gangs') looked low-detail until close, and the cars parked in front of them appeared only close by. Found with the rig
+(`build/rig/saves/user_now`, Draw distance 300 %, Car distance 200 %), by approaching sites 4, 5 and 14 and reading
+what changes, then reading the recompiled code:
+
+- **The sites**: 30 (`GA1583` / `GA1613` / `GA1643` their x / y / z, `GA263` the owner (-1 the player, else a gang),
+  `GA323` the business type 1-6, `GA353` the size 1-3, `GA413` a state). Each also has a map building (the building pool
+  `*0x487A9C`, 6858 x 0x60) at exactly its position, model 1270 / 1831 / 2166 / ... with a 100 m LOD distance - never
+  drawn (its RW object stays 0), only a marker.
+- **What is drawn**: an entity of its own per site, in a pool of 20 entries of 0x160 at `*0x487AA8` (CPools::Initialise
+  `FUN_00288100`, 0x2881A0), entity type bits `& 0xE` = 0xA, which SetupEntityVisibility (`FUN_0035EFD8`) passes to
+  `FUN_003C42C0` (RW object, visible flag, on screen - no distance test). Its model is chosen by the sites' update
+  `FUN_002E4428` (from CGame::Process): per site `FUN_002E4D38(site, table +0x20, table +0xC8)` picks the model -
+  **the detailed one while the camera is within 200 m in x and in y** (0x2E4E4C), the low-detail one up to **400 m**
+  (160000.0 squared at 0x2E4DC8), none further (the model let go) - then `FUN_002E4EF0(site)` makes or replaces the
+  entity (`new` from that pool, `FUN_0017EE68`, placed and added to the world once the model is in; the nearest site
+  whose model is not loaded is requested each frame, `FUN_003CB900(model, 0xC)`), and `FUN_002E52A8` a second entity
+  for some sites. Seen at site 4 (-1151.6, -271.0, the player's type 1 size 2): at 300 and 200 m east (35 m north) a
+  flat block (model 7459), at 150 m the building with its windows, fence and parking lines (7521); the same with
+  Detailed city distance Original (`VCS_HD_RADIUS=0`): not the cells' lists, which hold only ordinary sectors there
+  (`VCS_HD_PROBE`).
+- **The fix** (src/game/vcs_world_detail.cpp, game/vcs/overrides.toml): the 200 and 160000 read guest RAM `0x7FF5C` /
+  `0x7FF60`, written before every `FUN_002E4D38` with the game's values times Draw distance (the second squared): the
+  game's own at 100 %, 600 m / 1200 m at 300 %. With the radius at 1200 m more than 20 sites are in range at once and the
+  loop takes the pool's entries in site order, so a near site could be left without one: the pool is made 64 entries
+  (0x288198, `addiu $a1, $zero, 0x40`; 16.5 KB more of the heap at boot), every site's two.
+- **The parked cars** are the scripts' car generators (as VC's CCarGenerator: model +0, position +4, flags at +0x1C /
+  +0x2E; not the 284 of `FUN_0040A9E0`, 12d - none of those lies within 120 m of site 4). CTheCarGenerators::Process
+  `FUN_003DA278` (CGame::Process 0x3BAB88) -> `FUN_003D9C90` per generator -> `FUN_003DA070`, VC's
+  CheckIfWithinRangeOfAnyPlayers: the distance from the player (FindPlayerCentreOfWorld `FUN_0024A458`) against **110 x
+  GenerationDistMultiplier** (0x3DA19C; a boat model also within 165 x it in view, 0x3DA124), with a 20 m test and
+  one on the player's direction of travel (`FUN_0024A238`) as in VC; then `FUN_003D9480` makes the car (`FUN_001337F0`, CAutomobile). It runs before
+  CCamera::Process and the car spawner, so it sees the game's multiplier (1 on foot at street level), never Car
+  distance's: the cars came at 100 m (site 5: a model 271 at (-869, -258); site 14: a 254 at (530, 1255)). The 110 and
+  165 now read `0x7FF68` / `0x7FF64`, written before every call with the game's values times Car distance (220 m at
+  200 %). The car is removed as any parked car, by PossiblyRemoveVehicle (160 m x the multiplier, which Car distance
+  already scales).
+- `worlddetail` prints `empire=` and `cargenrange=`: the two functions' calls so far.
 
 ## 13. Open questions / next research targets
 

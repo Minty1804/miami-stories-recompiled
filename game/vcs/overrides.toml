@@ -256,3 +256,52 @@ value = "0x3C010008"
 [[patches]]
 address = "0x0038A2A4"
 value = "0xC424FF58"
+
+# The Empire sites' buildings (FUN_002E4D38(site), the sites' model chooser; the player's report, 2026-11-27: a business
+# showed as a flat block until 150 m away at any draw distance). A site's detailed model is chosen while the camera is
+# within 200 m in x and in y (`lui $at, 0x4348; mtc1 $at, $f1` = 200.0 at 0x2E4E4C), its low-detail one up to 400 m
+# (`lui $at, 0x481C; ori $at, $at, 0x4000; mtc1 $at, $f3` = 160000.0, squared, at 0x2E4DC8), none further. Read from guest
+# RAM 0x7FF5C / 0x7FF60 instead (`lui $at, 0x8; lwc1 $fN, -0xA4 / -0xA0($at)`, a nop for the ori's third word), which
+# src/game/vcs_world_detail.cpp writes before every call: the game's values times Draw distance (the radius squared) -
+# the game's own at 100 %. $at is not read again before it is set.
+[[patches]]
+address = "0x002E4DC8"
+value = "0x3C010008"
+[[patches]]
+address = "0x002E4DCC"
+value = "0xC423FF60"
+[[patches]]
+address = "0x002E4DD0"
+value = "0x00000000"
+[[patches]]
+address = "0x002E4E4C"
+value = "0x3C010008"
+[[patches]]
+address = "0x002E4E50"
+value = "0xC421FF5C"
+# Their entities' pool (CPools::Initialise FUN_00288100: `addiu $a1, $zero, 0x14` = 20 entries of 0x160 at 0x288198, the
+# pool at 0x487AA8): one entry per site with a model, and with the radius above at 300 % (1200 m) more sites than 20 are
+# in range at once - a site left without an entry shows nothing. 64 holds every site's two (30 sites). 0x30 more entries
+# = 16.5 KB of the game's heap at boot.
+[[patches]]
+address = "0x00288198"
+value = "0x24050040"
+
+# The car generators the scripts make (FUN_003DA070, VC's CCarGenerator::CheckIfWithinRangeOfAnyPlayers; the Empire sites'
+# cars - the same report: they appeared only close by): a generator's car is made within 110 m x GenerationDistMultiplier
+# of the player (`lui $at, 0x42DC; mtc1 $at, $f1` at 0x3DA19C), a boat's also within 165 m x it in view (`lui $at, 0x4325`
+# at 0x3DA124). Read from guest RAM 0x7FF68 / 0x7FF64 instead (`lui $at, 0x8; lwc1 $f1, -0x98 / -0x9C($at)`), which
+# src/game/vcs_world_detail.cpp writes before every call: the game's values times Car distance - the game's own at 100 %.
+# $at is not read again before it is set.
+[[patches]]
+address = "0x003DA124"
+value = "0x3C010008"
+[[patches]]
+address = "0x003DA128"
+value = "0xC421FF64"
+[[patches]]
+address = "0x003DA19C"
+value = "0x3C010008"
+[[patches]]
+address = "0x003DA1A0"
+value = "0xC421FF68"

@@ -535,6 +535,49 @@ namespace vcs::world
             g_origStoreShadowForVehicle(rdram, ctx, runtime);
         }
 
+        // [Minty1804 fork] The Empire sites' buildings (the player's report, 2026-11-27: a business showed as a flat block
+        // until 150 m away whatever the draw distance). Each site's building is an entity of its own (the pool at
+        // 0x487AA8; game-internals.md 12i) whose model the sites' update picks per frame: FUN_002E4D38(site) - the
+        // detailed model while the camera is within 200 m in x and in y (`lui $at, 0x4348; mtc1 $at, $f1` at 0x2E4E4C),
+        // the low-detail one up to 400 m (160000.0 squared at 0x2E4DC8), none further. Both are patched
+        // (game/vcs/overrides.toml) to read guest RAM kEmpireSlots / + 4, written here before every call: the game's
+        // values times Draw distance (the radius squared) - the game's own at 100 %. Installed whatever
+        // VCS_WORLD_DETAIL_HOOKS says: the patched code reads the slots, so they are always written.
+        constexpr uint32_t kEmpireSiteModel = 0x002E4D38u;
+        constexpr uint32_t kEmpireSlots = 0x0007FF5Cu; // (after kVehShadowSlots' two words)
+        std::atomic<uint64_t> g_empireCalls{0};
+        PS2Runtime::RecompiledFunction g_origEmpireSiteModel = nullptr;
+        PS2_GUEST_CC void empireSiteModel(uint8_t *rdram, R5900Context *ctx, PS2Runtime *runtime)
+        {
+            const float k = g_enabled ? std::clamp(g_draw.load(std::memory_order_relaxed), 100, kMaxPercent) / 100.0f : 1.0f;
+            wrf(rdram, kEmpireSlots, 200.0f * k);
+            wrf(rdram, kEmpireSlots + 4u, 160000.0f * (k * k));
+            g_empireCalls.fetch_add(1, std::memory_order_relaxed);
+            g_origEmpireSiteModel(rdram, ctx, runtime);
+        }
+
+        // [Minty1804 fork] The cars the scripts' car generators park (the Empire sites' cars, the same report: they showed
+        // only close by). FUN_003DA070(generator), VC's CCarGenerator::CheckIfWithinRangeOfAnyPlayers, called by
+        // CTheCarGenerators::Process (FUN_003DA278, from CGame::Process at 0x3BAB88 - before the car spawner, so it sees
+        // the game's GenerationDistMultiplier G, never ours): a generator's car is made within 110 x G of the player
+        // (`lui $at, 0x42DC; mtc1 $at, $f1` at 0x3DA19C; G is 1 on foot at street level), a boat's also within 165 x G
+        // in view (0x3DA124). Patched to read guest RAM kScriptCarGenSlots / + 4, written here before every call: the
+        // game's values times Car distance, as the traffic's spawn spot and the removal (160 m x G) move - the game's own
+        // at 100 %. The car is removed as any parked car (PossiblyRemoveVehicle), which Car distance already scales.
+        constexpr uint32_t kScriptCarGenRange = 0x003DA070u;
+        constexpr uint32_t kScriptCarGenSlots = 0x0007FF64u; // (after kEmpireSlots' two words)
+        std::atomic<uint64_t> g_scriptCarGenCalls{0};
+        PS2Runtime::RecompiledFunction g_origScriptCarGenRange = nullptr;
+        PS2_GUEST_CC void scriptCarGenRange(uint8_t *rdram, R5900Context *ctx, PS2Runtime *runtime)
+        {
+            const float k = g_enabled ? std::clamp(g_carDistance.load(std::memory_order_relaxed), 100, kCarDistanceMax) / 100.0f
+                                      : 1.0f;
+            wrf(rdram, kScriptCarGenSlots, 165.0f * k);
+            wrf(rdram, kScriptCarGenSlots + 4u, 110.0f * k);
+            g_scriptCarGenCalls.fetch_add(1, std::memory_order_relaxed);
+            g_origScriptCarGenRange(rdram, ctx, runtime);
+        }
+
         // RemoveCarsIfThePoolGetsFull (FUN_00433188, right after RemoveDistantCars): the camera's
         // GenerationDistMultiplier back before anything else reads it (see g_carDistance)
         PS2_GUEST_CC void removeCarsIfPoolFull(uint8_t *rdram, R5900Context *ctx, PS2Runtime *runtime)
@@ -1015,6 +1058,14 @@ namespace vcs::world
             runtime.replaceFunction(kStoreShadowForVehicle, &storeShadowForVehicle);
         else
             std::fprintf(stderr, "[world] StoreShadowForVehicle not found: vehicle shadows read zero slots\n");
+        if ((g_origEmpireSiteModel = runtime.lookupFunction(kEmpireSiteModel)))
+            runtime.replaceFunction(kEmpireSiteModel, &empireSiteModel);
+        else
+            std::fprintf(stderr, "[world] the Empire sites' model chooser not found: their buildings read zero slots\n");
+        if ((g_origScriptCarGenRange = runtime.lookupFunction(kScriptCarGenRange)))
+            runtime.replaceFunction(kScriptCarGenRange, &scriptCarGenRange);
+        else
+            std::fprintf(stderr, "[world] the car generators' range check not found: they read zero slots\n");
         if (g_enabled)
         {
             g_origCarSpawner = runtime.lookupFunction(kCarSpawner);
@@ -1146,6 +1197,10 @@ namespace vcs::world
             std::snprintf(text + k, sizeof(text) - k, " vehshadow=%d/%llu shadowstore=%u/%llu", g_vehShadowDistance.load(),
                           (unsigned long long)g_vehShadowCalls.load(),
                           g_shadowStorePeak.exchange(0), (unsigned long long)g_shadowStoreFull.load());
+            // empire=<the Empire sites' model chooser calls so far> cargenrange=<the car generators' range checks so far>
+            const size_t e = std::strlen(text);
+            std::snprintf(text + e, sizeof(text) - e, " empire=%llu cargenrange=%llu",
+                          (unsigned long long)g_empireCalls.load(), (unsigned long long)g_scriptCarGenCalls.load());
             // keepout=<people>/<cars> setting, keptout=<people>/<cars> IsVisible answers turned to yes so far,
             // wanted=<setting>/<police cars at the last cap>
             const size_t w = std::strlen(text);
