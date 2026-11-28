@@ -28,6 +28,11 @@ namespace vcs::memory
     static_assert(kStreamingBase + kStreamingMaxSize <= kHdWorldBase, "the streaming heap runs into the detailed city");
     static_assert(kHdWorldBase + kHdWorldSize <= kPacketHeapBase, "the detailed city runs into the packet heap");
     static_assert(kPacketHeapBase + kPacketHeapSize <= kPortScratchBase, "the packet heap runs into the port's scratch");
+    // [Minty1804 fork] The radar's map tiles beyond the game's 2x2 (game/vcs_radar.cpp): each of the 64 tiles' texture
+    // dictionary, inflated and relocated by the game's own code, 0x2200 bytes each; a name tag after them.
+    constexpr uint32_t kRadarTilesBase = kPortScratchBase + kPortScratchSize;
+    constexpr uint32_t kRadarTilesSize = 0x00090000u;
+    static_assert(kRadarTilesBase + kRadarTilesSize <= 0x08000000u, "the radar's tiles run past the upper memory");
 
     // World > Memory > Streaming memory (applies at the next start: the heap is built at boot).
     void registerSettings();

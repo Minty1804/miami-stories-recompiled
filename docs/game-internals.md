@@ -4383,6 +4383,40 @@ outside their repository; their notes are their game-internals.md 12g, the start
   near the middle, no repeated or sliver triangles, not the depth rules of 6v / 6w (a run that looked clean without
   them was the pose's luck), not the vertex lighting (the colour alone showed no line), not the pack's images.
 
+### 12h. The radar's range and its map tiles (2026-11-27, this fork)
+
+The player asked for a radar that shows more of the city, and a key that zooms it further out for a few seconds, as in
+the later games (src/game/vcs_radar.cpp; Game > Map and saving > Radar range / Radar zoom-out / Radar zoom-out time,
+Keyboard > Shortcuts > Radar zoom-out, M). Found by reading the recompiled code, checked in the game with `radar`:
+
+- **The range** (CRadar at `*0x48F548`, +0x1AC8: the world distance from the centre to the edge) is set every frame by
+  the HUD radar's map, `FUN_00110EB0`: a script's own range (+0x1ACC, SET_RADAR_ZOOM through `FUN_00111128`, cleared
+  by `FUN_00110928`) when above 0; else 96 on foot; in a vehicle (`FUN_0024A2D0`) 96 below a speed of 0.3, 256 above
+  0.9 and a line between (`(speed - 0.3) * 160 * 1.667 + 96`); 256 in a mode at 0x6F44D0 +0x848 (the centre then
+  from 0x6F44D0 +0x30). The centre (0x4D3E68) is the player or his vehicle (`FUN_0024A4D0`). After those writes the
+  function always calls `FUN_002AF118` (ra 0x1110B8), then the tiles. Measured: 96 on foot; 30 in the user's save at
+  the start, inside the barracks (a script range); 256 driving.
+- **The map's tiles**: the city is 8 x 8 tiles of 500 m (column = x / 500 + 4, row = 4 - y / 500), each a
+  zlib-compressed texture dictionary in a table at radar +0x1B18 (by row * 8 + column). `FUN_001178F8` takes the
+  radar's four corners in the world, picks the 2x2 block they fall in (the column / row towards the larger part when
+  they span three) and draws exactly those four with `FUN_001171A8(radar, column, row)` (out of the map: tile 0). That
+  covers the game's ranges, up to ~250 m; past it the edges of the radar stay empty (seen at 576 m: a quarter of the
+  circle blank). A tile's texture lives in one of **4 slot buffers** (0x4D3E80 + slot * 0x2200, slot =
+  (column & 1) + 2 * (row & 1); the slot's tile id at radar +0x1B1C + slot, 0xFF none): on a change `FUN_001171A8`
+  frees the old dictionary (`FUN_00408F10`), inflates the new tile into the buffer (`FUN_0021FA38(buffer, compressed,
+  0x2200, 0)`) and relocates it in place (`FUN_00324A50({"tex", 0}, buffer, 0)` -> the dictionary at buffer + 0x20);
+  the draw takes the dictionary's first texture (`FUN_0019B2E8`). The textures go to the GS from RAM when the frame's
+  display list goes out (6f), so a slot cannot show two tiles in one frame: drawing more tiles through the slots gave
+  copies of the last tile in each slot (tried).
+- **Ours**: the hook on `FUN_002AF118` multiplies the range the game picked (not a script's, not the pause map's) by
+  the setting, or by the zoom-out while the key's seconds last, easing in ~0.15 s. Past 240 m the hook on the scissor
+  reset after the four tiles (`FUN_00175408`, ra 0x117DA4; s5 the radar, s3 / s2 the block) draws the other tiles in
+  the circle with `FUN_001171A8` as guest tail calls, each from a buffer of its own (64 x 0x2200 at
+  `vcs::memory::kRadarTilesBase`, built once by the game's two calls), with the slot's id set to it (no load) and
+  `FUN_0019B2E8` handed its dictionary; the slots' ids go back after. Blips past the edge stay on it, as in the game.
+  Measured (2026-11-27, Vice Point, driving, zoom-out 600 %): ranges up to 1205 m, ~30 extra tiles a frame, 42 tiles
+  built; game_ms 5.8 at 100 % and 5.3 zoomed out (no cost seen).
+
 ## 13. Open questions / next research targets
 
 - Main loop, frame limiter, CTimer (section 4) - milestone 4 (60 fps).

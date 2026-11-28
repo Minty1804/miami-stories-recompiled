@@ -21,7 +21,8 @@
 // game build packets again every frame. The main heap's block stays allocated, unused.
 //
 // The layout (vcs_memory.h): the streaming heap at 0x2000000 (at most 30 MB), the detailed city's cells at 0x4000000
-// (48 MB), the packet heap at 0x7000000 (8 MB), the top 8 MB free. PS2 settings leave every heap as the game builds it.
+// (48 MB), the packet heap at 0x7000000 (8 MB), then the port's scratch and the radar's tiles (vcs_radar.cpp, 576 KB), the rest
+// free. PS2 settings leave every heap as the game builds it.
 #include "game/vcs_memory.h"
 
 #include "game/vcs_world_hd.h"

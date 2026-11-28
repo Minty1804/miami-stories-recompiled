@@ -30,6 +30,7 @@
 #include "game/vcs_gps.h"
 #include "game/vcs_lod_lights.h"
 #include "game/vcs_quicksave.h"
+#include "game/vcs_radar.h"
 #include "game/vcs_effects_timing.h"
 #include "game/vcs_framerate.h"
 #include "game/vcs_movie.h"
@@ -841,6 +842,7 @@ namespace
         vcs::aim::registerSettings();     // the instant first shot (always on; VCS_QUICK_FIRST_SHOT=0 turns it off)
         vcs::gps::registerSettings();     // Game > Map and saving: GPS route (game/vcs_gps.h)
         vcs::quicksave::registerSettings(); // Game > Map and saving + Keyboard > Shortcuts: quick save, F12 (game/vcs_quicksave.h)
+        vcs::radar::registerSettings(); // Game > Map and saving + Keyboard > Shortcuts: radar range, zoom-out key M (game/vcs_radar.h)
         vcs::registerEffectsSettings();   // Graphics > Effects: Lighter effects above 30 fps (game/vcs_effects_timing.h)
 
         s = {};
@@ -1063,6 +1065,8 @@ int main(int argc, char *argv[])
                                         screenshotKey();
                                         vcs::quicksave::onHostFrame(ui::settingsMenuOpen() || ui::trainerMenuBlocksInput() ||
                                                                     ui::settingsMenuWaitingForKey()); // the quick save key
+                                        vcs::radar::onHostFrame(ui::settingsMenuOpen() || ui::trainerMenuBlocksInput() ||
+                                                                ui::settingsMenuWaitingForKey()); // the radar zoom-out key
                                         followWindowAspect();
                                         ui::drawSettingsMenu();
                                         ui::drawTrainerMenu();
@@ -1111,6 +1115,7 @@ int main(int argc, char *argv[])
         vcs::input::install(runtime);   // the player's bindings feed the pad (game/vcs_input.h)
         vcs::volume::install(runtime);  // the game's music / effects levels follow the settings (game/vcs_volume.h)
         vcs::fog::install(runtime);     // the fog settings scale the game's fog range (game/vcs_fog.h)
+        vcs::radar::install(runtime);   // the radar's range and zoom-out key (game/vcs_radar.h)
         vcs::gameinfo::install(runtime); // the F3 overlay's game-state panel, the `gameinfo` command (debug/game_info.h)
         vcs::texpack::install(runtime, exeDirectory()); // texture packs for the renderer (game/vcs_texture_pack.h)
         vcs::lodlights::install(runtime, exeDirectory()); // Distant lights' table and camera (game/vcs_lod_lights.h)

@@ -65,7 +65,7 @@ The most important differences from upstream. Every change, with its upstream be
 | **Mods** | A mod loader as PC GTA's (`modloader/`, switched live in F2); PC Vice City car mods and VC / SA weapon mods converted while the game loads ([docs/MODS.md](docs/MODS.md)) |
 | **Cutscene characters** | Vic and the story characters in gameplay with their cutscene faces and hands, made from your disc by `tools/csped.py` |
 | **Controls and combat** | The PC games' keyboard scheme; a reload key; free aim from the driver's seat; button prompts for your device; headshots that kill |
-| **Map and saving** | A GPS route along the roads; quick save anywhere outside a mission ([docs/mods/](docs/mods)) |
+| **Map and saving** | A GPS route along the roads; quick save anywhere outside a mission ([docs/mods/](docs/mods)); a radar that shows further, and zooms out on a key |
 | **Look** | Cutscenes in the PS2's framing; Oswald subtitles; the F2 and F5 menus in the launcher's look |
 | **Fixes** | High-frame-rate bugs (taxi tip, sirens, radio name), HUD flicker in the rain, half the draw calls |
 
@@ -82,6 +82,7 @@ gamepad, the F5 trainer) is upstream's work: see [docs/PROGRESS.md](docs/PROGRES
 | **F6** *(Back + LB)* | Free camera |
 | **F8** | Screenshot |
 | **F12** | Quick save, when turned on |
+| **M** | Radar zoom-out for a few seconds |
 | **Alt + Enter** | Full screen / window |
 
 ## Problems

@@ -358,6 +358,14 @@ of its own (a 2560x1440 one takes ~0.6 s to compress; the game keeps its frame r
 the settings menu waits for a key to bind. `VCS_SCREENSHOT_DIR=<dir>` saves them elsewhere (the test tools do).
 (src/main.cpp `screenshotKey`; the control channel's `screenshot` stays at its fixed test size, `PS2X_CAPTURE_SIZE`)
 
+## Radar zoom-out
+
+**M** (Keyboard > Shortcuts > Radar zoom-out, rebindable; a control bound to M takes it) zooms the radar out for a few
+seconds, as in the later games; pressing it again comes back in. How far and how long: Game > Map and saving > Radar
+zoom-out (150 - 600 % of the original range, 300 % by default) and Radar zoom-out time (1 - 20 s, 5); Radar range there
+sets the radar's usual range (100 % the original). Not on a gamepad (every button has a use). src/game/vcs_radar.cpp,
+game-internals.md 12h.
+
 ## Window
 
 Alt+Enter switches between full screen and the window (Display > Window mode; saved in vcs.ini). Enter with Alt
