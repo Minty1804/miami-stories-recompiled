@@ -44,6 +44,7 @@ PCSX2's region (`-r<w>x<h>-`) and mip-level (`-mip<n>`) file names (skipped and 
 | **Far view from interiors** | Inside, the camera sees half as far: towers through a window show only while aiming | The city stays in view (always on) |
 | **Distant lights** | Street lights vanish past their short corona distance | *World > Details*: Project2DFX's far lights glow over the city at night, ~4,400 of them, hidden behind buildings (off by default; the build downloads the light table, MIT) |
 | **Character shadows** | Always on | *World > Details* (on by default) |
+| **Far limit** | The city ends at a flat wall 2 km ahead: far towers lose and regain parts as the camera turns | *World > Draw distance > Far limit*: Round, the same distance every way, with the fog by distance (Round by default) |
 | **Vehicle shadow distance** | The shadow under cars and bikes shows only within 18 m of the camera | *World > Details*, up to 500% (90 m; 100% by default) |
 | **People out of view** | Anyone more than 20 m away is removed as soon as they are off screen: look back and the street has other people or nobody | *World > Traffic and people > Keep people out of view*: they go only at the in-view distance, 51-65 m (off by default) |
 | **Cars out of view** | Traffic more than 22 m away is removed soon after it is off screen, any car beyond 60 m | *World > Traffic and people > Keep cars out of view*: only at the in-view 160 m (x Car distance); wrecks still cleared (off by default) |

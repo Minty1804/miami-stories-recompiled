@@ -2028,6 +2028,20 @@ namespace
         return h;
     }
 
+    // [Minty1804 fork] The round far limit (World > Far limit; vcs_vu_clipper.h setRoundFar): nat[28] = (tanH, tanV, far
+    // distance, 1) for gs_draw.hlsl's nativeDistance, from this packet's VU camera; left 0 (off) otherwise
+    void putRoundFar(const uint8_t *vu, GSNativeDraw &d)
+    {
+        vcsclip::RoundFar r;
+        if (!vcsclip::roundFarFromVu(vu, r))
+            return;
+        d.constants[112] = r.tanH;
+        d.constants[113] = r.tanV;
+        d.constants[114] = r.radius;
+        d.constants[115] = 1.0f;
+        d.constantCount = std::max<uint32_t>(d.constantCount, 116u);
+    }
+
     void putRow(float *out, const Vec4 &r)
     {
         std::memcpy(out, r.v, 16);
@@ -2215,6 +2229,7 @@ namespace
         const IVec4 tag = loadI(vu, 49);
         const uint64_t tagLo = uint64_t(uint32_t(tag.v[0])) | (uint64_t(uint32_t(tag.v[1])) << 32);
         const uint64_t prim = (tagLo >> 47) & 0x7FFu;
+        putRoundFar(vu, d);
         if (!ps2hle::gs()->submitNative(prim, d))
         {
             ++g_native.fallback;
@@ -2526,6 +2541,7 @@ namespace
         fillRigidDraw(vu, cm, posBase, uvBase, nrmBase, count, header, key, d, mesh);
         const IVec4 tag = loadI(vu, 49);
         const uint64_t tagLo = uint64_t(uint32_t(tag.v[0])) | (uint64_t(uint32_t(tag.v[1])) << 32);
+        putRoundFar(vu, d);
         if (!ps2hle::gs()->submitNative((tagLo >> 47) & 0x7FFu, d, mesh ? &mesh : nullptr))
         {
             ++g_nativeRigid.fallback;
@@ -2609,6 +2625,7 @@ namespace
         d.constantCount = 88;
         const IVec4 tag = loadI(vu, 49);
         const uint64_t tagLo = uint64_t(uint32_t(tag.v[0])) | (uint64_t(uint32_t(tag.v[1])) << 32);
+        putRoundFar(vu, d);
         if (!ps2hle::gs()->submitNative((tagLo >> 47) & 0x7FFu, d))
         {
             ++g_nativeLit.fallback;
@@ -2701,6 +2718,7 @@ namespace
         const IVec4 tag49 = loadI(vu, 49), tag50 = loadI(vu, 50);
         const uint64_t prim49 = ((uint64_t(uint32_t(tag49.v[0])) | (uint64_t(uint32_t(tag49.v[1])) << 32)) >> 47) & 0x7FFu;
         const uint64_t prim50 = ((uint64_t(uint32_t(tag50.v[0])) | (uint64_t(uint32_t(tag50.v[1])) << 32)) >> 47) & 0x7FFu;
+        putRoundFar(vu, d);
         if (!ps2hle::gs()->submitNative(prim49, d, mesh ? &mesh : nullptr))
             return false; // nothing drawn: the caller sends the kicks
         const int rounding = sseRounding();
@@ -2708,6 +2726,7 @@ namespace
         gsSetPath1Producer(c.startPc, true); // draw sources: a C++ reproduction sends these
         gsSetCurrentGifPath(1u);
         sendKick(flush);
+        putRoundFar(vu, d2);
         if (!ps2hle::gs()->submitNative(prim50, d2, mesh ? &mesh : nullptr))
         {
             // not expected (the backend takes a kind or not): pass 2 as the VU's kick

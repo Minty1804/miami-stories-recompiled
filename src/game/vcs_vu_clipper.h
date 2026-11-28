@@ -19,4 +19,21 @@ namespace vcsclip
     // or colour stage differ from the prelit world's (the float images, game-internals.md 6d). tagQword: the GIF tag
     // the kick routine loaded into vf01 before jumping to the clipper - 49 (0x2b6) or 50 (0x2b2, a second pass).
     bool clipFromOutput(const uint8_t *vu, uint32_t top, std::vector<std::vector<uint8_t>> &packets, uint32_t tagQword = 49);
+
+    // [Minty1804 fork] The round far limit (World > Far limit; docs/game-internals.md 6z). The game's far plane is flat:
+    // at 2000 m of depth, so a tower near that distance is cut in another place for every heading of the camera. On,
+    // the fog goes by the distance to the camera instead of the depth, and nothing beyond the far distance is drawn: a
+    // sphere around the camera, the same whichever way it looks. The native shaders do it per pixel (gs_draw.hlsl
+    // nativeDistance); clipWorld's polygons (the packets that cross the clip planes) get their fog by that distance and
+    // are clipped at the sphere's tangent plane toward each triangle.
+    void setRoundFar(bool on);
+    bool roundFar();
+    struct RoundFar
+    {
+        float tanH = 0.0f, tanV = 0.0f; // the view window's half width / height as tangents
+        float radius = 0.0f;            // the far plane's distance
+    };
+    // From the VU's camera (16-19: the view and projection, w = depth) and its far clip plane (63: w - far); false when
+    // the setting is off or the values look wrong (the packet keeps the game's way)
+    bool roundFarFromVu(const uint8_t *vu, RoundFar &r);
 }

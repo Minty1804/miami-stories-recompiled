@@ -6,6 +6,9 @@
 #include "vcs_vu_math.h"
 
 #include <algorithm>
+#include <atomic>
+#include <cmath>
+#include <cstdio>
 #include <cstring>
 
 namespace vcsclip
@@ -13,6 +16,8 @@ namespace vcsclip
     namespace
     {
         using namespace vcsvu;
+
+        std::atomic<bool> g_roundFar{false};
 
         // a vertex in the clipper's buffers (66+1 / 111+1, four qwords): ST + clip w, colour (float), clip position +
         // fog, clip flags (plain in bits 0-5, guard band in 6-11)
@@ -139,8 +144,38 @@ namespace vcsclip
         };
     }
 
+    void setRoundFar(bool on) { g_roundFar.store(on, std::memory_order_relaxed); }
+    bool roundFar() { return g_roundFar.load(std::memory_order_relaxed); }
+
+    bool roundFarFromVu(const uint8_t *vu, RoundFar &r)
+    {
+        if (!roundFar())
+            return false;
+        // 16-19 map the level's frame to clip space: x = view x / tanH, y = view y / tanV, w = view z (the view's rows
+        // unit vectors), so the lengths of the x / y / w coefficient rows give the tangents
+        Vec4 m[3];
+        for (int i = 0; i < 3; ++i)
+            m[i] = loadF(vu, 16 + i);
+        const auto len = [&](int c) {
+            return std::sqrt(m[0].v[c] * m[0].v[c] + m[1].v[c] * m[1].v[c] + m[2].v[c] * m[2].v[c]);
+        };
+        const float lx = len(0), ly = len(1), lw = len(3);
+        const Vec4 farPlane = loadF(vu, 63); // (0, 0, 1, -far): outside where w > far
+        if (!(lx > 1e-6f) || !(ly > 1e-6f) || !(lw > 1e-6f) || farPlane.v[2] != 1.0f)
+            return false;
+        r.tanH = lw / lx;
+        r.tanV = lw / ly;
+        r.radius = -farPlane.v[3];
+        if (!(r.tanH > 0.01f && r.tanH < 20.0f && r.tanV > 0.01f && r.tanV < 20.0f && r.radius > 1.0f))
+            return false;
+        static std::atomic<int> logged{0};
+        if (logged.fetch_add(1, std::memory_order_relaxed) == 0)
+            std::fprintf(stderr, "[world] round far limit: tan %.4f x %.4f, radius %.0f\n", r.tanH, r.tanV, r.radius);
+        return true;
+    }
+
     void clipTriangles(const uint8_t *vu, const ClipVertex *in, const IVec4 *rgbaIn, uint32_t count,
-                       std::vector<std::vector<uint8_t>> &packets, uint32_t tagQword);
+                       std::vector<std::vector<uint8_t>> &packets, uint32_t tagQword, const RoundFar *round = nullptr);
 
     bool clipWorld(const uint8_t *vu, uint32_t top, std::vector<std::vector<uint8_t>> &packets, bool defaultColour)
     {
@@ -167,6 +202,8 @@ namespace vcsclip
                 r.v[k] = r.v[k] * inv255;
         const bool fog = (i52.v[1] & 2) != 0;
         const Vec4 fogp = loadF(vu, 53), cs = loadF(vu, 0x9C), co = loadF(vu, 0x9D), cmax = loadF(vu, 0x9E);
+        RoundFar round;
+        const bool roundOn = roundFarFromVu(vu, round);
         static thread_local std::vector<ClipVertex> in;
         static thread_local std::vector<IVec4> rgbaIn;
         in.resize(count);
@@ -187,7 +224,11 @@ namespace vcsclip
             v.flags = flagsOf(p, guard, p.v[3]);
             if (fog)
             {
-                const float acc = fogp.v[3] * p.v[3];
+                // [Minty1804 fork] the round far limit: the fog by the distance to the camera, not the depth
+                const float w = roundOn ? std::sqrt(p.v[0] * round.tanH * p.v[0] * round.tanH +
+                                                    p.v[1] * round.tanV * p.v[1] * round.tanV + p.v[3] * p.v[3])
+                                        : p.v[3];
+                const float acc = fogp.v[3] * w;
                 v.pos.v[3] = std::max(std::min(acc + 1.0f * fogp.v[2], 255.0f), 0.0f);
             }
             if (defaultColour)
@@ -204,13 +245,104 @@ namespace vcsclip
             v.col = itof(rgbaIn[i]);
         }
 
-        clipTriangles(vu, in.data(), rgbaIn.data(), count, packets, 49u);
+        clipTriangles(vu, in.data(), rgbaIn.data(), count, packets, 49u, roundOn ? &round : nullptr);
         return true;
+    }
+
+    // [Minty1804 fork] The round far limit for one triangle (setRoundFar): where a vertex lies beyond the far distance,
+    // the triangle is clipped at the sphere's tangent plane in the direction of its centre - within a few metres of the
+    // sphere for a triangle seen under a few degrees, and never inside it (the plane only cuts what is farther than the
+    // far distance). Attributes are interpolated as the clipper's near plane does (in 3D, colours not yet times w).
+    // Returns the vertex count (0: all beyond) with out[n] = out[0]; cut = false when no vertex was beyond (out = the
+    // triangle as it was).
+    uint32_t clipRound(const ClipVertex *v, const RoundFar &round, const Vec4 &guard, ClipVertex *out, bool &cut)
+    {
+        float view[3][3];
+        bool beyond = false;
+        for (int i = 0; i < 3; ++i)
+        {
+            view[i][0] = v[i].pos.v[0] * round.tanH;
+            view[i][1] = v[i].pos.v[1] * round.tanV;
+            view[i][2] = v[i].st.v[3];
+            const float len = std::sqrt(view[i][0] * view[i][0] + view[i][1] * view[i][1] + view[i][2] * view[i][2]);
+            beyond = beyond || len > round.radius;
+        }
+        cut = beyond;
+        if (!beyond)
+        {
+            for (int i = 0; i < 3; ++i)
+                out[i] = v[i];
+            out[3] = v[0];
+            return 3;
+        }
+        float n[3];
+        for (int k = 0; k < 3; ++k)
+            n[k] = view[0][k] + view[1][k] + view[2][k];
+        const float nl = std::sqrt(n[0] * n[0] + n[1] * n[1] + n[2] * n[2]);
+        if (!(nl > 1e-6f))
+            return 0;
+        float d[4];
+        for (int i = 0; i < 3; ++i)
+            d[i] = (view[i][0] * n[0] + view[i][1] * n[1] + view[i][2] * n[2]) / nl - round.radius;
+        d[3] = d[0];
+        uint32_t count = 0;
+        for (int i = 0; i < 3; ++i)
+        {
+            const ClipVertex &a = v[i], &b = v[(i + 1) % 3];
+            const bool aIn = d[i] <= 0.0f, bIn = d[i + 1] <= 0.0f;
+            if (aIn)
+                out[count++] = a;
+            if (aIn != bIn)
+            {
+                const float q = d[i] / (d[i] - d[i + 1]); // a * (1 - q) + b * q
+                ClipVertex c;
+                c.st = lerp(a.st, 1.0f - q, b.st, q);
+                c.col = lerp(a.col, 1.0f - q, b.col, q);
+                c.pos = lerp(a.pos, 1.0f - q, b.pos, q);
+                c.flags = flagsOf(c.pos, guard, c.st.v[3]);
+                out[count++] = c;
+            }
+        }
+        if (count < 3u)
+            return 0;
+        out[count] = out[0];
+        return count;
+    }
+
+    // 0x1638's loop over the six planes for one polygon (cur[n] = cur[0]): clipped at each plane it is outside of,
+    // emitted when nothing is left outside the guard band
+    void clipLoop(const Emitter &e, std::vector<std::vector<uint8_t>> &packets, const uint8_t *vu, const Vec4 &guard,
+                  ClipVertex *cur, ClipVertex *next, uint32_t n, uint32_t orFlags)
+    {
+        static const struct
+        {
+            uint32_t qword, bit, remaining;
+        } kPlanes[] = {{64, 32, 1984}, {63, 16, 960}, {62, 8, 448}, {61, 4, 192}, {60, 2, 64}, {59, 1, 0}};
+        uint32_t andFlags = 0;
+        for (uint32_t p = 0; p < 6u; ++p)
+        {
+            if (p == 1u) // 0x1918: after the near plane, colours times w (divided again when emitted, 0x2608)
+                for (uint32_t i = 0; i <= n; ++i)
+                    for (float &x : cur[i].col.v)
+                        x = x * cur[i].st.v[3];
+            if ((orFlags & kPlanes[p].bit) == 0u)
+                continue;
+            n = clipPlane(cur, n, next, loadF(vu, kPlanes[p].qword), kPlanes[p].bit, guard, andFlags, orFlags);
+            std::swap(cur, next);
+            if (andFlags != 0u)
+                return; // rejected
+            if ((orFlags & kPlanes[p].remaining) == 0u)
+            {
+                e.polygon(packets, cur, n, p != 0u);
+                return;
+            }
+            cur[n] = cur[0];
+        }
     }
 
     // kick 0x1638 onwards: per triangle of the strip, from the vertices the clip test / fog / colour stages left
     void clipTriangles(const uint8_t *vu, const ClipVertex *in, const IVec4 *rgbaIn, uint32_t count,
-                       std::vector<std::vector<uint8_t>> &packets, uint32_t tagQword)
+                       std::vector<std::vector<uint8_t>> &packets, uint32_t tagQword, const RoundFar *round)
     {
         const Vec4 guard = loadF(vu, 65);
         Emitter e;
@@ -222,10 +354,6 @@ namespace vcsclip
         e.tag[2] = static_cast<uint32_t>(t.v[2]);
         e.tag[3] = static_cast<uint32_t>(t.v[3]);
         e.bias = bitsToFloat(0x3A83126Fu);
-        static const struct
-        {
-            uint32_t qword, bit, remaining;
-        } kPlanes[] = {{64, 32, 1984}, {63, 16, 960}, {62, 8, 448}, {61, 4, 192}, {60, 2, 64}, {59, 1, 0}};
         ClipVertex bufA[16], bufB[16];
         for (uint32_t t = 0; t + 2u < count; ++t)
         {
@@ -233,6 +361,30 @@ namespace vcsclip
             const uint32_t f0 = v[0].flags, f1 = v[1].flags, f2 = v[2].flags;
             if (f0 & f1 & f2 & 63u)
                 continue;
+            if (round)
+            {
+                bool cut = false;
+                const uint32_t n = clipRound(v, *round, guard, bufA, cut);
+                if (n == 0u)
+                    continue;
+                if (cut)
+                {
+                    // cut by the sphere: the polygon goes through the planes as the clipper's own polygons do
+                    uint32_t orFlags = 0u, andFlags = 4095u;
+                    for (uint32_t i = 0; i < n; ++i)
+                    {
+                        orFlags |= bufA[i].flags;
+                        andFlags &= bufA[i].flags;
+                    }
+                    if (andFlags & 63u)
+                        continue;
+                    if ((orFlags & 0xFC0u) == 0u)
+                        e.polygon(packets, bufA, n, false);
+                    else
+                        clipLoop(e, packets, vu, guard, bufA, bufB, n, orFlags);
+                    continue;
+                }
+            }
             if (((f0 | f1 | f2) & 0xFC0u) == 0u)
             {
                 std::vector<uint8_t> &p = packets.emplace_back(); // 0x23c0: inside the guard band, colours as computed
@@ -241,33 +393,11 @@ namespace vcsclip
                     e.put(p.data() + 16u + i * 48u, v[i].st, v[i].pos, rgbaIn[t + i].v);
                 continue;
             }
-            ClipVertex *cur = bufA, *next = bufB;
-            cur[0] = v[0];
-            cur[1] = v[1];
-            cur[2] = v[2];
-            cur[3] = v[0];
-            uint32_t n = 3, orFlags = f0 | f1 | f2, andFlags = 0;
-            bool done = false;
-            for (uint32_t p = 0; p < 6u && !done; ++p)
-            {
-                if (p == 1u) // 0x1918: after the near plane, colours times w (divided again when emitted, 0x2608)
-                    for (uint32_t i = 0; i <= n; ++i)
-                        for (float &x : cur[i].col.v)
-                            x = x * cur[i].st.v[3];
-                if ((orFlags & kPlanes[p].bit) == 0u)
-                    continue;
-                n = clipPlane(cur, n, next, loadF(vu, kPlanes[p].qword), kPlanes[p].bit, guard, andFlags, orFlags);
-                std::swap(cur, next);
-                if (andFlags != 0u)
-                    done = true; // rejected
-                else if ((orFlags & kPlanes[p].remaining) == 0u)
-                {
-                    e.polygon(packets, cur, n, p != 0u);
-                    done = true;
-                }
-                else
-                    cur[n] = cur[0];
-            }
+            bufA[0] = v[0];
+            bufA[1] = v[1];
+            bufA[2] = v[2];
+            bufA[3] = v[0];
+            clipLoop(e, packets, vu, guard, bufA, bufB, 3, f0 | f1 | f2);
         }
     }
 

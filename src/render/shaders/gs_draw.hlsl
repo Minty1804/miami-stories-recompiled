@@ -77,8 +77,11 @@ struct VSOut
     noperspective float fog : TEXCOORD1;
     noperspective float depth : TEXCOORD2;
     // native draws (ps_main): x the facing bias (nat[31].w Z units as depth), y one Z unit as depth when the depth is
-    // the GS's integer per pixel (nat[30].w on), else 0; GS draws 0, 0
-    nointerpolation float2 zRule : TEXCOORD3;
+    // the GS's integer per pixel (nat[30].w on), else 0; z the round far limit's radius (nat[28], 0: off); GS draws 0
+    nointerpolation float3 zRule : TEXCOORD3;
+    // [Minty1804 fork] native draws with the round far limit (nat[28]): the view-space position (metres; x right, y up,
+    // z ahead), interpolated in 3D, for the distance to the camera per pixel (ps_main). GS draws 0
+    float3 view : TEXCOORD5;
     float2 clip : SV_ClipDistance0; // native draws: the PS2 clip test's near / far planes
 #if VCS_POINT_SIZE
     // Vulkan and Metal points need one (D3D11's are always 1 pixel). Metal: the vertex stage's output only - a pixel
@@ -93,7 +96,8 @@ VSOut vs_main(VSIn i)
     const float2 p = (i.pos.xy + rtOrigin.z) / targetRtFix.xy;
     o.pos = float4(p.x * 2.0 - 1.0, 1.0 - p.y * 2.0, i.pos.z, 1.0);
     o.depth = i.pos.z;
-    o.zRule = float2(0.0, 0.0);
+    o.zRule = float3(0.0, 0.0, 0.0);
+    o.view = float3(0.0, 0.0, 0.0);
     o.stq = i.stq;
     o.stqC = i.stq;
     o.col = i.col;
@@ -120,6 +124,18 @@ cbuffer Native : register(b1)
 //   12-14 light direction rows (lanes = lights), 15-18 light colours * material, 19 ambient * material, 20 clamp,
 //   21.x material alpha, 21.y 1 for the environment pass (table 0x13's second kick), 22-24 its rows (x / y * 1/256)
 
+// [Minty1804 fork] The round far limit (World > Far limit, game-internals.md 6z): nat[28] = (tan of the view window's
+// half width, of its half height, the far plane's distance, 1 on / 0 off), filled per packet from the VU's camera
+// (vcs_vu_clipper.cpp roundFarFromVu). The clip-test position C has x / y = +-w at the view's edges and w = the depth,
+// so (C.x tanH, C.y tanV, C.w) is the point in view space: its length is the distance to the camera. With it the fog
+// goes by that distance (nativeFog's caller) and ps_main drops what lies beyond the far distance, so what is drawn and
+// how fogged no longer changes as the camera turns. The flat far plane still clips at depth = far, which only removes
+// points farther than far anyway.
+float nativeDistance(float4 C)
+{
+    return length(float3(C.x * nat[28].x, C.y * nat[28].y, C.w));
+}
+
 // XYZF2 / STQ / clip planes from the GS window position S and the clip-test position C (shared by the native kinds)
 void nativePosition(float4 S, float4 C, float3 st, inout VSOut o)
 {
@@ -134,7 +150,8 @@ void nativePosition(float4 S, float4 C, float3 st, inout VSOut o)
     const float2 p = (xy + rtOrigin.z) / targetRtFix.xy;
     o.pos = float4((p.x * 2.0 - 1.0) * S.w, (1.0 - p.y * 2.0) * S.w, depth * S.w, S.w);
     o.depth = depth;
-    o.zRule = float2(nat[31].w * nat[31].z, nat[30].w > 0.0 ? nat[31].z : 0.0);
+    o.zRule = float3(nat[31].w * nat[31].z, nat[30].w > 0.0 ? nat[31].z : 0.0, nat[28].w > 0.5 ? nat[28].z : 0.0);
+    o.view = float3(C.x * nat[28].x, C.y * nat[28].y, C.w);
     o.clip = float2(C.z + C.w, C.w - C.z); // the PS2 clip test's near / far planes
     o.stq = st * q;
     o.stqC = o.stq;
@@ -168,7 +185,7 @@ VSOut vs_world(WorldIn i)
     const float4 c = float4(i.col & 0xFF, (i.col >> 8) & 0xFF, (i.col >> 16) & 0xFF, i.col >> 24);
     o.col = trunc(min(nat[8] + nat[7] * c, nat[9])) / 255.0;
     o.colFlat = o.col;
-    o.fog = nativeFog(nat[10], S.w);
+    o.fog = nativeFog(nat[10], nat[28].w > 0.5 ? nativeDistance(C) : S.w);
     return o;
 }
 
@@ -200,7 +217,7 @@ VSOut vs_lit(LitIn i)
     const float4 c = trunc(min(nat[20], nat[15] * d.x + nat[16] * d.y + nat[17] * d.z + nat[18] * d.w + nat[19]));
     o.col = float4(c.rgb, nat[21].x) / 255.0;
     o.colFlat = o.col;
-    o.fog = nativeFog(nat[7], S.w);
+    o.fog = nativeFog(nat[7], nat[28].w > 0.5 ? nativeDistance(C) : S.w);
     return o;
 }
 
@@ -466,6 +483,9 @@ PSOut ps_main(VSOut i)
 {
     PSOut o;
     g_pixel = i.pos.xy;
+    // [Minty1804 fork] the round far limit (nativeDistance above): beyond the far distance, nothing
+    if (i.zRule.z > 0.0 && dot(i.view, i.view) > i.zRule.z * i.zRule.z)
+        discard;
     // GS Z is Z24/Z32 / 2^n: written directly (going through GL's NDC rounded near values and collapsed far ones; with
     // D3D / Vulkan's 0..1 depth the rasterised value is the same: SHADER_DEPTH 0)
     // [Minty1804 fork] The facing rule (game-internals.md 6v): the PS2 draws both sides of every triangle, and a thin

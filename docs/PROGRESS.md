@@ -913,6 +913,11 @@ dropped on uploads (lazy render-target patching).
   `VCS_VERT_CULL=0` = the game's). Checked: the free camera at the user's spot, yaw 172, pitch -13.5 / -14 - the
   dish's base only with the game's planes, base, arm and dish with the new ones; regress "widecull" now also checks
   the top / bottom edges (0.5251 against the window's 0.5252 at 16:9, 16:10, 21:9, 32:9); hud_check passes.
+- **Far towers cut by the camera's heading** (2026-11-27, reported by the user: the yellow-striped tower ahead lost
+  and regained parts while turning the camera in a car at (-1366.9, -759.1) at night). These are low-detail Downtown
+  sectors 2 km away, cut by the game's flat 2000 m far plane. The fix is World > Draw distance > **Far limit**: Round,
+  the default, with the fog and the cut by the distance to the camera (game-internals.md 6z). Checked at the player's five
+  poses (the same picture at all five; flat: the dark slab and the crown come and go) and two daytime views.
 - **The dark line down the middle of faces, for good** (2026-11-27, the user's report after the 2026-11-26 fix: "still
   a black line in the middle of the characters"). Two causes, both reading past the edge of a mirrored half-face head
   texture (game-internals.md 12g): anisotropic filtering's taps along the long axis still repeated across the edge
@@ -1375,6 +1380,7 @@ Python scripts still usable on their own. docs/LAUNCHER.md has the whole of it; 
 | `PS2X_HLE_REDRAW=0` | 0x02c0's re-draws / shine passes and the float-image prelit packets on the VU1 |
 | `VCS_HUD_RW=0` | no HUD context at the RenderWare level (the 16:9 weapon icon goes back to the screen edge; no native HUD, no anchoring) |
 | `VCS_HUD=0/2/1` | HUD in widescreen: keep 4:3 in the middle / screen edges / stretch (the menu's Display > HUD) |
+| `VCS_ROUND_FAR=0\|1` | World > Draw distance > Far limit for this run: 0 the game's flat far plane and fog by depth, 1 round (game-internals.md 6z) |
 | `VCS_VERT_CULL=0` | entities culled by the game's top / bottom camera planes (v = 0.7 x h, about an eighth inside the picture: objects at the top and bottom edges come and go with the camera's pitch, as before 2026-11-26) |
 | `VCS_WIDE_CULL=0` | widescreen: entities culled by the game's 4:3 camera planes (models vanish at the screen edges, as before 2026-10-27) |
 | `VCS_CUTSCENE_FRAMING=1/0` | cutscenes in the PS2's framing (the 4:3 width, Vert-, no bars) / the Hor+ view, for one run (Display > Cutscene framing) |

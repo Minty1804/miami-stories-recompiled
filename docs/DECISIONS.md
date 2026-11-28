@@ -2306,3 +2306,20 @@ menu's own choices here (CONTROLS.md: "up: next") go forwards on a notch up, so 
 changes something: the weapon on foot (up R2, down L2), the drive-by weapon in a vehicle (`aim::driverWheel(+1)`),
 the radio (up the game's L1, down the step back). The scope's zoom (up: in) and a wheel bound to a control are
 unchanged. No setting: a reversed wheel is not something anyone would choose.
+
+## 2026-11-27 - the far limit is round, a setting on by default
+
+The player's report: far towers changed as the camera turned (game-internals.md 6z). It is the game's flat far plane at
+2000 m of depth. The choice:
+
+- **Not the far plane moved.** That shows the dark far land the fog hid (2026-11-07).
+- **Not the fog alone.** Fog by distance with the end at the far distance hides the cut for fogged draws. The towers'
+  neon goes through the fog, though, so it would still be cut by the heading. The cut is round too.
+- **A setting, on by default.** It is the player's fix, but it changes what shows. A little less of the far city shows
+  at the screen's sides, and the fog is a little thicker there: the distance is longer than the depth off-centre. That
+  is the newer games' look. *Original (flat)* keeps the game's.
+- **Both drawing paths.** The native shaders cut per pixel. The C++ clipper's packets (those crossing the clip planes:
+  just the far towers here) are clipped at the sphere's tangent plane per triangle. The clipper's output is then no
+  longer the VU's for those triangles, so `PS2X_HLE_VERIFY` differs on them with Round on; with Original it is
+  unchanged.
+

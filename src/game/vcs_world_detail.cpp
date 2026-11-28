@@ -33,6 +33,7 @@
 #include "game/vcs_display.h"
 #include "game/vcs_hle_world.h"
 #include "game/vcs_memory.h"
+#include "game/vcs_vu_clipper.h"
 #include "ps2_runtime.h"
 #include "ps2_runtime_macros.h"
 #include "runtime/ps2_control.h"
@@ -996,6 +997,25 @@ namespace vcs::world
         c.section = "Draw distance";
         c.max = kCarDistanceMax;
         settings::add(c);
+
+        // [Minty1804 fork] (2026-11-27, the player's report; game-internals.md 6z, vcs_vu_clipper.h setRoundFar)
+        {
+            settings::Spec r;
+            r.key = "world.round_far";
+            r.page = "World";
+            r.section = "Draw distance";
+            r.label = "Far limit";
+            r.help = "Where the far city ends. The original game stops drawing at a flat wall 2 km ahead of the camera, so "
+                     "buildings near it lose and regain parts as the camera turns. Round ends it at the same distance in "
+                     "every direction, and the fog follows the distance too, as in newer games; a little less shows at "
+                     "the screen's sides.";
+            r.type = settings::Type::Choice;
+            r.choices = {{"Original (flat)", 0}, {"Round", 1}};
+            r.defaultValue = 1;
+            r.env = "VCS_ROUND_FAR";
+            r.onChange = [](int v) { vcsclip::setRoundFar(v != 0); };
+            settings::add(r);
+        }
 
         settings::Spec f;
         f.key = "enhance.solid_far_palms";

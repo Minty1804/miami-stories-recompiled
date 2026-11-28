@@ -2106,7 +2106,8 @@ module `src/game/vcs_fog.cpp` was brought in as it is (docs/FORK_IMPORTS.md item
     in the CPU GS backend (`gsHwSetFogCurve`, PS2RECOMP_PATCHES.md).
   - p is chosen so the fog is half way at distance% of the game's half-way depth, (start + end) / 2. The half point is
     capped at 0.9 of the range: p is about 1.66 at 130 %, 2.6 at 150 %, and 6.4 at 175 % (the maximum) at noon.
-  - The fog is still total at the far plane, so nothing past it shows: no edge, no dark patches.
+  - The fog is still total at the far plane, so no dark patches show past it. The edge did show: steep near the end, the fog leaves things
+    visible right up to the flat far plane, which cuts them by the camera's heading (6z; Far limit: Round fixes it).
   - The curve applies to the interpolated F of each pixel, on every path that draws through the GS shader: native,
     and `PS2X_HLE=0`, checked.
   - The default is 175 % (the player's choice; DECISIONS.md). At 100 % the shader skips it. Before and after the change, 45 of 645,120 pixels differ (the clock moved 2 minutes).
@@ -2456,7 +2457,7 @@ hitches are the game thread reading the night's pieces (30 - 77 ms of game time)
 (`cruise.py run --hour 22`). hdmissions: k12_beach's one build with both versions (cell 18,6) as on 2026-11-24
 before this change; the rest pass.
 
-### 6z. Downtown's towers at 2 km: cut by a flat far plane, so by the heading (2026-11-27, open)
+### 6z. Downtown's towers at 2 km: cut by a flat far plane, so by the heading (2026-11-27)
 
 The player's report of 2026-11-27: in a car at (-1366.9, -759.1) at night, turning the camera between headings 320
 and 332 (F3), the yellow-striped tower ahead lost and regained its wide right half, its crown, and a dark tower beside
@@ -2478,9 +2479,28 @@ changes, the same at every round, and the same with the game's fog (`VCS_FOG_DIS
   The neon stripes stay visible through the game's own fog at 1990 m, so it is not the fork's fog curve (6o) alone.
   The camera's projection at `0x5208E0` is the plain one: x 1 / 0.9336 (view window x at 16:9), y 1 / 0.525, w = depth;
   viewport `0x520920`: x 320 / w + 2048, y -224 / w + 2048.
-- **Not fixed yet.** Moving the far plane brings back the dark far land of 6o. The fix would be a round limit (radial
-  fog and cut). The partly-cut sectors are drawn on the GS path through the C++ clipper (`vcs_vu_clipper.cpp`), not the
-  native shaders, so both paths would need it.
+- **Not by moving the far plane**: that brings back the dark far land of 6o.
+- **The port's fix: a round far limit** (World > Draw distance > **Far limit**: Round by default, Original (flat);
+  `VCS_ROUND_FAR=0`). The fog goes by the distance to the camera instead of the depth, and nothing farther than the far
+  distance is drawn: a sphere, the same for every heading. The flat plane stays where it is: a point beyond it is
+  farther than the far distance anyway, so it only clips what the sphere already removes. Culling is untouched for the
+  same reason. Two paths draw the world:
+  - **Native packets** (gs_draw.hlsl `nativeDistance`): the clip-test position C has x / y = +-w at the view's edges
+    and w = the depth, so (C.x tanH, C.y tanV, C.w) is the point in view space. Its length per vertex replaces w in the
+    fog (`nativeFog`), as the VU computes fog per vertex. Per pixel it drops what lies beyond (`ps_main`, VSOut.view
+    interpolated in 3D, zRule.z the radius).
+  - **Packets that cross the clip planes**, drawn on the GS path by the C++ clipper (`vcs_vu_clipper.cpp` clipWorld):
+    the same distance replaces w in the fog. A triangle with a vertex beyond is clipped first at the sphere's tangent
+    plane toward its centre (`clipRound`, then the game's six planes). That is within a few metres of the sphere for a
+    triangle seen under a few degrees, and never cuts inside it.
+  - tanH / tanV come from each packet's VU camera rows 16-19: the lengths of the w / x / y coefficient rows, since the
+    view rows are unit vectors. The radius comes from the far clip plane, qword 63 = (0, 0, 1, -far). The log says
+    `[world] round far limit: tan 0.9336 x 0.5251, radius 2000` at 16:9, the projection's own (above).
+  - Not covered: lit models (cars, peds) crossing the clip planes, whose fog the VU already computed
+    (`clipFromOutput`), and the emulated VU1 path (`PS2X_HLE=0`). There is nothing of theirs at 2 km.
+- **Checked**: the player's five poses at 22:30. With Round the tower, its crown and its neighbour look the same at all
+  five; flat, pose 4 shows the dark slab and the crown changes. Two daytime views (from 180 m up over Little Havana,
+  and the bridge to the sea) are the same as flat but for the radar and traffic: 3.4 % / 0.03 % of pixels.
 
 ## 7. Textures: `.XTX`
 
