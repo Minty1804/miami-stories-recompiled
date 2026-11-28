@@ -2456,6 +2456,32 @@ hitches are the game thread reading the night's pieces (30 - 77 ms of game time)
 (`cruise.py run --hour 22`). hdmissions: k12_beach's one build with both versions (cell 18,6) as on 2026-11-24
 before this change; the rest pass.
 
+### 6z. Downtown's towers at 2 km: cut by a flat far plane, so by the heading (2026-11-27, open)
+
+The player's report of 2026-11-27: in a car at (-1366.9, -759.1) at night, turning the camera between headings 320
+and 332 (F3), the yellow-striped tower ahead lost and regained its wide right half, its crown, and a dark tower beside
+it. Reproduced with the free camera at the player's five poses (yaw = F3 heading + 90; positions from F3): the same
+changes, the same at every round, and the same with the game's fog (`VCS_FOG_DISTANCE=100 VCS_FOG_START=100`).
+
+- **What it is**: low-detail sectors of Downtown about 2000 m away. Records 5657 (the yellow tower, centre (-519,
+  952, 204) in world units, half sizes 64 x 128 x 256) and 5655 (the tower behind it, (-356, 1238, 338)), and the 256 m
+  slabs 6116 / 6117 / 6121 beside them. Record positions in `VCS_SECTOR_DIFF`'s log are in the level's frame: world
+  minus the current cell's centre (here cell (8, 11), centre (-1400, -755.125)); the box is the unit box -1..1
+  (FUN_00240ED8 stores -1 / 1 before FUN_002F7528), so `pos` is the centre and the axes are half sizes.
+- **Why by the heading**: the far plane is flat, at 2000 m of view depth (`0x742AC0`.w, the VU clip planes 59-64 and
+  the projection's w = z at `0x5208E0`). A tower at 1990 m straight ahead is cut at 2000 m of depth; turned 13 deg
+  aside, its depth falls by about 50 m and the cut moves along it. The partly-cut sectors (box result 2) go through the
+  clipper; the whole ones (result 1) through the sector cache (6a "Sectors cache their own packets"). So
+  `VCS_SECTOR_DIFF` only sees the partly-cut ones: a "gone" there can be a sector that is now whole and drawn from its
+  cache, not one that went.
+- **Checked**: `VCS_FAR_CLIP=3000` shows the tower, its crown and its lit neighbour whole and the same at all five poses.
+  The neon stripes stay visible through the game's own fog at 1990 m, so it is not the fork's fog curve (6o) alone.
+  The camera's projection at `0x5208E0` is the plain one: x 1 / 0.9336 (view window x at 16:9), y 1 / 0.525, w = depth;
+  viewport `0x520920`: x 320 / w + 2048, y -224 / w + 2048.
+- **Not fixed yet.** Moving the far plane brings back the dark far land of 6o. The fix would be a round limit (radial
+  fog and cut). The partly-cut sectors are drawn on the GS path through the C++ clipper (`vcs_vu_clipper.cpp`), not the
+  native shaders, so both paths would need it.
+
 ## 7. Textures: `.XTX`
 
 Confirmed from `LOADSC*.XTX` (263,372 bytes each, 512x512 8-bit):
