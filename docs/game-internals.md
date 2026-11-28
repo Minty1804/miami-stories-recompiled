@@ -3550,8 +3550,8 @@ timing at 60 fps; independent timing at 60 / 144 fps got through, by luck (below
   nothing that is heard (8 kept playing with 7 written) until the next retune, which starts from the written value:
   7 -> 5 written, then L1, gave 6. While stream 0x21 plays (an announcement about 15 s after getting into a car in the
   test save, 20 - 25 s long) L1 is ignored and the presses are dropped; afterwards the vehicle's station resumes.
-  `vcs_input.cpp` puts the mouse wheel on this while driving with Mouse wheel in a vehicle: Radio: a notch down is L1,
-  a notch up writes the station two back and presses L1 (one forward from there); when the station is still where it
+  `vcs_input.cpp` puts the mouse wheel on this while driving with Mouse wheel in a vehicle: Radio: a notch up is L1,
+  a notch down writes the station two back and presses L1 (one forward from there); when the station is still where it
   was put 40 frames after the last press the presses were not taken and the old station is written back. With
   Weapons (the default since 2026-11-19) the wheel calls the game's weapon selector instead (12c, "Free aim from the
   driver's seat").

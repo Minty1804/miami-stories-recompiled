@@ -32,7 +32,7 @@ Keypad Enter is Enter here). Every action has two slots on the Keyboard page.
 | Manual aim (while targeting: Vic aims where the stick points; VCS has no crouch) | C | L3 |
 | Fire / attack | left mouse button, Ctrl | Circle |
 | Target / lock on | right mouse button, Delete | R1 |
-| Next / previous weapon | E / Q, mouse wheel | R2 / L2 |
+| Next / previous weapon | E / Q, mouse wheel (up / down) | R2 / L2 |
 | Next / previous target | ] / [ | R2 / L2 |
 | Pick up weapon (and the camera behind Vic) | Tab | L1 |
 | Look behind | middle mouse button, Keypad 1 | R3 |

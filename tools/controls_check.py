@@ -328,7 +328,7 @@ class Check:
                 abs(back) < 0.05, "heading %+.3f, 0.8 s %+.3f, 1.8 s %+.3f, 4.8 s %+.3f from behind" %
                 (angle(h0, h1), angle(h0, h2), angle(h0, h3), back))
 
-        # the mouse wheel on the radio (game-internals.md 12a "The radio"): a notch down is the next station, a notch up
+        # the mouse wheel on the radio (game-internals.md 12a "The radio"): a notch up is the next station, a notch down
         # the one before (the vehicle's +0x2BA: 0..8 the stations, 9 off). The game drops L1 while the radio plays an
         # announcement (15 - 40 s after getting in, in this save), so a step is waited for. The wheel is on the radio
         # with Mouse wheel in a vehicle: Radio (its default is Weapons: tools/driver_aim_check.py)
@@ -336,15 +336,15 @@ class Check:
         station = lambda: g.peek(car + 0x2BA, 1)[0]
         s0, t0, took = station(), time.time(), False
         while time.time() - t0 < 80 and not took:
-            g.cmd("press wheeldown 100")
+            g.cmd("press wheelup 100")
             time.sleep(2.0)
             took = station() == (s0 + 1) % 10
             if not took:
                 time.sleep(4.0)
-        g.cmd("press wheelup 100")
+        g.cmd("press wheeldown 100")
         time.sleep(2.0)
         s1 = station()
-        g.cmd("press wheelup 100")
+        g.cmd("press wheeldown 100")
         time.sleep(2.0)
         s2 = station()
         self.ok("wheel: radio stations", took and s1 == s0 and s2 == (s0 + 9) % 10,
@@ -750,10 +750,10 @@ class Check:
         self.ok("the mouse turns the scope, the wheel zooms", mode == 7 and abs(dh + 1.0) < 0.01 and fov1 < fov0 * 0.7,
                 "mode %d heading %+.3f, FOV %.1f -> %.1f" % (mode, dh, fov0, fov1))
 
-        # the wheel on foot: down the next weapon, up the previous one (one each notch)
+        # the wheel on foot: up the next weapon, down the previous one (one each notch)
         self.give(24, 500)  # an SMG next to the pistol and the rifle
         slots = [g.peek(g.player()[0] + self.PED_SLOT, 1)[0]]
-        for k in ("wheeldown", "wheelup", "wheelup"):
+        for k in ("wheelup", "wheeldown", "wheeldown"):
             g.cmd("press %s 50" % k)
             time.sleep(0.6)
             slots.append(g.peek(g.player()[0] + self.PED_SLOT, 1)[0])
@@ -780,7 +780,7 @@ class Check:
         for _ in range(4):  # the wheel to the SMG, the button still held
             if g.peek(ped + self.PED_SLOT, 1)[0] == 5:
                 break
-            g.cmd("press wheeldown 50")
+            g.cmd("press wheelup 50")
             time.sleep(0.5)
         time.sleep(0.6)
         again = g.peek(ped + self.PED_SLOT, 1)[0], self.aim()[0], self.cam()[0]

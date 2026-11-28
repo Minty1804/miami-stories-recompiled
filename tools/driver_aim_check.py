@@ -70,7 +70,7 @@ def run(c):
         for _ in range(4):
             if weapon()[0] == want:
                 return True
-            g.cmd("press wheeldown 100")
+            g.cmd("press wheelup 100")
             g.wait_frames(15)
         return weapon()[0] == want
 
@@ -100,15 +100,15 @@ def run(c):
             k0, k1, shots, used = fire()
             c.ok("%s: SMG shots down the camera ray = ammo used" % name, k0 == k1 == SMG and shots > 0 and shots == used,
                  "weapon %d->%d, shots %d, ammo used %d" % (k0, k1, shots, used))
-            g.cmd("press wheeldown 100")
+            g.cmd("press wheelup 100")
             g.wait_frames(15)
             k0, k1, shots, used = fire()
             c.ok("%s: the wheel to the pistol, its shots too" % name,
                  k0 == k1 == PISTOL and shots > 0 and shots == used,
                  "weapon %d->%d, shots %d, ammo used %d" % (k0, k1, shots, used))
-            g.cmd("press wheelup 100")
+            g.cmd("press wheeldown 100")
             g.wait_frames(15)
-            c.ok("%s: wheel up, back to the SMG" % name, weapon()[0] == SMG, "weapon %d" % weapon()[0])
+            c.ok("%s: wheel down, back to the SMG" % name, weapon()[0] == SMG, "weapon %d" % weapon()[0])
             pos0, fwd0 = g.peekf(car + 0x30, 2), g.peekf(car + 0x10, 2)
             g.cmd("key w down")
             g.cmd("key d down")
@@ -159,7 +159,7 @@ def run(c):
     c.setting("mouse.free_aim", 0)
     station = g.peek(car + 0x2BA, 1)
     w0 = weapon()[0]
-    g.cmd("press wheeldown 100")
+    g.cmd("press wheelup 100")
     g.wait_frames(40)
     w1 = weapon()[0]
     p = c.held("mouseright")
@@ -168,7 +168,7 @@ def run(c):
          g.peek(car + 0x2BA, 1) == station,
          "buttons %04x, weapon %d->%d, station %s->%s" % (p["buttons"], w0, w1, station, g.peek(car + 0x2BA, 1)))
     c.setting("mouse.wheel_vehicle", 0)
-    g.cmd("press wheeldown 100")
+    g.cmd("press wheelup 100")
     g.wait_frames(40)
     c.ok(name + ": Mouse wheel in a vehicle: Radio leaves the weapon", weapon()[0] == w1, "weapon %d" % weapon()[0])
     c.setting("mouse.wheel_vehicle", 1)
@@ -185,7 +185,7 @@ def run(c):
     g.wait_frames(40)
     bike = g.u32(ped + 0x480)
     before = weapon()[0]
-    g.cmd("press wheeldown 100")
+    g.cmd("press wheelup 100")
     g.wait_frames(15)
     after = weapon()[0]
     g.cmd("key mouseright down")

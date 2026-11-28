@@ -1287,8 +1287,8 @@ sweep and the small fixes with clear causes. No choice below was put to the user
 - **The haze (93) is a screen effect in every HUD mode**: stretched across the picture with the HUD at Keep 4:3 too,
   as fades and the scope's mask are. `VCS_HAZE_FILL=0` is the old behaviour.
 - **The radio on the mouse wheel (90) is part of Keyboard > Mouse wheel**, not a setting of its own: the wheel did
-  nothing in a vehicle, the option is on by default and a wheel bound to a control still wins. Down is next, as for
-  weapons. The step back goes through the game's own retune (its click, the station's name, its 30-frame wait) rather
+  nothing in a vehicle, the option is on by default and a wheel bound to a control still wins. Down was next, as for
+  weapons (up is next since 2026-11-27, below). The step back goes through the game's own retune (its click, the station's name, its 30-frame wait) rather
   than a stream switched behind its back: one byte written, and written back when the game did not take the press.
   Nine quick presses of L1 would also land one station back, but click nine times.
 - **F12 (89) needs `PS2X_HW_DUMP_KEY=1`** rather than a setting or another key: the frame dump is a developer's tool
@@ -2297,3 +2297,12 @@ with its verify on the cruise route (PERFORMANCE.md 39). Where ours differs from
   A+D writes) and its pixels as one stage command. The pixels, which were the cost, already go by reference and are
   found without a hash. What is left is one small ring record and four register writes per upload, and the stage
   would need a second way into the transfer registers to keep in step with the packet path.
+
+## 2026-11-27 - the mouse wheel: up is next
+
+The user: changing weapon or station with the wheel went the wrong way round - a notch up went back, a notch down
+forwards. That was the choice of 2026-11-10 (issue 90, "Down is next, as for weapons"). The PC GTAs and the pause
+menu's own choices here (CONTROLS.md: "up: next") go forwards on a notch up, so the wheel now does that everywhere it
+changes something: the weapon on foot (up R2, down L2), the drive-by weapon in a vehicle (`aim::driverWheel(+1)`),
+the radio (up the game's L1, down the step back). The scope's zoom (up: in) and a wheel bound to a control are
+unchanged. No setting: a reversed wheel is not something anyone would choose.

@@ -1016,7 +1016,8 @@ dropped on uploads (lazy render-target patching).
   fps); the original (`VCS_DRIVEBY_HOOKS=0`) 144 / 29.4 at 144. The setting changes live (rig `setting`, `driveby`).
   No tool of its own yet: the measurement was a scratch script (`trace` of the weapon slot).
 - **The mouse wheel on the radio** (2026-11-10, GitHub issue 90; game-internals.md 12a "The radio",
-  `src/game/vcs_input.cpp`): while driving a notch down is the next station and a notch up the one before. The game has
+  `src/game/vcs_input.cpp`): while driving a notch up is the next station and a notch down the one before (down / up until
+  2026-11-27, DECISIONS.md). The game has
   one station button, L1, forwards only; a step back writes the vehicle's station two back and presses L1, and takes
   the write back when the game did not take the press (an announcement on the radio, a vehicle without one). Part of
   Keyboard > **Mouse wheel** (on by default). Checked with a scratch script (`press wheelup / wheeldown`, the vehicle's

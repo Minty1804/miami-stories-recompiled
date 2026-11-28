@@ -1364,7 +1364,7 @@ namespace vcs::input
                     }
                 }
 
-                // the wheel (Keyboard > Mouse wheel): a notch is one weapon change on foot (R2 next, L2 previous: one
+                // the wheel (Keyboard > Mouse wheel): a notch is one weapon change on foot (up R2 next, down L2 previous: one
                 // press a frame, so the game sees each), or a zoom step in a scope that zooms. Not while a binding uses
                 // the wheel, nor while aiming (L2 / R2 change the lock-on's target there).
                 const uint16_t pressedLast = g_mouse.wheelButton;
@@ -1439,22 +1439,22 @@ namespace vcs::input
                          (m.wheelVehicleWeapons || g_mouse.aim.driver))
                 {
                     // the drive-by weapon (Mouse wheel in a vehicle: Weapons, and always while aiming from the driver's
-                    // seat): the next / previous gun a driver can fire with ammo, through the game's own selector (on
+                    // seat): up the next / down the previous gun a driver can fire with ammo, through the game's own selector (on
                     // the game thread, aim::driverWheel)
                     if (game.playerControl)
-                        aim::driverWheel(static_cast<int>(notch[1]) - static_cast<int>(notch[0]));
+                        aim::driverWheel(static_cast<int>(notch[0]) - static_cast<int>(notch[1]));
                     g_mouse.wheelSteps = 0;
                 }
                 else if (!m.mouseWheel || wheelBound || g_mouse.aim.camera || aim::aiming() || game.remote)
                     g_mouse.wheelSteps = 0;
                 else if (game.driving)
                 {
-                    // the radio (GitHub issue 90): a notch down is the next station - the game's own L1 - and a notch up
-                    // the one before. The game only steps forwards: each L1 clicks and counts, and 30 frames after the
+                    // the radio (GitHub issue 90): a notch up is the next station - the game's own L1 - and a notch down
+                    // the one before (as the PC games: up forwards). The game only steps forwards: each L1 clicks and counts, and 30 frames after the
                     // last one the count is added to the vehicle's station (+0x2BA: 0..8 the stations, 9 off, then 0
                     // again) and the radio retunes - the name, the stream. So a step back puts the station two back
                     // and presses L1: one forward from there. One press, a frame up, then the next.
-                    g_mouse.wheelSteps = game.paused ? 0 : std::clamp(g_mouse.wheelSteps + (notch[1] ? 1 : 0) - (notch[0] ? 1 : 0), -3, 3);
+                    g_mouse.wheelSteps = game.paused ? 0 : std::clamp(g_mouse.wheelSteps + (notch[0] ? 1 : 0) - (notch[1] ? 1 : 0), -3, 3);
                     if (g_mouse.wheelSteps && !pressedLast)
                     {
                         const uint32_t vehicle = rd32(rd32(kPlayerPed) + kPedVehicle);
@@ -1477,7 +1477,7 @@ namespace vcs::input
                     g_mouse.wheelSteps = 0; // (the zoom: above)
                 else if (mode == kCamModeFollowPed)
                 {
-                    g_mouse.wheelSteps = std::clamp(g_mouse.wheelSteps + (notch[1] ? 1 : 0) - (notch[0] ? 1 : 0), -3, 3);
+                    g_mouse.wheelSteps = std::clamp(g_mouse.wheelSteps + (notch[0] ? 1 : 0) - (notch[1] ? 1 : 0), -3, 3);
                     // a press, then a frame up before the next one
                     if (g_mouse.wheelSteps && !pressedLast)
                     {
