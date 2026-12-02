@@ -1367,6 +1367,9 @@ Python scripts still usable on their own. docs/LAUNCHER.md has the whole of it; 
 | `VCS_DUMP_RAM=s,s,...` | write EE RAM to ram_<s>.bin at those seconds |
 | `PS2X_DMA_HIST=1` | VIF1 payload per MB of RAM every 5 s |
 | `VCS_TRACE_PACKETS=1` | peak use of the game's DMA packet buffer |
+| `VCS_SCAN_SECTOR_LOG=1` | the world scan's walker: every 2 s each row it visits with its first and last column (`[scan-sector] r<row>:<from>-<to>`; game-internals.md 6u) |
+| `VCS_ALPHA_LOG=1` | every 2 s the entities that reached the sorted alpha list, as entity / model / distance (`[alpha-log]`; 6x) |
+| `VCS_SCAN_REQUEST_LOG=1` | every 2 s the models the world scan found not loaded and asked the streaming for, with counts (`[scan-request]`) |
 | F3 / F4, `PS2X_PERF_LOG=f.csv` | perf overlay / CSV recording (see CONTROLS.md); `python tools/perf_report.py f.csv`; since 2026-11-02 also `tex_create_us` (main thread making / releasing textures), `tex_kb`, `tex_decode_us` (the GS stage's decodes) and `host_max_ms` (the longest host frame within the game frame) |
 | `PS2X_HLE_CLIPPED=1` | draw world packets that cross the clip planes with GPU clipping (wrong in places, game-internals.md 6h) |
 | `PS2X_HLE_CLIPPER=0` | clipped world packets on the VU1 instead of the C++ clipper |

@@ -2322,6 +2322,20 @@ FUN_0023C820 (camera position only).
   triangle lost it at most of them); game ms within 0.1 at 100 %, +0.1..0.5 at 300 % (bench.py). **Missed then**: "the
   lists stay short" held for ScanSectorList's arrays, not for the sorted alpha list the palms go to - at 300 % the fan
   filled its 200 nodes and near palms were dropped by the camera's heading (6x).
+- **The walker's rows stop a column short** (the player's report of 2026-12-02: at (-815, -1055) looking west in
+  the rain, a palm behind a white building there at Draw distance 291 %, gone from 294 %). The two palms (model 545,
+  entities at (-915, -1136) and (-917, -1178), 130-160 m away, sector (18, 10)) were never scanned at 300 %: their scan
+  code (+0x54) stayed while `0x486468` moved on. `VCS_SCAN_SECTOR_LOG` showed row 10 of the fan ending at column 17
+  at 300 % and at 18 at 291 %: FUN_0035DEA8 takes a row's last column from where the edge crosses one of the row's
+  lines, so next to a slanted edge (here the fan's side from the camera) a covered sector can be left out. Which
+  sector depended on the fan's size, so a few percent of Draw distance or a few degrees of heading decided it. A
+  replay of the walker in Python (`walker.py`, whose rounding is a guess) did not show it: trust the game's log.
+  Wrong first guess, recorded so nobody repeats it: the fan's last point in row -0.21 (outside the grid). Clipping
+  the fan to the grid alone changed nothing. The same palms' model has a far instance at 871 m (= its 290 m LOD
+  distance x 3) that comes into range at the same time; that was a coincidence, not the cause. Fix
+  (`vcs_world_detail.cpp` scanPolygon): the fan grown by 1.25 sectors on every side (one row's error is at most one
+  sector across the edge), then clipped to the grid (0..49.999). Checked at that pose: both palms scanned at 300 %,
+  the palm in the picture at 291 / 300 / 291 %.
 - **Not this**: the bridge sign at (-870, -926) that shows a second, partly blue board by the pitch (-8.9 vs -4.1)
   stays with the fan; no sector record changes between those pitches either (`VCS_SECTOR_DIFF=1`, 10 alternating
   steps). It is two signs back to back fighting in the depth buffer: 6v.
@@ -2521,7 +2535,7 @@ changes, the same at every round, and the same with the game's fog (`VCS_FOG_DIS
   (qword 63, flag bit 16) itself. The clipper's planes put a point in or out by its flags but place the new one by the
   distances, and an edge between two cut points has distances that are roundings either way: q = d0 / (d0 - d1) comes
   out anywhere and the new vertex lands far outside the polygon. Not reproduced by eye in the rig (~100 poses), but
-  its log showed it: `[world] round cut: plane bit 16, edge factor -0.353 / 1.031`. Fix: for polygons from
+  its log showed the case happening: `[world] round cut: plane bit 16, edge factor -0.353 / 1.031` (from views where no spike was visible, so this is the mechanism, not proof that it was this spike). Fix: for polygons from
   `clipRound` only, `clipPlane` keeps q within 0..1 (the new point on the edge) and logs the first eight. The VU's own
   polygons are untouched (PS2X_HLE_VERIFY's path).
 

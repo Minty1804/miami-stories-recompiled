@@ -43,7 +43,9 @@
 #include <atomic>
 #include <cmath>
 #include <cstdio>
+#include <chrono>
 #include <cstdlib>
+#include <map>
 #include <cstring>
 #include <string>
 
@@ -784,18 +786,102 @@ namespace vcs::world
                     const float corner = std::sqrt(kDepth * kDepth + w * w * (1.0f + 0.75f * 0.75f));
                     const float r = std::max(corner, std::max(ra, rb)) * scale / std::cos(step * 0.5f);
                     const float a0 = std::atan2(ay, ax);
-                    const uint32_t out = vcs::memory::kPortScratchBase;
-                    wrf(rdram, out, cx);
-                    wrf(rdram, out + 4u, cy);
+                    // The fan grown by a little more than a sector on every side, then clipped to the sector grid. The
+                    // walker takes each row's last column from where the edge crosses the row's lower or upper line,
+                    // and next to a slanted edge it can stop a column short of a sector the polygon covers. Seen
+                    // (the player's report of 2026-12-02): the camera at (-815, -1055) looking west, palms 130-160 m
+                    // away in sector (18, 10), next to the fan's edge from the camera: at 300 % row 10 ended at column
+                    // 17 (at 291 % at 18), and the palms were never scanned (game-internals.md 6u). One row's error
+                    // is at most one sector across the edge, so 1.25 sectors out covers it; what the extra sectors
+                    // hold is still put through each entity's own distance and view tests. Clipping the convex
+                    // polygon to the grid keeps it convex and its winding (no row outside 0..49 for the walker,
+                    // which clamps only the columns).
+                    float px[kFanSteps + 2 + 4], py[kFanSteps + 2 + 4], qx[kFanSteps + 2 + 4], qy[kFanSteps + 2 + 4];
+                    int n = 0;
+                    px[n] = cx;
+                    py[n++] = cy;
                     for (int i = 0; i <= kFanSteps; ++i)
                     {
                         const float a = a0 + step * static_cast<float>(i);
-                        wrf(rdram, out + 8u + i * 8u, cx + r * std::cos(a));
-                        wrf(rdram, out + 12u + i * 8u, cy + r * std::sin(a));
+                        px[n] = cx + r * std::cos(a);
+                        py[n++] = cy + r * std::sin(a);
                     }
-                    SET_GPR_U32(ctx, 4, out);
-                    SET_GPR_U32(ctx, 5, static_cast<uint32_t>(kFanSteps + 2));
-                    g_fanScans.fetch_add(1, std::memory_order_relaxed);
+                    {
+                        // outward by kGrow: each vertex moves along its two edges' outward normals, v + m (n1 + n2) /
+                        // (1 + n1 . n2) - the corner where the two moved edges meet (convex, angles under 180 deg)
+                        constexpr float kGrow = 1.25f;
+                        float area = 0.0f;
+                        for (int i = 0; i < n; ++i)
+                            area += px[i] * py[(i + 1) % n] - px[(i + 1) % n] * py[i];
+                        const float side = area > 0.0f ? 1.0f : -1.0f; // counter-clockwise: outward = (dy, -dx)
+                        const auto normal = [&](int i, int j, float &nx, float &ny) {
+                            const float dx = px[j] - px[i], dy = py[j] - py[i], l = std::hypot(dx, dy);
+                            nx = l > 1e-6f ? side * dy / l : 0.0f;
+                            ny = l > 1e-6f ? -side * dx / l : 0.0f;
+                        };
+                        for (int i = 0; i < n; ++i)
+                        {
+                            float n1x, n1y, n2x, n2y;
+                            normal((i + n - 1) % n, i, n1x, n1y);
+                            normal(i, (i + 1) % n, n2x, n2y);
+                            const float k = kGrow / std::max(0.05f, 1.0f + n1x * n2x + n1y * n2y);
+                            qx[i] = px[i] + k * (n1x + n2x);
+                            qy[i] = py[i] + k * (n1y + n2y);
+                        }
+                        std::copy(qx, qx + n, px);
+                        std::copy(qy, qy + n, py);
+                    }
+                    constexpr float kLo = 0.0f, kHi = 49.999f;
+                    for (int edge = 0; edge < 4 && n >= 3; ++edge)
+                    {
+                        // inside: x >= lo, x <= hi, y >= lo, y <= hi
+                        const auto dist = [&](float x, float y) {
+                            switch (edge)
+                            {
+                            case 0: return x - kLo;
+                            case 1: return kHi - x;
+                            case 2: return y - kLo;
+                            default: return kHi - y;
+                            }
+                        };
+                        int m = 0;
+                        for (int i = 0; i < n; ++i)
+                        {
+                            const int j = (i + 1) % n;
+                            const float di = dist(px[i], py[i]), dj = dist(px[j], py[j]);
+                            if (di >= 0.0f)
+                            {
+                                qx[m] = px[i];
+                                qy[m++] = py[i];
+                            }
+                            if ((di >= 0.0f) != (dj >= 0.0f))
+                            {
+                                const float t = di / (di - dj);
+                                float x = px[i] + (px[j] - px[i]) * t, y = py[i] + (py[j] - py[i]) * t;
+                                if (edge < 2)
+                                    x = edge == 0 ? kLo : kHi; // exactly on the edge, not a rounding outside
+                                else
+                                    y = edge == 2 ? kLo : kHi;
+                                qx[m] = x;
+                                qy[m++] = y;
+                            }
+                        }
+                        n = m;
+                        std::copy(qx, qx + n, px);
+                        std::copy(qy, qy + n, py);
+                    }
+                    if (n >= 3)
+                    {
+                        const uint32_t out = vcs::memory::kPortScratchBase;
+                        for (int i = 0; i < n; ++i)
+                        {
+                            wrf(rdram, out + i * 8u, px[i]);
+                            wrf(rdram, out + 4u + i * 8u, py[i]);
+                        }
+                        SET_GPR_U32(ctx, 4, out);
+                        SET_GPR_U32(ctx, 5, static_cast<uint32_t>(n));
+                        g_fanScans.fetch_add(1, std::memory_order_relaxed);
+                    }
                 }
             }
             g_origScanPolygon(rdram, ctx, runtime);
@@ -843,6 +929,24 @@ namespace vcs::world
                     g_alphaRefused[i].fetch_add(1, std::memory_order_relaxed);
                 else
                     g_alphaUsed[i].fetch_add(1, std::memory_order_relaxed);
+            }
+            static const bool log = std::getenv("VCS_ALPHA_LOG") != nullptr; // which entities reach the alpha list
+            if (log && list == kAlphaList)
+            {
+                static std::map<uint32_t, std::pair<int, float>> seen;
+                static auto last = std::chrono::steady_clock::now();
+                const uint32_t item = GPR_U32(ctx, 5), entity = rd32(rdram, item);
+                seen[entity] = {static_cast<int16_t>(rd32(rdram, entity + 0x54u) >> 16), rdf(rdram, item + 4u)};
+                const auto now = std::chrono::steady_clock::now();
+                if (now - last >= std::chrono::seconds(2))
+                {
+                    last = now;
+                    std::fprintf(stderr, "[alpha-log] %zu:", seen.size());
+                    for (const auto &[e, v] : seen)
+                            std::fprintf(stderr, " %x/%d/%.0f", e, v.first, v.second);
+                    std::fprintf(stderr, "\n");
+                    seen.clear();
+                }
             }
             g_origInsertSorted(rdram, ctx, runtime);
         }

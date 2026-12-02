@@ -1200,6 +1200,47 @@ namespace
         FUN_0023c188_0x23c188(rdram, ctx, runtime);
     }
 
+    // VCS_SCAN_REQUEST_LOG=1: the models the world scan finds not loaded (SetupEntityVisibility's result 3, ScanSectorList
+    // 0x35FC14 -> FUN_003CB938(model, flags), CStreaming's request): every 2 s how many were requested and which.
+    PS2_GUEST_CC void traceScanRequest(uint8_t *rdram, R5900Context *ctx, PS2Runtime *runtime)
+    {
+        static std::map<int32_t, uint32_t> models;
+        static auto last = ps2x::hostNow();
+        if (GPR_U32(ctx, 31) == 0x0035FC1Cu)
+            ++models[static_cast<int16_t>(GPR_U32(ctx, 4))];
+        const auto now = ps2x::hostNow();
+        if (now - last >= std::chrono::seconds(2))
+        {
+            last = now;
+            std::fprintf(stderr, "[scan-request] %zu models:", models.size());
+            for (const auto &[m, n] : models)
+                std::fprintf(stderr, " %d(%u)", m, n);
+            std::fprintf(stderr, "\n");
+            models.clear();
+        }
+        FUN_003cb938_0x3cb938(rdram, ctx, runtime);
+    }
+
+    // VCS_SCAN_SECTOR_LOG=1: the sectors the world scan's walker (FUN_0035DEA8, its call at 0x35E1C4) visits, every 2 s
+    PS2_GUEST_CC void traceScanSector(uint8_t *rdram, R5900Context *ctx, PS2Runtime *runtime)
+    {
+        static std::map<uint32_t, uint32_t> sectors;
+        static auto last = ps2x::hostNow();
+        if (GPR_U32(ctx, 31) == 0x0035E1CCu) // (start column, row) -> the row's last column ($s7)
+            sectors[(GPR_U32(ctx, 4) & 0xFFFFu) | (GPR_U32(ctx, 5) << 16)] = GPR_U32(ctx, 23);
+        const auto now = ps2x::hostNow();
+        if (now - last >= std::chrono::seconds(2))
+        {
+            last = now;
+            std::fprintf(stderr, "[scan-sector] %zu:", sectors.size());
+            for (const auto &[s, n] : sectors)
+                std::fprintf(stderr, " r%d:%d-%d", static_cast<int16_t>(s >> 16), static_cast<int16_t>(s & 0xFFFFu), static_cast<int32_t>(n));
+            std::fprintf(stderr, "\n");
+            sectors.clear();
+        }
+        FUN_00472698_0x472698(rdram, ctx, runtime);
+    }
+
     // VCS_TRACE_PACKETS=1: FUN_00476770(buffer) returns the bytes used in the current half of a double-buffered DMA
     // packet buffer (halves of 0xE6670). Draw code skips work once fewer than ~0x12C00 bytes are left; log the
     // peak use and how often that limit was reached, every 2 s.
@@ -1362,6 +1403,10 @@ namespace
         }
         if (std::getenv("VCS_TRACE_PACKETS"))
             runtime.replaceFunction(0x00476770u, &tracePacketUse);
+        if (std::getenv("VCS_SCAN_REQUEST_LOG"))
+            runtime.replaceFunction(0x003CB938u, &traceScanRequest);
+        if (std::getenv("VCS_SCAN_SECTOR_LOG"))
+            runtime.replaceFunction(0x00472698u, &traceScanSector);
         if (std::getenv("VCS_TRACE_TELEPORT"))
         {
             runtime.replaceFunction(0x0020B3D8u, &traceTeleport);
