@@ -49,7 +49,7 @@ namespace vcsclip
         // 0x1b10 / 0x1f68: Sutherland-Hodgman against one plane (a x + b y + c w + d, outside = the plane's flag bit),
         // in[0..n] with in[n] = in[0]. Returns the output count; andFlags / orFlags over the output vertices.
         uint32_t clipPlane(const ClipVertex *in, uint32_t n, ClipVertex *out, const Vec4 &plane, uint32_t bit, const Vec4 &guard,
-                           uint32_t &andFlags, uint32_t &orFlags)
+                           uint32_t &andFlags, uint32_t &orFlags, bool clampQ = false)
         {
             const auto dist = [&](const ClipVertex &v) {
                 float acc = plane.v[0] * v.pos.v[0];
@@ -66,6 +66,19 @@ namespace vcsclip
                 orFlags |= v.flags;
             };
             const auto intersect = [&](const ClipVertex &a, const ClipVertex &b, float q) { // a * (1 - q) + b * q
+                // [Minty1804 fork] polygons cut by the round far limit (clipRound): their cut points lie on the sphere's
+                // tangent plane, which straight ahead is the flat far plane (qword 63) itself. Such a point is in or out
+                // by its flags, while its distance to the plane is a rounding either way; an edge between two of them
+                // gives q = (~0) / (~0), anything, and the new vertex lands far outside the polygon - a long spike to
+                // the top of the screen, at some camera poses only (seen 2026-12-02, game-internals.md 6z). The new
+                // point is kept on the edge. The VU's own polygons (clampQ false) are left as the VU computes them.
+                if (clampQ && !(q >= 0.0f && q <= 1.0f))
+                {
+                    static std::atomic<int> logged{0};
+                    if (logged.fetch_add(1, std::memory_order_relaxed) < 8)
+                        std::fprintf(stderr, "[world] round cut: plane bit %u, edge factor %g kept on the edge\n", bit, q);
+                    q = q > 1.0f ? 1.0f : 0.0f; // NaN: 0
+                }
                 const float fa = -q + 1.0f;
                 ClipVertex v;
                 v.st = lerp(a.st, fa, b.st, q);
@@ -335,7 +348,7 @@ namespace vcsclip
     // 0x1638's loop over the six planes for one polygon (cur[n] = cur[0]): clipped at each plane it is outside of,
     // emitted when nothing is left outside the guard band
     void clipLoop(const Emitter &e, std::vector<std::vector<uint8_t>> &packets, const uint8_t *vu, const Vec4 &guard,
-                  ClipVertex *cur, ClipVertex *next, uint32_t n, uint32_t orFlags)
+                  ClipVertex *cur, ClipVertex *next, uint32_t n, uint32_t orFlags, bool roundCut = false)
     {
         static const struct
         {
@@ -350,7 +363,7 @@ namespace vcsclip
                         x = x * cur[i].st.v[3];
             if ((orFlags & kPlanes[p].bit) == 0u)
                 continue;
-            n = clipPlane(cur, n, next, loadF(vu, kPlanes[p].qword), kPlanes[p].bit, guard, andFlags, orFlags);
+            n = clipPlane(cur, n, next, loadF(vu, kPlanes[p].qword), kPlanes[p].bit, guard, andFlags, orFlags, roundCut);
             std::swap(cur, next);
             if (andFlags != 0u)
                 return; // rejected
@@ -404,7 +417,7 @@ namespace vcsclip
                     if ((orFlags & 0xFC0u) == 0u)
                         e.polygon(packets, bufA, n, false);
                     else
-                        clipLoop(e, packets, vu, guard, bufA, bufB, n, orFlags);
+                        clipLoop(e, packets, vu, guard, bufA, bufB, n, orFlags, true);
                     continue;
                 }
             }

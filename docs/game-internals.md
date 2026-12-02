@@ -2514,6 +2514,16 @@ changes, the same at every round, and the same with the game's fog (`VCS_FOG_DIS
   with the first too) and drops a polygon with anything not finite. A zero-area join then has fewer than 3 vertices and
   draws nothing, as before the cut. Checked: the view and 72 views at the three spots (12 headings x 2 pitches), no
   band. Before the fix it showed in 1 of the 72.
+- **A spike to the top of the screen** (the player's report, 2026-12-02, (-810, -1062) looking north at 02:13 in the
+  rain, F3 heading 353-355): a long light wedge from a far lit building up to the top edge, its colour changing with
+  the building's lights; steady while the camera stays, different at every pose; gone with Far limit Original. Same
+  class as the band: the sphere's cut points lie on its tangent plane, which straight ahead is the flat far plane
+  (qword 63, flag bit 16) itself. The clipper's planes put a point in or out by its flags but place the new one by the
+  distances, and an edge between two cut points has distances that are roundings either way: q = d0 / (d0 - d1) comes
+  out anywhere and the new vertex lands far outside the polygon. Not reproduced by eye in the rig (~100 poses), but
+  its log showed it: `[world] round cut: plane bit 16, edge factor -0.353 / 1.031`. Fix: for polygons from
+  `clipRound` only, `clipPlane` keeps q within 0..1 (the new point on the edge) and logs the first eight. The VU's own
+  polygons are untouched (PS2X_HLE_VERIFY's path).
 
 ## 7. Textures: `.XTX`
 
