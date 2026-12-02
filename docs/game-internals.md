@@ -2501,6 +2501,19 @@ changes, the same at every round, and the same with the game's fog (`VCS_FOG_DIS
 - **Checked**: the player's five poses at 22:30. With Round the tower, its crown and its neighbour look the same at all
   five; flat, pose 4 shows the dark slab and the crown changes. Two daytime views (from 180 m up over Little Havana,
   and the bridge to the sea) are the same as flat but for the radar and traffic: 3.4 % / 0.03 % of pixels.
+- **The fog band across the sky** (the player's report, 2026-12-02): a long fog-coloured band (dark brown at night, olive
+  at dawn) over the sky, at one camera heading only, for a moment. Seen at (-815, -1071) looking east at 06:30 (the
+  free camera's yaw 60, pitch 5) and two spots nearby. `PS2X_HLE=0`, `PS2X_HLE_CLIPPER=0` and `VCS_ROUND_FAR=0` clear it;
+  `VCS_HLE_FAST_CLIP=0`, Detailed city 0 and Draw distance do not. Round's fog alone (the cut skipped) is clean, so it is
+  the cut. F12's draw log (`PS2X_HW_DUMP_KEY=1 PS2X_HW_DUMP_ALLVERTS=1`): a vertex at GS (0, 0), its STQ NaN, in a draw
+  with fog 0 and the fog colour 173,160,111. The strips' joins are triangles with two identical vertices (zero area).
+  Cut, they become a polygon whose two cut points land a rounding apart (each comes from its own edge on the same line).
+  The clipper's planes put a vertex in or out by its flags but place the new point by the plane distances. A plane
+  passing between two such points divides 0 by 0, and the NaN vertex draws as the band. The VU's own polygons never
+  have such near-twin vertices. Fix: `clipRound` merges vertices within a part in ten thousand of their depth (the last
+  with the first too) and drops a polygon with anything not finite. A zero-area join then has fewer than 3 vertices and
+  draws nothing, as before the cut. Checked: the view and 72 views at the three spots (12 headings x 2 pitches), no
+  band. Before the fix it showed in 1 of the 72.
 
 ## 7. Textures: `.XTX`
 

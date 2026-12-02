@@ -303,10 +303,33 @@ namespace vcsclip
                 out[count++] = c;
             }
         }
-        if (count < 3u)
+        // Vertices that coincide (within a part in ten thousand of their depth) are merged, the last with the first too.
+        // The strips' joins are triangles with two identical vertices (zero area): cut, they become a polygon whose two
+        // cut points come out a rounding apart (each from its own edge, the same line). The clipper's planes decide in /
+        // out by the flags but place a point by the distances, so a plane between two such points divides 0 by 0 - a NaN
+        // vertex the GS takes as (0, 0): a long fog-coloured band across the sky, at some camera angles only (seen
+        // 2026-12-02, game-internals.md 6z). Merged, such a polygon has fewer than 3 vertices and draws nothing, as the
+        // zero-area triangle it came from.
+        const auto same = [](const ClipVertex &a, const ClipVertex &b) {
+            const float eps = 1e-4f * (std::fabs(a.st.v[3]) + std::fabs(b.st.v[3])) + 1e-3f;
+            return std::fabs(a.pos.v[0] - b.pos.v[0]) <= eps && std::fabs(a.pos.v[1] - b.pos.v[1]) <= eps &&
+                   std::fabs(a.pos.v[2] - b.pos.v[2]) <= eps && std::fabs(a.st.v[3] - b.st.v[3]) <= eps;
+        };
+        uint32_t kept = 0;
+        for (uint32_t i = 0; i < count; ++i)
+        {
+            for (const float x : {out[i].pos.v[0], out[i].pos.v[1], out[i].pos.v[2], out[i].st.v[3]})
+                if (!std::isfinite(x))
+                    return 0;
+            if (kept == 0u || !same(out[kept - 1u], out[i]))
+                out[kept++] = out[i];
+        }
+        while (kept > 1u && same(out[kept - 1u], out[0]))
+            --kept;
+        if (kept < 3u)
             return 0;
-        out[count] = out[0];
-        return count;
+        out[kept] = out[0];
+        return kept;
     }
 
     // 0x1638's loop over the six planes for one polygon (cur[n] = cur[0]): clipped at each plane it is outside of,
