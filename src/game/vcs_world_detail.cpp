@@ -974,6 +974,60 @@ namespace vcs::world
             ctx->pc = GPR_U32(ctx, 31);
             return true;
         }
+        // The sectors the game draws twice, drawn twice on every path (always on: a fix of the game's; game-internals.md
+        // 6aa; VCS_SECTOR_TWICE=0 = the game's way). FUN_00240ED8 draws a sector wholly in view through its packet cache:
+        // FUN_002409C8(level, model, 0) from 0x241058, then the packets copied into a cached block. A sector whose draw
+        // returns 1 (the lit pieces: neon rims, lit windows) is never cached, and the game then draws it again from
+        // 0x241160 without taking the first draw's packets back - twice a frame, an additive neon twice as bright. A
+        // sector partly in view (pass 1, from 0x240FDC) or drawn with the FOV under 60 (from 0x24100C) is drawn once.
+        // So a building's neon dimmed wherever its sector crossed the view's edge, a few metres of camera apart. The look
+        // kept is the common one (the player's choice, 2026-12-02): after those two calls, a draw that returned 1 is made
+        // again with the same arguments. Its return goes through a host function at a free guest address (the draw may
+        // yield to the scheduler before it returns), which tail-calls the draw again (back through the hooks on it).
+        constexpr uint32_t kSectorDraw = 0x002409C8u;
+        constexpr uint32_t kPartlyReturn = 0x00240FE4u; // FUN_00240ED8's pass-1 draw (box partly inside)
+        constexpr uint32_t kNarrowReturn = 0x00241014u; // its plain draw while the FOV is under 60
+        PS2Runtime::RecompiledFunction g_origSectorDraw = nullptr;
+        uint32_t g_sectorTwicePc = 0; // the free guest address the first draw returns to
+        struct SectorCall
+        {
+            uint32_t level, model, pass, ra;
+            bool pending; // the first draw is under way (its return comes to g_sectorTwicePc)
+            bool again;   // the next draw entered is the repeat: made once
+        } g_sectorCall{};
+        std::atomic<uint64_t> g_sectorRepeats{0};
+        PS2_GUEST_CC void sectorDraw(uint8_t *rdram, R5900Context *ctx, PS2Runtime *runtime)
+        {
+            const uint32_t ra = GPR_U32(ctx, 31);
+            if (g_sectorCall.again)
+                g_sectorCall.again = false; // the repeat itself: as it is
+            else if ((ra == kPartlyReturn || ra == kNarrowReturn) && !g_sectorCall.pending)
+            {
+                g_sectorCall = {GPR_U32(ctx, 4), GPR_U32(ctx, 5), GPR_U32(ctx, 6), ra, true, false};
+                SET_GPR_U32(ctx, 31, g_sectorTwicePc);
+            }
+            g_origSectorDraw(rdram, ctx, runtime);
+        }
+        PS2_GUEST_CC void sectorDrawReturned(uint8_t *rdram, R5900Context *ctx, PS2Runtime *runtime)
+        {
+            (void)rdram;
+            (void)runtime;
+            SectorCall &c = g_sectorCall;
+            c.pending = false;
+            SET_GPR_U32(ctx, 31, c.ra);
+            if (GPR_U32(ctx, 2) != 1u)
+            {
+                ctx->pc = c.ra;
+                return;
+            }
+            g_sectorRepeats.fetch_add(1, std::memory_order_relaxed);
+            SET_GPR_U32(ctx, 4, c.level);
+            SET_GPR_U32(ctx, 5, c.model);
+            SET_GPR_U32(ctx, 6, c.pass);
+            c.again = true;
+            ctx->pc = kSectorDraw; // a guest tail call: it returns to FUN_00240ED8
+        }
+
         // The store's count (u16 at 0x4CD5F2, emptied once the shadows are drawn) when a shadow comes in: its peak since
         // the last `worlddetail` and how many were refused at 0x30 (StoreShadowToBeRendered drops a shadow when full) -
         // a longer Vehicle shadow distance stores more of them.
@@ -1233,6 +1287,15 @@ namespace vcs::world
         else
             std::fprintf(stderr, "[world] the world scan's polygon walker not found: the game's triangle stays\n");
 
+        // the sectors drawn twice on every path (always on: a fix of the game's)
+        if (const char *twice = std::getenv("VCS_SECTOR_TWICE"); twice && twice[0] == '0')
+            std::fprintf(stderr, "[world] sectors partly in view drawn once, as the game does (VCS_SECTOR_TWICE=0)\n");
+        else if ((g_origSectorDraw = runtime.lookupFunction(kSectorDraw)) && (g_sectorTwicePc = vcs::memory::freeGuestAddress(runtime)) &&
+                 runtime.registerFunction(g_sectorTwicePc, &sectorDrawReturned))
+            runtime.replaceFunction(kSectorDraw, &sectorDraw);
+        else
+            std::fprintf(stderr, "[world] the sector draw or a free guest address not found: lit sectors partly in view drawn once\n");
+
         // the sorted alpha lists' pools (always on: a fix, not an option; VCS_ALPHA_LIST=0 = the game's 200 / 30)
         if (const char *a = std::getenv("VCS_ALPHA_LIST"); a && *a)
             g_alphaNodes = static_cast<uint32_t>(std::clamp(std::atoi(a), 0, 20000));
@@ -1325,6 +1388,9 @@ namespace vcs::world
             const size_t e = std::strlen(text);
             std::snprintf(text + e, sizeof(text) - e, " empire=%llu cargenrange=%llu",
                           (unsigned long long)g_empireCalls.load(), (unsigned long long)g_scriptCarGenCalls.load());
+            // sectortwice=<the lit sectors partly in view drawn a second time so far>
+            const size_t st = std::strlen(text);
+            std::snprintf(text + st, sizeof(text) - st, " sectortwice=%llu", (unsigned long long)g_sectorRepeats.load());
             // keepout=<people>/<cars> setting, keptout=<people>/<cars> IsVisible answers turned to yes so far,
             // wanted=<setting>/<police cars at the last cap>
             const size_t w = std::strlen(text);

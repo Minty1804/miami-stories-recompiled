@@ -55,6 +55,7 @@
 #include <cstring>
 #include <utility>
 #include <map>
+#include <set>
 #include <mutex>
 #include <tuple>
 #include <iostream>
@@ -1046,14 +1047,14 @@ namespace
     uint64_t g_sectorCalls = 0; // FUN_00240ED8 calls, for VCS_TRACE_CELL
     // VCS_SECTOR_PROBE=<file> (analysis): the file holds a command, re-read every 200 ms - "list" logs every
     // sector entry drawn in the next walks once ([sector-probe] idx, model pointer, matrix translation), a number
-    // skips the sectors with that model index (not drawn at all), anything else draws all.
+    // (or ranges lo-hi, comma-separated) skips the sectors with that model index (not drawn at all), anything else draws all.
     bool sectorProbeSkip(uint8_t *rdram, uint32_t level, uint32_t sector)
     {
         static const char *file = std::getenv("VCS_SECTOR_PROBE");
         if (!file || !sector)
             return false;
         static auto lastRead = ps2x::hostNow();
-        static long skip = -1;
+        static std::vector<std::pair<long, long>> skips;
         static int listWalks = 0;
         static std::string lastCmd;
         static std::map<uint32_t, int> listed;
@@ -1074,14 +1075,26 @@ namespace
             if (cmd != lastCmd)
             {
                 lastCmd = cmd;
-                skip = -1;
+                skips.clear();
                 if (cmd == "list")
                 {
                     listWalks = 3000; // sector calls to list over (a few frames)
                     listed.clear();
                 }
                 else if (!cmd.empty() && cmd[0] >= '0' && cmd[0] <= '9')
-                    skip = std::atol(cmd.c_str());
+                {
+                    // "a", "a-b" or several of them separated by commas
+                    size_t at = 0;
+                    while (at < cmd.size())
+                    {
+                        const size_t end = std::min(cmd.find(',', at), cmd.size());
+                        const std::string part = cmd.substr(at, end - at);
+                        const long lo = std::atol(part.c_str());
+                        const size_t dash = part.find('-');
+                        skips.emplace_back(lo, dash != std::string::npos ? std::atol(part.c_str() + dash + 1) : lo);
+                        at = end + 1;
+                    }
+                }
                 std::fprintf(stderr, "[sector-probe] command '%s'\n", cmd.c_str());
             }
         }
@@ -1104,7 +1117,10 @@ namespace
                              rd32(sector), rd32(sector + 4u), rd32(sector + 8u));
             }
         }
-        return skip >= 0 && idx == static_cast<unsigned long>(skip);
+        for (const auto &[lo, hi] : skips)
+            if (idx >= lo && idx <= hi)
+                return true;
+        return false;
     }
 
     PS2_GUEST_CC void traceSector(uint8_t *rdram, R5900Context *ctx, PS2Runtime *runtime)
@@ -1239,6 +1255,130 @@ namespace
             sectors.clear();
         }
         FUN_00472698_0x472698(rdram, ctx, runtime);
+    }
+
+    // VCS_SECTOR_PATH=<gid>,<gid>,... (investigation): which of FUN_00240ED8's branches draws those sector records, every
+    // 2 s - FUN_002409C8(level, model, pass) called with pass 1 (box partly inside: the clipping draw) or 0 (whole, not
+    // cached: FOV under 60, or the caching call itself), or neither (culled, or the cached block replayed).
+    namespace sectorpath
+    {
+        PS2Runtime::RecompiledFunction g_origRecord = nullptr, g_origDraw = nullptr;
+        std::set<uint32_t> g_watch;
+        uint32_t g_gid = 0;
+        std::map<uint32_t, std::array<uint64_t, 3>> g_counts; // gid -> records seen, pass-0 draws, pass-1 draws
+        PS2_GUEST_CC void record(uint8_t *rdram, R5900Context *ctx, PS2Runtime *runtime)
+        {
+            const uint32_t r = GPR_U32(ctx, 5);
+            uint16_t gid = 0;
+            if (r)
+                std::memcpy(&gid, rdram + ((r + 2u) & PS2_RAM_MASK), 2);
+            g_gid = gid;
+            if (g_watch.count(gid))
+                ++g_counts[gid][0];
+            g_origRecord(rdram, ctx, runtime);
+        }
+        PS2_GUEST_CC void draw(uint8_t *rdram, R5900Context *ctx, PS2Runtime *runtime)
+        {
+            const uint32_t ra = GPR_U32(ctx, 31);
+            if (ra >= 0x00240ED8u && ra < 0x00241190u && g_watch.count(g_gid))
+            {
+                ++g_counts[g_gid][GPR_U32(ctx, 6) ? 2 : 1];
+                static std::map<uint64_t, uint64_t> byCaller;
+                static auto lastCaller = ps2x::hostNow();
+                ++byCaller[static_cast<uint64_t>(g_gid) << 32 | ra];
+                if (ps2x::hostNow() - lastCaller >= std::chrono::seconds(2))
+                {
+                    lastCaller = ps2x::hostNow();
+                    std::fprintf(stderr, "[sector-path] callers:");
+                    for (const auto &[k, n] : byCaller)
+                        std::fprintf(stderr, " gid %u ra 0x%x x%llu;", static_cast<uint32_t>(k >> 32), static_cast<uint32_t>(k),
+                                     (unsigned long long)n);
+                    std::fprintf(stderr, "\n");
+                    byCaller.clear();
+                }
+            }
+            // FUN_00240ED8's second plain draw (0x241160, after a failed cache): every gid that gets one, why the cache
+            // failed (the first call's size: the cursor now minus $fp at the first call, against *0x487010; the first
+            // call's return), and VCS_SECTOR_PATH_SKIP2=1 drops it for the watched gids
+            static std::map<uint32_t, uint64_t> seconds;    // gid -> second draws
+            static std::map<uint32_t, uint32_t> firstReturn; // gid -> the first call's $v0
+            static std::map<uint32_t, int32_t> firstSize;
+            if (ra == 0x00241168u)
+            {
+                ++seconds[g_gid];
+                uint32_t cursor = 0, limit = 0;
+                std::memcpy(&cursor, rdram + ((0x00520F90u + 0x18u) & PS2_RAM_MASK), 4);
+                std::memcpy(&limit, rdram + (0x00487010u & PS2_RAM_MASK), 4);
+                firstSize[g_gid] = static_cast<int32_t>(cursor - GPR_U32(ctx, 30)) + 0x10;
+                static const bool skip2 = std::getenv("VCS_SECTOR_PATH_SKIP2") != nullptr;
+                static uint32_t limitSeen = 0;
+                if (limit != limitSeen)
+                {
+                    limitSeen = limit;
+                    std::fprintf(stderr, "[sector-path] cache size limit *0x487010 = %d\n", static_cast<int32_t>(limit));
+                }
+                if (skip2 && g_watch.count(g_gid))
+                {
+                    ctx->pc = ra;
+                    return;
+                }
+            }
+            static auto last = ps2x::hostNow();
+            const auto now = ps2x::hostNow();
+            if (now - last >= std::chrono::seconds(2))
+            {
+                last = now;
+                std::fprintf(stderr, "[sector-path]");
+                for (const auto &[gid, c] : g_counts)
+                    std::fprintf(stderr, " gid %u: %llu records, pass0 %llu, pass1 %llu;", gid, (unsigned long long)c[0],
+                                 (unsigned long long)c[1], (unsigned long long)c[2]);
+                std::fprintf(stderr, "\n[sector-path] second draws (%zu gids):", seconds.size());
+                for (const auto &[gid, n] : seconds)
+                    std::fprintf(stderr, " %u x%llu (size %d, first returned %u);", gid, (unsigned long long)n, firstSize[gid],
+                                 firstReturn.count(gid) ? firstReturn[gid] : 99u);
+                std::fprintf(stderr, "\n");
+                g_counts.clear();
+                seconds.clear();
+            }
+            const uint32_t gid = g_gid;
+            g_origDraw(rdram, ctx, runtime);
+            if (ra == 0x00241060u && ctx->pc == ra) // ran to its end here (diagnostic only: may not when it yields)
+                firstReturn[gid] = GPR_U32(ctx, 2);
+        }
+    }
+
+    // VCS_TRANSLUCENT_LOG=1: the world draw's list of translucent sector records (FUN_0023E548 appends {distance,
+    // record, flags} at level + 0x32B4 / cursor + 0x32B8; FUN_0023E748 sorts and draws it at its end), every 2 s as it
+    // stood at the end of a frame: record id, gid, distance, in list order.
+    PS2_GUEST_CC void traceTranslucent(uint8_t *rdram, R5900Context *ctx, PS2Runtime *runtime)
+    {
+        static uint32_t lastCursor = 0;
+        static auto last = ps2x::hostNow();
+        const uint32_t level = GPR_U32(ctx, 4);
+        const auto rd32 = [&](uint32_t a) { uint32_t v = 0; std::memcpy(&v, rdram + (a & PS2_RAM_MASK), 4); return v; };
+        const uint32_t start = rd32(level + 0x32B4u), cursor = rd32(level + 0x32B8u);
+        if (cursor == start && lastCursor > start)
+        {
+            const auto now = ps2x::hostNow();
+            if (now - last >= std::chrono::seconds(2))
+            {
+                last = now;
+                std::fprintf(stderr, "[translucent] %u:", (lastCursor - start) / 12u);
+                for (uint32_t e = start; e < lastCursor && e - start < 12u * 400u; e += 12u)
+                {
+                    float d;
+                    std::memcpy(&d, rdram + (e & PS2_RAM_MASK), 4);
+                    const uint32_t r = rd32(e + 4u);
+                    uint16_t id = 0, gid = 0;
+                    std::memcpy(&id, rdram + (r & PS2_RAM_MASK), 2);
+                    std::memcpy(&gid, rdram + ((r + 2u) & PS2_RAM_MASK), 2);
+                    std::fprintf(stderr, " %u/%u@%.1f", id & 0x7FFFu, gid, d);
+                }
+                std::fprintf(stderr, "\n");
+            }
+        }
+        lastCursor = cursor == start ? cursor + 12u : std::max(lastCursor, cursor + 12u); // the end after this append
+        FUN_0023e548_0x23e548(rdram, ctx, runtime);
     }
 
     // VCS_TRACE_PACKETS=1: FUN_00476770(buffer) returns the bytes used in the current half of a double-buffered DMA
@@ -1405,6 +1545,8 @@ namespace
             runtime.replaceFunction(0x00476770u, &tracePacketUse);
         if (std::getenv("VCS_SCAN_REQUEST_LOG"))
             runtime.replaceFunction(0x003CB938u, &traceScanRequest);
+        if (std::getenv("VCS_TRANSLUCENT_LOG"))
+            runtime.replaceFunction(0x0023E548u, &traceTranslucent);
         if (std::getenv("VCS_SCAN_SECTOR_LOG"))
             runtime.replaceFunction(0x00472698u, &traceScanSector);
         if (std::getenv("VCS_TRACE_TELEPORT"))
@@ -1455,6 +1597,25 @@ namespace
                 runtime.replaceFunction(0x00240ED8u, &sectordiff::cull);
                 runtime.replaceFunction(0x002409C8u, &sectordiff::draw);
                 runtime.replaceFunction(0x0023E748u, &sectordiff::world);
+            }
+        }
+        if (const char *watch = std::getenv("VCS_SECTOR_PATH"))
+        {
+            for (const char *p = watch; *p;)
+            {
+                char *end = nullptr;
+                const unsigned long gid = std::strtoul(p, &end, 10);
+                if (end == p)
+                    break;
+                sectorpath::g_watch.insert(static_cast<uint32_t>(gid));
+                p = *end ? end + 1 : end;
+            }
+            sectorpath::g_origRecord = runtime.lookupFunction(0x00240ED8u);
+            sectorpath::g_origDraw = runtime.lookupFunction(0x002409C8u);
+            if (sectorpath::g_origRecord && sectorpath::g_origDraw)
+            {
+                runtime.replaceFunction(0x00240ED8u, &sectorpath::record);
+                runtime.replaceFunction(0x002409C8u, &sectorpath::draw);
             }
         }
         if (std::getenv("VCS_EXPERIMENT_NOCLIP")) // timing experiment only: every sector box "fully inside"

@@ -1110,6 +1110,11 @@ dropped on uploads (lazy render-target patching).
       frames off, none lost; the glows at the buildings' depth layer. Detailed city 0 / 2 / 3 alike, same cost
       (game-internals.md 7c). Then smaller and fainter (the player's wish): size x 1.25 instead of the mod's 1.5,
       strength 0.9, and each glow a bright core with a faint halo instead of a cone from full colour to the rim.
+  - **The player's report of 2026-12-02: neon on buildings (-816, -1042) bright or dim by the camera: fixed.** The
+    game's own (on the PS2 too): its lit pieces are drawn twice while their sector is wholly in view (the caching
+    branch never caches them) and once while it is partly in view (game-internals.md 6aa). The player chose "always
+    bright": the single draws are repeated for such pieces. Four poses bright (rim score 722 - 993, 122 - 316 before).
+    `VCS_SECTOR_TWICE=0` = the game's way.
 
 ## Milestone 9 - Linux (started 2026-10-30)
 
@@ -1363,7 +1368,10 @@ Python scripts still usable on their own. docs/LAUNCHER.md has the whole of it; 
 | `VCS_ALPHA_LIST=<nodes>` | the sorted alpha list's pool (palms, trees, everything drawn with alpha): 2000 (the second list 300); 0 = the game's 200 / 30, where at 300 % near palms go missing by the camera's heading (game-internals.md 6x). `worlddetail`'s `alpha=` shows pool / peak / refused |
 | `VCS_SCAN_FAN=0` | the world scan's 300 m-depth triangle as the game has it: entities (palms, props) beyond ~300 m shown by where they sit in the view and by the pitch, not by distance (game-internals.md 6u) |
 | `VCS_SECTOR_DIFF=1` | analysis: logs the world sector records whose draw changed since the frame before (`[sectordiff] shown / gone`, keyed by id and gid; game-internals.md 6u) |
-| `VCS_SECTOR_PROBE=<file>` | analysis: the file's command, re-read every 200 ms - `list` logs the sector entries drawn (model index, position), a number skips that model index (game-internals.md 6o: which piece of the world a model is) |
+| `VCS_SECTOR_PROBE=<file>` | analysis: the file's command, re-read every 200 ms - `list` logs the sector entries drawn (model index, position), a number skips that model index, `a-b` a range, commas several (game-internals.md 6o: which piece of the world a model is) |
+| `VCS_SECTOR_TWICE=0` | lit sectors partly in view (or under FOV 60) drawn once, as the game does: their neon / lit windows dim as the sector's box crosses the view's edge (game-internals.md 6aa) |
+| `VCS_SECTOR_PATH=<gid,...>` | analysis: the sector draw's path for those model indices - pass 0 / 1 draws, callers, second draws from 0x241168 with the first's size and return (game-internals.md 6aa); `VCS_SECTOR_PATH_SKIP2=1` drops the second draw for them |
+| `VCS_TRANSLUCENT_LOG=1` | analysis: the translucent list (FUN_0023E548) every 2 s, id / gid @ distance (game-internals.md 6aa) |
 | `VCS_DUMP_RAM=s,s,...` | write EE RAM to ram_<s>.bin at those seconds |
 | `PS2X_DMA_HIST=1` | VIF1 payload per MB of RAM every 5 s |
 | `VCS_TRACE_PACKETS=1` | peak use of the game's DMA packet buffer |

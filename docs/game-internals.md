@@ -2539,6 +2539,40 @@ changes, the same at every round, and the same with the game's fog (`VCS_FOG_DIS
   `clipRound` only, `clipPlane` keeps q within 0..1 (the new point on the edge) and logs the first eight. The VU's own
   polygons are untouched (PS2X_HLE_VERIFY's path).
 
+### 6aa. Lit sectors drawn twice when wholly in view, once when partly (2026-12-02)
+
+The player's report: the neon rims of a building near (-816, -1042) bright from some camera positions and dim from
+others, the same with the rain off, at any Draw distance and with Detailed city off. The game's own: the same with every
+fork switch off and on the emulated VU1 path (`PS2X_HLE=0`).
+
+**FUN_00240ED8(level, record)**, a world sector record's draw, culls the record's box with FUN_002F7528 (0 culled,
+1 inside, 2 partly inside) and draws its model with **FUN_002409C8(level, model, pass)**:
+- **partly inside**: FUN_002409C8(..., 1) from 0x240FDC (return 0x240FE4) - one draw;
+- **inside, the FOV global `*0x487484` under 60**: FUN_002409C8(..., 0) from 0x24100C (return 0x241014) - one draw;
+- **inside, FOV 60 or more** (gameplay): the caching branch. With no cached packet yet (entry + 4 == 0) it runs
+  FUN_00317CE8(0x6EDCA0) / FUN_002F7388(0xA0) / FUN_002F7348, draws with FUN_002409C8(..., 0) from 0x241058
+  (return 0x241060) and keeps `s7 = v0 ^ 1`. When v0 is 1 (or the copy into a block of the packet heap 0x6F3DB8
+  fails) it draws **again** with FUN_002409C8(..., 0) from 0x241160 (return 0x241168), the first draw's packets not
+  rewound; otherwise it copies the packets into the heap, rewinds the cursor and draws the block with FUN_002F7D58.
+
+Pieces that return 1 - the lit ones (neon rims, lit windows; additive) - are never cached, so they are drawn twice
+while the sector is wholly in view and once while it is partly in view: twice the light, then half of it, as the
+sector's box crosses the view's edge. On the PS2 too.
+
+How it was found: the player's dim poses read live through the control channel (`trainer freecam` with F3's heading),
+replayed hidden; `VCS_SECTOR_PROBE` ranges narrowed it to gids 1727 / 1728 (the rim; body 1486); `VCS_SECTOR_PATH=1728`
+showed the bright pose drawing from 0x241060 and 0x241168 every frame (first return 1, 832 bytes of packets) and the
+dim pose from 0x240FE4 once; `VCS_SECTOR_PATH_SKIP2=1` (the second draw dropped) made the bright pose dim (rim score
+161 against 726, build/light/rim.py). Ruled out on the way: the cell lists, the translucent list (FUN_0023E548; the rim
+is not in it), the facing / pixel Z rules, post FX, the hour pieces (6y), the detailed city, the round far limit (6z)
+and the scan fan (6u).
+
+**The fix (always on, the player's choice: "always bright")**: `vcs_world_detail.cpp` replaces FUN_002409C8; a call
+returning to 0x240FE4 or 0x241014 gets a host return address (a free guest address, `vcs::memory::freeGuestAddress`),
+and when that draw returns 1 it is run again with the same arguments as a guest tail call - the doubled draw on every
+path, as the caching branch does. Four poses: 790 / 726 / 722 / 993 with it, 170 / 726 / 122 / 316 without
+(`VCS_SECTOR_TWICE=0`). `worlddetail`'s `sectortwice=` counts the repeats.
+
 ## 7. Textures: `.XTX`
 
 Confirmed from `LOADSC*.XTX` (263,372 bytes each, 512x512 8-bit):

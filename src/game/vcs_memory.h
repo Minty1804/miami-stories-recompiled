@@ -47,4 +47,8 @@ namespace vcs::memory
     bool packetHeapRange(uint32_t &from, uint32_t &to);
     // The streaming heap's size in MB as built at boot (0: the game's 5.4 MB in its main heap).
     int streamingMegabytes();
+    // A guest code address no recompiled function covers (the function table's empty slots: padding between functions),
+    // for a host function a hook makes the guest return to (registerFunction); 0 when there is none. Register what it
+    // gives before asking again: the next call skips it then.
+    uint32_t freeGuestAddress(const PS2Runtime &runtime);
 }

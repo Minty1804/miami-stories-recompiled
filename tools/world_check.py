@@ -109,6 +109,15 @@ def main():
 
     def originals_hold():
         bad = {k: g.peek(a, 4).hex() for k, (a, v) in ORIGINAL.items() if g.peek(a, 4) != v}
+        # [Minty1804 fork] traffic while wanted (vcs_world_detail.cpp): the car cap grows by the police cars about
+        # (worlddetail's wanted=<setting>/<police cars>) - the drive can earn a wanted level; 16 + them is the original
+        if "car_cap" in bad:
+            on, _, law = state(g).get("wanted", "0/0").partition("/")
+            cap = struct.unpack("<i", g.peek(ORIGINAL["car_cap"][0], 4))[0]
+            if on == "1" and 16 <= cap <= 16 + int(law or 0):
+                print("[world_check] back      car cap %d: 16 + %s police cars (traffic while wanted)" % (cap, law),
+                      flush=True)
+                del bad["car_cap"]
         return not bad, bad
 
     g = rig.Game.start(save=rig.default_save(), name="world_check", port=args.port)

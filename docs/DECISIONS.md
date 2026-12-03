@@ -2323,3 +2323,11 @@ The player's report: far towers changed as the camera turned (game-internals.md 
   longer the VU's for those triangles, so `PS2X_HLE_VERIFY` differs on them with Round on; with Original it is
   unchanged.
 
+
+## 2026-12-02 - lit sectors always drawn twice ("always bright")
+
+The game draws the pieces that light up (neon rims, lit windows; additive) twice while their sector is wholly in view
+and once while it is partly in view, so a building's neon dims as its box crosses the view's edge (game-internals.md
+6aa; on the PS2 too). Offered "always bright" (the double draw everywhere) or "always dim" (one draw everywhere); the
+player chose bright, the look the game has most of the time. Always on, as a fix nobody would turn off;
+`VCS_SECTOR_TWICE=0` brings the game's way back for comparing.

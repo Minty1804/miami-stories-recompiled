@@ -130,6 +130,17 @@ namespace vcs::memory
     }
     int streamingMegabytes() { return g_builtMegabytes.load(std::memory_order_relaxed); }
 
+    uint32_t freeGuestAddress(const PS2Runtime &runtime)
+    {
+        for (uint32_t a = g_ps2RecompiledFunctionTableEnd & ~3u; a > g_ps2RecompiledFunctionTableBase;)
+        {
+            a -= 4;
+            if (!runtime.hasFunction(a))
+                return a;
+        }
+        return 0;
+    }
+
     void registerSettings()
     {
         settings::Spec s;

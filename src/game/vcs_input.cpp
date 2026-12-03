@@ -11,6 +11,7 @@
 #include "game/vcs_footcam.h"
 #include "game/vcs_freecam.h"
 #include "game/vcs_frontend.h"
+#include "game/vcs_memory.h"
 #include "platform/platform.h"
 #include "ps2_runtime.h"
 #include "ps2_runtime_macros.h"
@@ -789,19 +790,6 @@ namespace vcs::input
                 return;
             }
             (*Orig)(rdram, ctx, runtime);
-        }
-
-        // A guest address no recompiled function covers, for afterBlend (the table's empty slots: padding between
-        // functions). 0 when there is none.
-        uint32_t freeGuestAddress(const PS2Runtime &runtime)
-        {
-            for (uint32_t a = g_ps2RecompiledFunctionTableEnd & ~3u; a > g_ps2RecompiledFunctionTableBase;)
-            {
-                a -= 4;
-                if (!runtime.hasFunction(a))
-                    return a;
-            }
-            return 0;
         }
 
         // Starts a reload of the gun in hand when it can take one: ready (not firing or reloading already), and the clip
@@ -2025,7 +2013,7 @@ namespace vcs::input
         // the Reload key's animation (startReload, padReadHook)
         if (const char *e = std::getenv("VCS_RELOAD_ANIM"); e && e[0] == '0')
             g_reloadAnimOn = false;
-        else if ((g_origPadRead = runtime.lookupFunction(0x00449488u)) && (g_afterBlendPc = freeGuestAddress(runtime)))
+        else if ((g_origPadRead = runtime.lookupFunction(0x00449488u)) && (g_afterBlendPc = vcs::memory::freeGuestAddress(runtime)))
         {
             runtime.registerFunction(g_afterBlendPc, &afterBlend);
             runtime.replaceFunction(0x00449488u, &padReadHook);
