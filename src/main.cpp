@@ -836,7 +836,7 @@ namespace
         vcs::world_hd::registerSettings(); // World > Draw distance: Detailed city distance (game/vcs_world_hd.h)
         vcs::memory::registerSettings();   // World > Memory: Streaming memory (game/vcs_memory.h)
         vcs::lodlights::registerSettings(); // World > Details: distant lights (game/vcs_lod_lights.h)
-        vcs::empirelights::registerSettings(); // World > Details: gang business lights (game/vcs_empire_lights.h)
+        vcs::empirelights::init();         // the gangs' businesses lit in view, always on (game/vcs_empire_lights.h)
         vcs::loadinghold::registerSettings(); // Game > Start-up: a longer loading screen (game/vcs_loading_hold.h)
         vcs::texpack::registerSettings(); // Graphics > Texture packs (game/vcs_texture_pack.h)
         vcs::mods::registerSettings(exeDirectory()); // the Mods page: modloader/ (mods/modloader.h; willzmkv's)

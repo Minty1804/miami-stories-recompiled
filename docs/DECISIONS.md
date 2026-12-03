@@ -2337,12 +2337,17 @@ player chose bright, the look the game has most of the time. Always on, as a fix
 - **Gang business lights** (the player's report): the game lights one Empire site, the one the player stands within
   70 m of (game-internals.md 12j). Every site whose detailed building is drawn now gets its lights, made by our own
   short scripts with the game's commands and the game's own tests (time, state, size), so it looks as the game's own
-  object does and a save or a mission's cleanup needs nothing of ours. A setting (World > Details), **on by default**:
-  the player asked for it and it is what the game shows up close; off is the game's way.
+  object does and a save or a mission's cleanup needs nothing of ours. **Always on, no setting** (the player's choice,
+  2026-12-02, after a first version with a World > Details switch): it is what the game shows up close;
+  `VCS_EMPIRE_LIGHTS=0` is the game's way, for comparing.
 - **Distant lights softer** (the player's wish): dimming glows where many add up (tiles over the screen) instead of
   switching the GS blend to max or lowering every light: a lone lamp stays as bright as before, a far block no longer
   turns into one bright blob. With less growth with distance and a haze. No setting of its own: strength and size stay
   `VCS_LODLIGHTS_*`.
 - **Longer loading screen** (the player's wish, after the GTA IV mod IV Longer Loading Screen; idea only, no code):
   **Off by default** (authentic). The hold keeps the game from running (the last loading screen redrawn as the frame),
-  so no time passes in it; a key ends it, as the IV mod's SkipKey.
+  so no time passes in it; a key ends it, as the IV mod's SkipKey. The player wants it "to see the artworks": they
+  change every 5 s, named the way the game names the next one (its slot moves on, so the next load goes on from
+  there). Only the start-up loading screen: the game draws no artwork when loading from the menu, and adding one
+  there would be a loading screen the game does not have. The game plays no music on its loading screens (checked),
+  so the hold is silent as the game's.

@@ -1162,6 +1162,14 @@ loaded game, then reinitialises (drawing LoadingScreen step by step); `FUN_0021E
 when a load is asked for (`0x21EACC`) and returns. So the first `FUN_0021E950` after a LoadingScreen that drew is the
 load's first game frame (2026-12-02): the longer loading screen (`src/game/vcs_loading_hold.cpp`, Game > Start-up)
 replaces that call by LoadingScreen with the last call's arguments, as a guest tail call, for the chosen seconds.
+**The artworks**: LoadingScreen's third argument is a splash name; `FUN_0021DBF0(name)` finds or adds the "splash"
+TXD slot, and unless that texture is already in it, unloads the last one (`FUN_0021DE00`), reads `<name>.txd` from the
+disc (`FUN_003A5FD8`) and keeps the sprite at `0x4FF868`. `FUN_0021DEB0` names the next one: `sprintf(0x4FF7D8,
+"loadsc%d")` with `table[slot * 2 + rand() % 2]` (`0x486E40`: 0..11), slot `*0x486E4C` (-1 at first, then
+`rand() % 6`), the slot moving on by one each time (5 -> 0). Called by `FUN_0021E950` when a load starts (0x21EACC).
+12 artworks (`loadsc0`..`loadsc11`, the two of a slot alike in theme), the "Welcome to Vice City" postcard first at
+boot. Load Game from the pause menu draws no LoadingScreen (`*0x51E4B0` set): "Loading..." over black. **No music**
+on a loading screen: with `VCS_MUSIC_LOG=1` the first stream opened at boot is the first game frame's (file 18).
 
 **Scope mask** (2026-11-06, the user's request to check the sniper scope at 16:9): the 2D pass `FUN_0021F348` draws a
 black mask before `CHud::Draw` (0x21f768) when the HUD's +0x2C28 is set (SET_BINOCULARS_MODE) or the weapon is 0x12,
@@ -4611,7 +4619,7 @@ Sanny Builder Library, checked against the handler table at `0x4BEAF0`, 8 bytes 
   `slot << 8 | flag byte`. A model is loaded when `*0x489FF8` + 0xC8 (the infos, 0x18 each) + 0xC is 1.
 - A save keeps the script globals only; the objects are made again after a load by the scripts that own them.
 
-The fix (`src/game/vcs_empire_lights.cpp`, World > Details > Gang business lights, on by default): every 10 frames
+The fix (`src/game/vcs_empire_lights.cpp`, always on): every 10 frames
 while the clock moves, every site the game's own tests would light (time, state, size - not the 70 m) whose detailed
 building is drawn (camera within the Empire detail range in x and y, 200 m x Draw distance, 12i) gets the same object,
 made by a code script of ours on the game's VM with the same commands (REQUEST_MODEL first if needed, then

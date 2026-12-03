@@ -23,12 +23,12 @@
 #include "debug/rig.h"
 #include "ps2_runtime.h"
 #include "runtime/ps2_control.h"
-#include "settings/settings.h"
 
 #include <algorithm>
 #include <atomic>
 #include <cmath>
 #include <cstdio>
+#include <cstdlib>
 #include <cstring>
 #include <string>
 #include <vector>
@@ -243,22 +243,17 @@ namespace vcs::empirelights
         }
     }
 
-    void registerSettings()
+    void init()
     {
-        settings::Spec s;
-        s.key = "enhance.empire_lights";
-        s.page = "World";
-        s.section = "Details";
-        s.label = "Gang business lights";
-        s.help = "At night, the gangs' Empire businesses light up wherever they are in view. The original game lights only "
-                 "the one you are standing within about 70 m of.";
-        s.type = settings::Type::Toggle;
-        s.defaultValue = 1;
-        s.env = "VCS_EMPIRE_LIGHTS";
-        s.onChange = [](int v) { g_enabled.store(v, std::memory_order_relaxed); };
-        settings::add(s);
+        // always on (the player's wish, 2026-12-02: no setting); VCS_EMPIRE_LIGHTS=0 = the game's way, for comparing
+        if (const char *env = std::getenv("VCS_EMPIRE_LIGHTS"); env && env[0] == '0')
+        {
+            g_enabled.store(0, std::memory_order_relaxed);
+            std::fprintf(stderr, "[empire] gang business lights only at the site the player stands at, as the game does "
+                                 "(VCS_EMPIRE_LIGHTS=0)\n");
+        }
 
-        // empirelights -> ok on=<setting> wanted=<sites to light now> ours=<our lights objects> made= deleted= requests=
+        // empirelights -> ok on=<1: on> wanted=<sites to light now> ours=<our lights objects> made= deleted= requests=
         // scripts= (so far)
         ps2control::addCommand("empirelights", [](const std::string &, ps2control::Reply reply) {
             char text[256];

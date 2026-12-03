@@ -10,10 +10,13 @@
 //
 // The hold: from that first frame on, for the chosen seconds, FUN_0021E950 is replaced by LoadingScreen with the last
 // drawn call's arguments, as a guest tail call (DECISIONS.md, hooks) returning to the main loop, which calls
-// FUN_0021E950 again: the last loading screen stays up - its splash, texts and full bar - and the game does not run
-// (no time passes in it). The host waits out the rest of a 60th of a second between calls (LoadingScreen draws only
-// when its frame's time has come). A key pressed after the hold began - Enter, Space, Escape, or Cross / Start on a
-// gamepad - ends it, as the IV mod's SkipKey. 0 seconds: the game's own way (the default).
+// FUN_0021E950 again: the last loading screen stays up - its texts and bar - and the game does not run (no time passes
+// in it). Every 5 s its artwork changes to the one the game would show at the next load (the name as FUN_0021DEB0
+// makes it, passed as the splash argument: LoadingScreen loads it itself). The host waits out the rest of a 60th of a
+// second between calls (LoadingScreen draws only when its frame's time has come). A key pressed after the hold began -
+// Enter, Space, Escape, or Cross / Start on a gamepad - ends it, as the IV mod's SkipKey. 0 seconds: the game's own
+// way (the default). In practice this is the start-up loading screen: Load Game from the menu draws no LoadingScreen
+// (*0x51E4B0 set, "Loading..." over black), and the game plays no music on its loading screens.
 #include "game/vcs_loading_hold.h"
 
 #include "platform/platform.h"
@@ -36,6 +39,15 @@ namespace vcs::loadinghold
         constexpr uint32_t kLoadingScreen = 0x0021E170u; // LoadingScreen(a0, a1, a2, a3)
         constexpr uint32_t kFrame = 0x0021E950u;         // the per-frame function (the main loop's)
         constexpr uint32_t kLoadingOff = 0x0051E4B0u;    // nonzero: LoadingScreen returns at once (in play)
+        // The artworks: FUN_0021DEB0 names the next one - "loadsc%d" (0x4AC668) into 0x4FF7D8 with the number from the
+        // table at 0x486E40 (0..11, two per slot), slot *0x486E4C (-1: not yet, then rand() % 6) and rand() % 2 within
+        // it, the slot moving on by one (6 -> 0); LoadingScreen's third argument, a name, loads that TXD as the splash
+        // (FUN_0021DBF0: unloads the last, reads the new one from the disc, unless it is the one shown).
+        constexpr uint32_t kArtName = 0x004FF7D8u;
+        constexpr uint32_t kArtTable = 0x00486E40u;
+        constexpr uint32_t kArtSlot = 0x00486E4Cu;
+        constexpr int kArtSlots = 6;
+        constexpr auto kArtEvery = std::chrono::seconds(5); // a new artwork every 5 s of a hold
 
         std::atomic<int> g_seconds{0};
         PS2Runtime::RecompiledFunction g_origLoading = nullptr, g_origFrame = nullptr;
@@ -43,15 +55,45 @@ namespace vcs::loadinghold
         bool g_sawLoading = false; // a LoadingScreen that would draw since the last game frame
         uint32_t g_args[4] = {};
         bool g_holding = false, g_skipArmed = false;
-        std::chrono::steady_clock::time_point g_until, g_lastCall;
-        std::atomic<uint64_t> g_holds{0}, g_skips{0};
+        std::chrono::steady_clock::time_point g_until, g_lastCall, g_nextArt;
+        uint32_t g_rand = 0x2545F491u;
+        std::atomic<uint64_t> g_holds{0}, g_skips{0}, g_artworks{0};
+
+        uint32_t nextRand()
+        {
+            g_rand ^= g_rand << 13;
+            g_rand ^= g_rand >> 17;
+            g_rand ^= g_rand << 5;
+            return g_rand;
+        }
+
+        // The game's next artwork, named as FUN_0021DEB0 names it (its slot moves on too, so the next load goes on from
+        // there); returns the name's address for LoadingScreen's third argument.
+        uint32_t nextArtwork(uint8_t *rdram)
+        {
+            int32_t slot;
+            std::memcpy(&slot, rdram + kArtSlot, 4);
+            if (slot < 0 || slot >= kArtSlots)
+                slot = static_cast<int32_t>(nextRand() % kArtSlots);
+            const int number = rdram[kArtTable + slot * 2 + (nextRand() & 1)];
+            slot = slot + 1 == kArtSlots ? 0 : slot + 1;
+            std::memcpy(rdram + kArtSlot, &slot, 4);
+            char name[16];
+            const int n = std::snprintf(name, sizeof(name), "loadsc%d", number);
+            std::memcpy(rdram + kArtName, name, static_cast<size_t>(n) + 1);
+            g_artworks.fetch_add(1, std::memory_order_relaxed);
+            std::fprintf(stderr, "[loading] artwork %s\n", name);
+            return kArtName;
+        }
         std::atomic<int> g_lastHeldMs{0};
 
         bool skipPressed()
         {
+            // the keyboard as the game's controls see it (ps2control: the window's keys, and the control channel's for
+            // tests; a hidden test run ignores the physical ones)
             using namespace platform;
-            return keyDown(KEY_ENTER) || keyDown(KEY_SPACE) || keyDown(KEY_ESCAPE) || gamepadButton(GAMEPAD_SOUTH) ||
-                   gamepadButton(GAMEPAD_START);
+            return ps2control::keyDown(KEY_ENTER) || ps2control::keyDown(KEY_SPACE) || ps2control::keyDown(KEY_ESCAPE) ||
+                   gamepadButton(GAMEPAD_SOUTH) || gamepadButton(GAMEPAD_START);
         }
 
         PS2_GUEST_CC void loadingScreen(uint8_t *rdram, R5900Context *ctx, PS2Runtime *runtime)
@@ -77,6 +119,8 @@ namespace vcs::loadinghold
                 {
                     g_holding = true;
                     g_until = now + std::chrono::seconds(seconds);
+                    g_nextArt = now + kArtEvery;
+                    g_rand ^= static_cast<uint32_t>(now.time_since_epoch().count());
                     g_skipArmed = !skipPressed(); // a key still held from before (the menu's Enter) does not end it
                     g_holds.fetch_add(1, std::memory_order_relaxed);
                     std::fprintf(stderr, "[loading] the loading screen held %d s (Enter / Space / Escape / Cross / Start end it)\n",
@@ -94,6 +138,12 @@ namespace vcs::loadinghold
                         if (now < next)
                             platform::delayPrecise(static_cast<uint64_t>(std::chrono::duration_cast<std::chrono::nanoseconds>(next - now).count()));
                         g_lastCall = ps2x::hostNow();
+                        // the artworks go round as from load to load (the time left long enough to see the next one)
+                        if (g_lastCall >= g_nextArt && g_until - g_lastCall > std::chrono::seconds(2))
+                        {
+                            g_args[2] = nextArtwork(rdram);
+                            g_nextArt = g_lastCall + kArtEvery;
+                        }
                         for (int i = 0; i < 4; ++i)
                             SET_GPR_U32(ctx, 4 + i, g_args[i]);
                         ctx->pc = kLoadingScreen; // a guest tail call: back to the main loop, which calls us again
@@ -121,9 +171,9 @@ namespace vcs::loadinghold
         s.page = "Game";
         s.section = "Start-up";
         s.label = "Loading screen: extra seconds";
-        s.help = "Keeps the loading screen up longer when a game has loaded, to look at its picture. Enter, Space, Escape, "
-                 "or Cross / Start on a gamepad ends it. Off is the original game. (After IV Longer Loading Screen for "
-                 "GTA IV.)";
+        s.help = "Keeps the start-up loading screen up longer once the game has loaded, its artworks changing every 5 s. "
+                 "Enter, Space, Escape, or Cross / Start on a gamepad ends it. Off is the original game. (After IV Longer "
+                 "Loading Screen for GTA IV.)";
         s.type = settings::Type::Choice;
         s.choices = {{"Off", 0}, {"3 s", 3}, {"5 s", 5}, {"10 s", 10}, {"15 s", 15}, {"30 s", 30}, {"60 s", 60}};
         s.defaultValue = 0;
@@ -141,12 +191,12 @@ namespace vcs::loadinghold
         }
         else
             std::fprintf(stderr, "[loading] LoadingScreen or the frame function not found: no loading screen hold\n");
-        // loadinghold -> ok seconds=<setting> holding=<0|1> holds=<so far> skips=<by a key> last_ms=<the last hold's length>
+        // loadinghold -> ok seconds=<setting> holding=<0|1> holds=<so far> skips=<by a key> last_ms=<the last hold's length> artworks=<changed>
         ps2control::addCommand("loadinghold", [](const std::string &, ps2control::Reply reply) {
             char text[160];
-            std::snprintf(text, sizeof(text), "ok seconds=%d holding=%d holds=%llu skips=%llu last_ms=%d", g_seconds.load(),
+            std::snprintf(text, sizeof(text), "ok seconds=%d holding=%d holds=%llu skips=%llu last_ms=%d artworks=%llu", g_seconds.load(),
                           g_holding ? 1 : 0, (unsigned long long)g_holds.load(), (unsigned long long)g_skips.load(),
-                          g_lastHeldMs.load());
+                          g_lastHeldMs.load(), (unsigned long long)g_artworks.load());
             reply(text);
         });
     }
