@@ -16,8 +16,12 @@
 // second between calls (LoadingScreen draws only when its frame's time has come). A key pressed after the hold began -
 // Enter, Space, Escape, or Cross / Start on a gamepad - ends it, as the IV mod's SkipKey. 0 seconds: the game's own
 // way (the default). In practice this is the start-up loading screen: Load Game from the menu draws no LoadingScreen
-// (*0x51E4B0 set, "Loading..." over black), and the game plays no music on its loading screens.
+// (*0x51E4B0 set, "Loading..." over black). The game plays no music on its loading screens: the hold plays its theme
+// (THEME.VB) on the game's music stream through the native driver, faded in and out, closed before the game's
+// first frame.
 #include "game/vcs_loading_hold.h"
+
+#include "game/vcs_sound.h"
 
 #include "platform/platform.h"
 #include "ps2_runtime.h"
@@ -26,6 +30,7 @@
 #include "runtime/ps2_host_std.h"
 #include "settings/settings.h"
 
+#include <algorithm>
 #include <atomic>
 #include <chrono>
 #include <cstdio>
@@ -109,37 +114,90 @@ namespace vcs::loadinghold
             g_origLoading(rdram, ctx, runtime);
         }
 
+        // The theme (AUDIO\MUSIC\THEME.VB) under the held screen: the game plays no music on its loading screens, so the
+        // host plays it on the game's music stream (vcs::hostmusic), faded in and out, at the player's music level.
+        constexpr uint32_t kMusicLevel = 0x004CDA0Du; // cSampleManager +5: the music level, 0..127 (game-internals 9c)
+        constexpr float kThemeVolume = 0x2400;        // SPU2 voice volume at the full music level
+        constexpr auto kFadeIn = std::chrono::milliseconds(1500);
+        constexpr auto kFadeOutTime = std::chrono::milliseconds(1500), kFadeOutKey = std::chrono::milliseconds(400);
+        bool g_music = false, g_ending = false, g_endByKey = false;
+        std::chrono::steady_clock::time_point g_start, g_fadeFrom;
+        std::chrono::nanoseconds g_fadeLen{0};
+        std::atomic<uint64_t> g_themes{0};
+
+        float seconds(std::chrono::nanoseconds d) { return static_cast<float>(d.count()) * 1e-9f; }
+
+        void startTheme()
+        {
+            static const int file = hostmusic::find("THEME.VB");
+            g_music = file >= 0 && hostmusic::play(file);
+            if (g_music)
+                g_themes.fetch_add(1, std::memory_order_relaxed);
+            std::fprintf(stderr, "[loading] the theme %s\n",
+                         g_music ? "plays" : file < 0 ? "not played (no native sound)" : "not played (a stream is open)");
+        }
+
+        void themeVolume(uint8_t *rdram, std::chrono::steady_clock::time_point now)
+        {
+            if (!g_music)
+                return;
+            float f = std::min(seconds(now - g_start) / seconds(kFadeIn), 1.0f);
+            if (g_ending)
+                f *= g_fadeLen.count() > 0 ? std::max(1.0f - seconds(now - g_fadeFrom) / seconds(g_fadeLen), 0.0f) : 0.0f;
+            const float level = static_cast<float>(std::min<int>(rdram[kMusicLevel], 127)) / 127.0f;
+            const uint32_t v = static_cast<uint32_t>(kThemeVolume * level * f * f); // squared: an even-sounding fade
+            hostmusic::volume(v << 16 | v);
+        }
+
         PS2_GUEST_CC void frame(uint8_t *rdram, R5900Context *ctx, PS2Runtime *runtime)
         {
             if (g_sawLoading)
             {
-                const int seconds = g_seconds.load(std::memory_order_relaxed);
+                const int setting = g_seconds.load(std::memory_order_relaxed);
                 const auto now = ps2x::hostNow();
-                if (!g_holding && seconds > 0)
+                if (!g_holding && setting > 0)
                 {
                     g_holding = true;
-                    g_until = now + std::chrono::seconds(seconds);
+                    g_ending = g_endByKey = false;
+                    g_start = now;
+                    g_until = now + std::chrono::seconds(setting);
                     g_nextArt = now + kArtEvery;
                     g_rand ^= static_cast<uint32_t>(now.time_since_epoch().count());
                     g_skipArmed = !skipPressed(); // a key still held from before (the menu's Enter) does not end it
                     g_holds.fetch_add(1, std::memory_order_relaxed);
                     std::fprintf(stderr, "[loading] the loading screen held %d s (Enter / Space / Escape / Cross / Start end it)\n",
-                                 seconds);
+                                 setting);
+                    startTheme();
                 }
                 if (g_holding)
                 {
+                    // the end: the time (its fade-out within it), a key (a short fade-out), the setting turned off or
+                    // the runtime stopping (at once)
                     const bool pressed = skipPressed();
                     const bool skip = g_skipArmed && pressed;
                     g_skipArmed = g_skipArmed || !pressed;
-                    if (now < g_until && !skip && !runtime->isStopRequested() && g_seconds.load(std::memory_order_relaxed) > 0)
+                    const bool quit = runtime->isStopRequested() || g_seconds.load(std::memory_order_relaxed) <= 0;
+                    if (!g_ending && (skip || quit || now >= g_until - (g_music ? kFadeOutTime : std::chrono::milliseconds(0))))
+                    {
+                        g_ending = true;
+                        g_endByKey = skip;
+                        g_fadeFrom = now;
+                        g_fadeLen = !g_music || quit ? std::chrono::nanoseconds(0)
+                                    : skip           ? std::chrono::nanoseconds(kFadeOutKey)
+                                                     : std::chrono::nanoseconds(kFadeOutTime);
+                        if (skip)
+                            g_skips.fetch_add(1, std::memory_order_relaxed);
+                    }
+                    if (!g_ending || now < g_fadeFrom + g_fadeLen)
                     {
                         // a 60th of a second between loading frames (LoadingScreen draws only when its time has come)
                         const auto next = g_lastCall + std::chrono::microseconds(16667);
                         if (now < next)
                             platform::delayPrecise(static_cast<uint64_t>(std::chrono::duration_cast<std::chrono::nanoseconds>(next - now).count()));
                         g_lastCall = ps2x::hostNow();
+                        themeVolume(rdram, g_lastCall);
                         // the artworks go round as from load to load (the time left long enough to see the next one)
-                        if (g_lastCall >= g_nextArt && g_until - g_lastCall > std::chrono::seconds(2))
+                        if (!g_ending && g_lastCall >= g_nextArt && g_until - g_lastCall > std::chrono::seconds(2))
                         {
                             g_args[2] = nextArtwork(rdram);
                             g_nextArt = g_lastCall + kArtEvery;
@@ -149,13 +207,17 @@ namespace vcs::loadinghold
                         ctx->pc = kLoadingScreen; // a guest tail call: back to the main loop, which calls us again
                         return;
                     }
-                    if (skip)
-                        g_skips.fetch_add(1, std::memory_order_relaxed);
-                    g_lastHeldMs.store(static_cast<int>(std::chrono::duration_cast<std::chrono::milliseconds>(
-                                                            now - (g_until - std::chrono::seconds(seconds > 0 ? seconds : 0)))
-                                                            .count()),
+                    if (g_music)
+                    {
+                        // closed before the game's first frame, so the game's own music opens its stream as it would
+                        const int state = hostmusic::stop();
+                        g_music = false;
+                        if (state != 0)
+                            std::fprintf(stderr, "[loading] the theme's stream not closed (state 0x%x)\n", state);
+                    }
+                    g_lastHeldMs.store(static_cast<int>(std::chrono::duration_cast<std::chrono::milliseconds>(now - g_start).count()),
                                        std::memory_order_relaxed);
-                    std::fprintf(stderr, "[loading] hold over (%s)\n", skip ? "a key" : "time");
+                    std::fprintf(stderr, "[loading] hold over (%s)\n", g_endByKey ? "a key" : "time");
                 }
                 g_holding = false;
                 g_sawLoading = false;
@@ -171,7 +233,8 @@ namespace vcs::loadinghold
         s.page = "Game";
         s.section = "Start-up";
         s.label = "Loading screen: extra seconds";
-        s.help = "Keeps the start-up loading screen up longer once the game has loaded, its artworks changing every 5 s. "
+        s.help = "Keeps the start-up loading screen up longer once the game has loaded, its artworks changing every 5 s and the "
+                 "game's theme playing. "
                  "Enter, Space, Escape, or Cross / Start on a gamepad ends it. Off is the original game. (After IV Longer "
                  "Loading Screen for GTA IV.)";
         s.type = settings::Type::Choice;
@@ -191,12 +254,13 @@ namespace vcs::loadinghold
         }
         else
             std::fprintf(stderr, "[loading] LoadingScreen or the frame function not found: no loading screen hold\n");
-        // loadinghold -> ok seconds=<setting> holding=<0|1> holds=<so far> skips=<by a key> last_ms=<the last hold's length> artworks=<changed>
+        // loadinghold -> ok seconds=<setting> holding=<0|1> holds=<so far> skips=<by a key> last_ms=<the last hold's length> artworks=<changed> themes=<played>
         ps2control::addCommand("loadinghold", [](const std::string &, ps2control::Reply reply) {
             char text[160];
-            std::snprintf(text, sizeof(text), "ok seconds=%d holding=%d holds=%llu skips=%llu last_ms=%d artworks=%llu", g_seconds.load(),
+            std::snprintf(text, sizeof(text), "ok seconds=%d holding=%d holds=%llu skips=%llu last_ms=%d artworks=%llu themes=%llu", g_seconds.load(),
                           g_holding ? 1 : 0, (unsigned long long)g_holds.load(), (unsigned long long)g_skips.load(),
-                          g_lastHeldMs.load(), (unsigned long long)g_artworks.load());
+                          g_lastHeldMs.load(), (unsigned long long)g_artworks.load(),
+                          (unsigned long long)g_themes.load());
             reply(text);
         });
     }

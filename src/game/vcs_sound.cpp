@@ -189,6 +189,66 @@ namespace vcs
 
             void setSink(Spu2::SampleSink sink) { m_spu.setSampleSink(std::move(sink)); }
 
+            // ---- the host's own music (vcs::hostmusic, vcs_sound.h): a stream opened as the game's 0x80200 opens one,
+            // while the game is not running its music (the loading hold) ----
+            int32_t hostFind(const char *name)
+            {
+                std::lock_guard<std::mutex> lock(m_mutex);
+                if (!m_musicThread)
+                    return -1;
+                const std::string want = std::string("\\") + name;
+                for (uint32_t i = 0; i < kMusicFiles; ++i)
+                {
+                    const std::string path = m_module.string(0x6410 + i * 0x28);
+                    const size_t semi = path.find(';');
+                    const std::string bare = path.substr(0, semi);
+                    if (bare.size() >= want.size() && bare.compare(bare.size() - want.size(), want.size(), want) == 0)
+                        return static_cast<int32_t>(i);
+                }
+                return -1;
+            }
+
+            bool hostPlay(int32_t file)
+            {
+                std::lock_guard<std::mutex> lock(m_mutex);
+                if (!m_musicThread || m_state != 0 || m_syncStart || file < 0 || file >= static_cast<int32_t>(kMusicFiles))
+                    return false;
+                m_hostSavedVolume = m_volume;
+                m_hostSavedLoop = m_loop;
+                m_volume = 0;
+                m_loop = 0;
+                if (!openStream(file, 0))
+                    return false;
+                pump();
+                m_hostPlaying = true;
+                return true;
+            }
+
+            void hostVolume(uint32_t leftRight)
+            {
+                std::lock_guard<std::mutex> lock(m_mutex);
+                if (m_hostPlaying)
+                    setMusicVolume(leftRight);
+            }
+
+            // Stopped at once, as the level swap's stop is (0x80700 above): the game finds the stream closed.
+            int32_t hostStop()
+            {
+                std::lock_guard<std::mutex> lock(m_mutex);
+                if (!m_hostPlaying)
+                    return m_state;
+                m_hostPlaying = false;
+                setMusicVolume(0);
+                if (requestStop() == 0)
+                {
+                    musicSignal();
+                    pump();
+                }
+                m_volume = m_hostSavedVolume;
+                m_loop = m_hostSavedLoop;
+                return m_state;
+            }
+
             // IOP time: the SPU2 mixes up to it in steps of 32 samples, so its IRQs reach the music stream on time
             void clock(uint64_t eeCycles)
             {
@@ -1333,6 +1393,8 @@ namespace vcs
             int32_t m_startCount = 0, m_startRequest = 0; // 0x7F6C, 0x7F70
             bool m_stopRequest = false, m_syncStart = false, m_mono = false, m_volumePending = false; // 0x7F74 78 7C 68
             uint32_t m_volume = 0, m_loop = 0;           // 0x8298, 0x82F4
+            bool m_hostPlaying = false;                  // a host track (hostPlay) - not the game's
+            uint32_t m_hostSavedVolume = 0, m_hostSavedLoop = 0;
             uint32_t m_fileSize = 0, m_readPos = 0, m_startMs = 0; // 0x82EC, 0x82F0, 0x8310
             uint32_t m_half = 0, m_refillBytes = 0, m_wrapBytes = 0; // the thread's locals
             StreamBuffer m_buffers[2];
@@ -1491,5 +1553,17 @@ namespace vcs
         ps2_iop_native::setClock(&clockTick);
         std::fprintf(stderr, "[sound] native sound driver (CDSTREAM's servers on the host)\n");
         return true;
+    }
+
+    namespace hostmusic
+    {
+        int find(const char *name) { return g_engine ? g_engine->hostFind(name) : -1; }
+        bool play(int file) { return g_engine && g_engine->hostPlay(file); }
+        void volume(uint32_t leftRight)
+        {
+            if (g_engine)
+                g_engine->hostVolume(leftRight);
+        }
+        int stop() { return g_engine ? g_engine->hostStop() : 0; }
     }
 }

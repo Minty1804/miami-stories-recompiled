@@ -1125,9 +1125,13 @@ dropped on uploads (lazy render-target patching).
     Start-up > Loading screen: extra seconds (Off, 3 - 60 s); Enter / Space / Escape / Cross / Start end it. The
     start-up loading screen only, its artworks changing every 5 s (the player's wish: "to see the artworks"): a
     30 s hold showed 5 more of the 12, then gameplay; Space at +8 s ended one (skips=1). Load Game from the menu
-    shows "Loading..." over black in the game (no LoadingScreen drawn: `*0x51E4B0` set) and is not held. No music:
-    the game opens no music stream before the first game frame (VCS_MUSIC_LOG; the audio dump silent through the
-    boot's load with the hold off as with it on).
+    shows "Loading..." over black in the game (no LoadingScreen drawn: `*0x51E4B0` set) and is not held. The game
+    plays no music on its loading screens (VCS_MUSIC_LOG: no stream before the first game frame; the audio dump
+    silent through the boot's load), so the hold plays its theme, THEME.VB, the player's choice: on the game's music
+    stream through the native driver (`vcs::hostmusic`), faded in over 1.5 s and out over 1.5 s (0.4 s after a key),
+    at the music level. Checked: RMS ~1700 through a 15 s hold, silent after it, the game's own first stream (file
+    18) opened on a closed stream as without the hold; Space at +8 s: 0.4 s fade, then the game's. With
+    VCS_NATIVE_SOUND=0 the hold is silent (`[loading] the theme not played`).
 
 ## Milestone 9 - Linux (started 2026-10-30)
 
@@ -1383,7 +1387,7 @@ Python scripts still usable on their own. docs/LAUNCHER.md has the whole of it; 
 | `VCS_SECTOR_DIFF=1` | analysis: logs the world sector records whose draw changed since the frame before (`[sectordiff] shown / gone`, keyed by id and gid; game-internals.md 6u) |
 | `VCS_SECTOR_PROBE=<file>` | analysis: the file's command, re-read every 200 ms - `list` logs the sector entries drawn (model index, position), a number skips that model index, `a-b` a range, commas several (game-internals.md 6o: which piece of the world a model is) |
 | `VCS_EMPIRE_LIGHTS=0` | gang business lights only at the site the player stands at, the game's way (always on otherwise); `empirelights` on the control channel: on, wanted, ours, made, deleted, requests, scripts (game-internals.md 12j) |
-| `VCS_LOADING_HOLD=<s>` | Game > Start-up > Loading screen: extra seconds for one run (0, 3, 5, 10, 15, 30, 60); `loadinghold` on the control channel: seconds, holding, holds, skips, the last hold's ms, artworks changed |
+| `VCS_LOADING_HOLD=<s>` | Game > Start-up > Loading screen: extra seconds for one run (0, 3, 5, 10, 15, 30, 60); `loadinghold` on the control channel: seconds, holding, holds, skips, the last hold's ms, artworks changed, themes played |
 | `VCS_SECTOR_TWICE=0` | lit sectors partly in view (or under FOV 60) drawn once, as the game does: their neon / lit windows dim as the sector's box crosses the view's edge (game-internals.md 6aa) |
 | `VCS_SECTOR_PATH=<gid,...>` | analysis: the sector draw's path for those model indices - pass 0 / 1 draws, callers, second draws from 0x241168 with the first's size and return (game-internals.md 6aa); `VCS_SECTOR_PATH_SKIP2=1` drops the second draw for them |
 | `VCS_TRANSLUCENT_LOG=1` | analysis: the translucent list (FUN_0023E548) every 2 s, id / gid @ distance (game-internals.md 6aa) |

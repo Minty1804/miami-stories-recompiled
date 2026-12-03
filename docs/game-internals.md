@@ -1170,6 +1170,10 @@ disc (`FUN_003A5FD8`) and keeps the sprite at `0x4FF868`. `FUN_0021DEB0` names t
 12 artworks (`loadsc0`..`loadsc11`, the two of a slot alike in theme), the "Welcome to Vice City" postcard first at
 boot. Load Game from the pause menu draws no LoadingScreen (`*0x51E4B0` set): "Loading..." over black. **No music**
 on a loading screen: with `VCS_MUSIC_LOG=1` the first stream opened at boot is the first game frame's (file 18).
+The music streams are the table at CDSTREAM's 0x6410 (0x28 bytes a name, 112 entries): 13 is `AUDIO\MUSIC\THEME.VB`.
+The game's stream volumes (0x00C00, left << 16 | right): an ambient bed fades up to 0x0B00, a radio station plays
+at up to 0x3F00. The hold plays THEME.VB on that stream from the host (`vcs::hostmusic` in `vcs_sound.cpp`: an open
+as 0x80200's, volumes as 0x00C00's, a stop as 0x80700's done at once) and closes it before the game's first frame.
 
 **Scope mask** (2026-11-06, the user's request to check the sniper scope at 16:9): the 2D pass `FUN_0021F348` draws a
 black mask before `CHud::Draw` (0x21f768) when the HUD's +0x2C28 is set (SET_BINOCULARS_MODE) or the weapon is 0x12,

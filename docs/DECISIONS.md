@@ -2349,5 +2349,8 @@ player chose bright, the look the game has most of the time. Always on, as a fix
   so no time passes in it; a key ends it, as the IV mod's SkipKey. The player wants it "to see the artworks": they
   change every 5 s, named the way the game names the next one (its slot moves on, so the next load goes on from
   there). Only the start-up loading screen: the game draws no artwork when loading from the menu, and adding one
-  there would be a loading screen the game does not have. The game plays no music on its loading screens (checked),
-  so the hold is silent as the game's.
+  there would be a loading screen the game does not have. The game plays no music on its loading screens (checked);
+  asked, the player chose to hear the game's theme (THEME.VB) during the hold. It is played on the game's own music
+  stream by the native driver - the music the game's code would play, nothing added to the mix - and closed before
+  the game's first frame, so the game finds its stream as it left it. At 0x2400 x the music level (the game's radio
+  goes to ~0x3F00): a background under the picture, not a cutscene. No setting of its own: the hold is the option.
