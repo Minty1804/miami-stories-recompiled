@@ -2331,3 +2331,18 @@ and once while it is partly in view, so a building's neon dims as its box crosse
 6aa; on the PS2 too). Offered "always bright" (the double draw everywhere) or "always dim" (one draw everywhere); the
 player chose bright, the look the game has most of the time. Always on, as a fix nobody would turn off;
 `VCS_SECTOR_TWICE=0` brings the game's way back for comparing.
+
+## 2026-12-02 - gang business lights for every site in view; softer distant lights; a longer loading screen
+
+- **Gang business lights** (the player's report): the game lights one Empire site, the one the player stands within
+  70 m of (game-internals.md 12j). Every site whose detailed building is drawn now gets its lights, made by our own
+  short scripts with the game's commands and the game's own tests (time, state, size), so it looks as the game's own
+  object does and a save or a mission's cleanup needs nothing of ours. A setting (World > Details), **on by default**:
+  the player asked for it and it is what the game shows up close; off is the game's way.
+- **Distant lights softer** (the player's wish): dimming glows where many add up (tiles over the screen) instead of
+  switching the GS blend to max or lowering every light: a lone lamp stays as bright as before, a far block no longer
+  turns into one bright blob. With less growth with distance and a haze. No setting of its own: strength and size stay
+  `VCS_LODLIGHTS_*`.
+- **Longer loading screen** (the player's wish, after the GTA IV mod IV Longer Loading Screen; idea only, no code):
+  **Off by default** (authentic). The hold keeps the game from running (the last loading screen redrawn as the frame),
+  so no time passes in it; a key ends it, as the IV mod's SkipKey.

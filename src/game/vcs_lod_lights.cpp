@@ -12,7 +12,8 @@
 // The rules are Project2DFX's (source/GTAVCS.PCSX2F.Project2DFX/lodl.c, RenderLODLightsBuffered, and its PCSX2 ini):
 // - 19:00 - 7:00 only, the strength rising from 30 / 255 at 19:00 to 255 at midnight, full until 3:00, down to 30 at 7:00;
 // - a light shows from a third of its own corona distance (farclip) out to 1000 m, its radius growing from 0 there to
-//   3.5 at farclip (x the size factor, x 1.25 here), and with distance (x 0.0025 d + 0.25, at most x 4);
+//   3.5 at farclip (x the size factor, x 1.25 here), and with distance (the mod's x 0.0025 d + 0.25, at most x 4; here
+//   x 0.0018 d + 0.3, at most x 2.2 since 2026-12-02, with a haze and a crowd dimming: drawLights);
 // - blinking lights (show mode 1-7) on / off by the game's ms clock; traffic lights (size 0.45) by the minute.
 // VCS_LODLIGHTS_FARCLIP / VCS_LODLIGHTS_RADIUS / VCS_LODLIGHTS_INTENSITY change the 1000 m, the size factor (1.25; the mod's
 // 1.5 until 2026-11-25, smaller at the player's wish) and the strength (0.9; was 1);
@@ -299,8 +300,23 @@ namespace vcs::lodlights
         // A round glow (a triangle list): a small bright core and a faint halo, like a corona sprite's falloff rather than a
         // cone - the colour at the centre, kHaloLevel of it at kCore of the radius, black at the rim (added: nothing).
         // Until 2026-11-25 one cone from the full colour to the rim: read as flat, opaque discs (the player's report).
+        // Softer since 2026-12-02 (the player's wish: "more natural and soft"): a smaller core (0.3 of the radius until
+        // then) and a fainter halo (0.3).
         constexpr int kSegments = 12;
-        constexpr float kCore = 0.3f, kHaloLevel = 0.3f;
+        constexpr float kCore = 0.25f, kHaloLevel = 0.24f;
+        // the radius's growth with distance: x (kGrowth d + kGrowthBase), at most kGrowthMax (the mod's 0.0025 d + 0.25,
+        // at most 4, until 2026-12-02: far rows of lamps merged)
+        constexpr float kGrowth = 0.0018f, kGrowthBase = 0.3f, kGrowthMax = 2.2f;
+        // the haze: full strength to kHazeStart metres, kHazeFar of it at the far limit
+        constexpr float kHazeStart = 250.0f, kHazeFar = 0.6f;
+        // crowds (drawLights): the screen in kTiles x kTiles; more than kCrowd glows' worth of light in a tile dims them
+        constexpr int kTiles = 48;
+        constexpr float kCrowd = 2.0f;
+        float g_tileLight[kTiles * kTiles]; // the GS stage's
+        struct Pending
+        {
+            float x, y, z, rx, ry, r, g, b, light;
+        };
         struct Circle
         {
             float c[kSegments + 1], s[kSegments + 1];
@@ -356,7 +372,9 @@ namespace vcs::lodlights
             const std::vector<Light> *lights = table();
             const float strength = nightStrength(clock);
             static thread_local std::vector<GSHwOverlayVertex> verts; // swapped with the renderer's: no allocation a frame
+            static thread_local std::vector<Pending> pending;
             verts.clear();
+            pending.clear();
             if (!lights || strength <= 0.0f || !std::isfinite(cam.pos[0]) || !std::isfinite(cam.pos[1]) || !std::isfinite(cam.pos[2]))
             {
                 gsHwSetOverlay(verts);
@@ -386,7 +404,7 @@ namespace vcs::lodlights
                 float radius = 3.5f;
                 if (!l.noDistance)
                     radius = std::min((dist - start) * (3.5f / std::max(l.farClip - start, 1e-3f)), 3.5f);
-                radius *= std::min(0.0025f * dist + 0.25f, 4.0f);
+                radius *= std::min(kGrowth * dist + kGrowthBase, kGrowthMax);
                 radius *= l.size * radiusScale;
                 if (radius <= 0.01f)
                     return;
@@ -420,9 +438,10 @@ namespace vcs::lodlights
                     return;
                 if (sx + rx < screen[0] || sx - rx > screen[2] || sy + ry < screen[1] || sy - ry > screen[3]) // off screen
                     return;
-                const float k = strength * (l.a / 255.0f) * intensity;
-                glow(verts, sx, sy, sz, rx, ry, l.r * k, l.g * k, l.b * k);
-                ++g_stats.drawn;
+                // fainter with distance, as through the night's haze (kHazeFar of it at the far limit)
+                const float haze = 1.0f - (1.0f - kHazeFar) * std::clamp((dist - kHazeStart) / std::max(farClip - kHazeStart, 1.0f), 0.0f, 1.0f);
+                const float k = strength * (l.a / 255.0f) * intensity * haze;
+                pending.push_back({sx, sy, sz, rx, ry, l.r * k, l.g * k, l.b * k});
             };
             const int cx0 = cellOf(cam.pos[0] - farClip), cx1 = cellOf(cam.pos[0] + farClip);
             const int cy0 = cellOf(cam.pos[1] - farClip), cy1 = cellOf(cam.pos[1] + farClip);
@@ -431,6 +450,44 @@ namespace vcs::lodlights
                     consider((*lights)[i]);
             for (const Light &l : g_always)
                 consider(l);
+
+            // Crowds: glows add up (the renderer adds them to the picture), so a row of far lamps or a lit block became
+            // one saturated blob. Each glow's light is spread over the screen tiles its core covers (a grid of
+            // kTiles x kTiles over the view); a glow whose tiles hold more than kCrowd glows' worth of light is dimmed
+            // by the square root of the excess - a crowd still reads brighter than one lamp, never a blob. A light on
+            // its own is drawn as before. (The player's wish, 2026-12-02: "more natural and soft".)
+            const float tw = (screen[2] - screen[0]) / kTiles, th = (screen[3] - screen[1]) / kTiles;
+            std::fill(std::begin(g_tileLight), std::end(g_tileLight), 0.0f);
+            auto tiles = [&](const Pending &p, int &x0, int &x1, int &y0, int &y1) {
+                const float cr = kCore * 1.5f;
+                x0 = std::clamp(static_cast<int>((p.x - p.rx * cr - screen[0]) / tw), 0, kTiles - 1);
+                x1 = std::clamp(static_cast<int>((p.x + p.rx * cr - screen[0]) / tw), 0, kTiles - 1);
+                y0 = std::clamp(static_cast<int>((p.y - p.ry * cr - screen[1]) / th), 0, kTiles - 1);
+                y1 = std::clamp(static_cast<int>((p.y + p.ry * cr - screen[1]) / th), 0, kTiles - 1);
+            };
+            for (Pending &p : pending)
+            {
+                int x0, x1, y0, y1;
+                tiles(p, x0, x1, y0, y1);
+                p.light = std::max({p.r, p.g, p.b}) / 255.0f;
+                const float share = p.light / static_cast<float>((x1 - x0 + 1) * (y1 - y0 + 1));
+                for (int ty = y0; ty <= y1; ++ty)
+                    for (int tx = x0; tx <= x1; ++tx)
+                        g_tileLight[ty * kTiles + tx] += share;
+            }
+            for (const Pending &p : pending)
+            {
+                int x0, x1, y0, y1;
+                tiles(p, x0, x1, y0, y1);
+                float crowd = 0.0f;
+                for (int ty = y0; ty <= y1; ++ty)
+                    for (int tx = x0; tx <= x1; ++tx)
+                        crowd = std::max(crowd, g_tileLight[ty * kTiles + tx]);
+                const float dim = crowd > kCrowd ? std::sqrt(kCrowd / crowd) : 1.0f;
+                glow(verts, p.x, p.y, p.z, p.rx, p.ry, p.r * dim, p.g * dim, p.b * dim);
+                ++g_stats.drawn;
+            }
+            pending.clear();
             gsHwSetOverlay(verts);
             g_stats.us += std::chrono::duration<double, std::micro>(std::chrono::steady_clock::now() - t0).count();
             if (logOn())

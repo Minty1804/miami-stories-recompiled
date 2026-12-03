@@ -1115,6 +1115,15 @@ dropped on uploads (lazy render-target patching).
     branch never caches them) and once while it is partly in view (game-internals.md 6aa). The player chose "always
     bright": the single draws are repeated for such pieces. Four poses bright (rim score 722 - 993, 122 - 316 before).
     `VCS_SECTOR_TWICE=0` = the game's way.
+  - **The player's report of 2026-12-02: the other gangs' businesses lit only up close: fixed.** The game lights one
+    site, the one the player stands within 70 m of (one object, G2503; game-internals.md 12j). World > Details > Gang
+    business lights (on): every site in the detailed range gets its lights at night by the game's own tests and
+    commands - 3 - 4 sites lit at night from afar, 0 at noon, the game's object taking over up close. `VCS_EMPIRE_LIGHTS=0`.
+  - **Distant lights softer** (the player's wish, 2026-12-02: crowds of far lights looked heavy): less growth with
+    distance, a haze, and crowded glows dimmed (game-internals.md 7c). 85 -> 95 us a frame.
+  - **Longer loading screen** (the player's wish, 2026-12-02, after GTA IV's IV Longer Loading Screen): Game >
+    Start-up > Loading screen: extra seconds (Off, 3 - 60 s); Enter / Space / Escape / Cross / Start end it. A 10 s
+    hold checked on a load (one hold, gameplay after); the skip keys and Load Game from the menu are the player's.
 
 ## Milestone 9 - Linux (started 2026-10-30)
 
@@ -1369,6 +1378,8 @@ Python scripts still usable on their own. docs/LAUNCHER.md has the whole of it; 
 | `VCS_SCAN_FAN=0` | the world scan's 300 m-depth triangle as the game has it: entities (palms, props) beyond ~300 m shown by where they sit in the view and by the pitch, not by distance (game-internals.md 6u) |
 | `VCS_SECTOR_DIFF=1` | analysis: logs the world sector records whose draw changed since the frame before (`[sectordiff] shown / gone`, keyed by id and gid; game-internals.md 6u) |
 | `VCS_SECTOR_PROBE=<file>` | analysis: the file's command, re-read every 200 ms - `list` logs the sector entries drawn (model index, position), a number skips that model index, `a-b` a range, commas several (game-internals.md 6o: which piece of the world a model is) |
+| `VCS_EMPIRE_LIGHTS=0\|1` | World > Details > Gang business lights for one run (0: only the site the player stands at is lit, the game's way); `empirelights` on the control channel: on, wanted, ours, made, deleted, requests, scripts (game-internals.md 12j) |
+| `VCS_LOADING_HOLD=<s>` | Game > Start-up > Loading screen: extra seconds for one run (0, 3, 5, 10, 15, 30, 60); `loadinghold` on the control channel: seconds, holding, holds, skips, the last hold's ms |
 | `VCS_SECTOR_TWICE=0` | lit sectors partly in view (or under FOV 60) drawn once, as the game does: their neon / lit windows dim as the sector's box crosses the view's edge (game-internals.md 6aa) |
 | `VCS_SECTOR_PATH=<gid,...>` | analysis: the sector draw's path for those model indices - pass 0 / 1 draws, callers, second draws from 0x241168 with the first's size and return (game-internals.md 6aa); `VCS_SECTOR_PATH_SKIP2=1` drops the second draw for them |
 | `VCS_TRANSLUCENT_LOG=1` | analysis: the translucent list (FUN_0023E548) every 2 s, id / gid @ distance (game-internals.md 6aa) |

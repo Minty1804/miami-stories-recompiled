@@ -1156,6 +1156,12 @@ routine `FUN_003DFF20` (raster from `FUN_0021DBF0`), the loading texts (`*0x486E
 frame). It is called from many load paths (`0x346BAC`, `0x3C817C`, `0x45F3E4`, `0x46FE98`, `FUN_0021E950` when a game
 is being loaded). **There is no title menu**: with an empty card the game goes from the loading screens straight into
 the opening sequence (the reference scenes' "flyover"), where Start does nothing; the frontend menu is the pause menu.
+LoadingScreen returns at once while `*0x51E4B0` is nonzero (in play) and draws only when its frame's time has come
+(`FUN_0021CD20` returns 0 otherwise). The main loop runs `FUN_0021E950` until `0x48A654` / `0x489F24` asks for a new or
+loaded game, then reinitialises (drawing LoadingScreen step by step); `FUN_0021E950` itself draws one LoadingScreen
+when a load is asked for (`0x21EACC`) and returns. So the first `FUN_0021E950` after a LoadingScreen that drew is the
+load's first game frame (2026-12-02): the longer loading screen (`src/game/vcs_loading_hold.cpp`, Game > Start-up)
+replaces that call by LoadingScreen with the last call's arguments, as a guest tail call, for the chosen seconds.
 
 **Scope mask** (2026-11-06, the user's request to check the sniper scope at 16:9): the 2D pass `FUN_0021F348` draws a
 black mask before `CHud::Draw` (0x21f768) when the HUD's +0x2C28 is set (SET_BINOCULARS_MODE) or the weapon is 0x12,
@@ -2710,6 +2716,12 @@ RDRAM for the difference.
   Then, at the player's wish ("smaller, a bit more translucent, more natural"): size factor 1.25 (the mod's ini 1.5),
   strength 0.9, and the glow a bright core (centre to 0.3 of the radius) with a halo at 0.3 of its colour fading to the
   rim - 36 triangles a light instead of 12; the old cone read as flat discs.
+  Softer again (2026-12-02, the player's "more natural and soft": far rows of lamps added up into bright bands): the
+  radius grows x (0.0018 d + 0.3), at most x 2.2 (the mod's 0.0025 d + 0.25, at most 4); a core of 0.25 and a halo at
+  0.24; a haze (full strength to 250 m, 0.6 at the far limit); and crowds dimmed - the screen in 48 x 48 tiles, each
+  glow's light added to the tiles its core covers, and a glow whose tiles hold more than 2 glows' worth dimmed by
+  sqrt(2 / crowd), so a block of lights reads as many small ones instead of one blob (the GS blend stays additive).
+  85 -> 95 us a frame on the night view.
 
 ## 8. Data loaded at boot
 
@@ -4575,6 +4587,39 @@ what changes, then reading the recompiled code:
   200 %). The car is removed as any parked car, by PossiblyRemoveVehicle (160 m x the multiplier, which Car distance
   already scales).
 - `worlddetail` prints `empire=` and `cargenrange=`: the two functions' calls so far.
+
+### 12j. Gang business lights: one site at a time (2026-12-02, this fork)
+
+The player's report: the businesses of the other gangs light up at night only when you are very close. Found by
+watching which script made the lights object (the object pool's created-by 2 = mission script, its model 7354..7377),
+then reading MAIN.SCM's main script with a small disassembler (build/analysis, not in git; opcode names from the
+Sanny Builder Library, checked against the handler table at `0x4BEAF0`, 8 bytes an entry: 0x01AA's is `FUN_0030D5B8`).
+
+- The main script's `zonemo` loop (IP 0x1CD97) takes the 30 sites one by one; for a site not the player's
+  (`G263[site] != G844`) it tests LOCATE_CHAR_ANY_MEANS_2D on the player (G677) against the site's position with a
+  70 x 70 m box and, inside it, CALLs the lights subroutine **0x14A54(site, 1)**.
+- 0x14A54: lights off from 06:00 to 20:59 (`5 < hour < 21`), while `G413[site]` (the site's state) is 5 or 1, and while
+  `G353[site] + 1 > G383[site]` (0x139F6); else, if the site is not G2504 (the site it lit last), it deletes G2503 (the
+  object) and makes the new one at 0x14D22: GET_EMPIRE_COORDS 0x0465, GET_EMPIRE_HEADING 0x046C,
+  CREATE_OBJECT_NO_OFFSET 0x01AA -> G2503, SET_OBJECT_HEADING 0x00D3, COMMAND_0559. **One object for the whole map**:
+  only the site the player stands at is ever lit.
+- The model by business type `G323[site]` (1..6) and size `G353[site]` (1..3), 0x14B06..0x14D10: {7355, 7356, 7357},
+  {7360, 7361, 7362}, {7376, 7354, 7377}, {7363, 7364, 7368}, {-, 7359, 7358}, {7367, 7365, 7366}.
+- Site globals: position G1583 / G1613 / G1643, heading G1673 (arrays of 30). The Empire manager `*0x48F050`: +0xC
+  the count, +0x10 the sites (0x50 bytes each).
+- Object pool `*0x487AA4`: 475 entries of 0x220 bytes; model u16 at +0x58; created-by at +0x1DC (2 = mission); handle
+  `slot << 8 | flag byte`. A model is loaded when `*0x489FF8` + 0xC8 (the infos, 0x18 each) + 0xC is 1.
+- A save keeps the script globals only; the objects are made again after a load by the scripts that own them.
+
+The fix (`src/game/vcs_empire_lights.cpp`, World > Details > Gang business lights, on by default): every 10 frames
+while the clock moves, every site the game's own tests would light (time, state, size - not the 70 m) whose detailed
+building is drawn (camera within the Empire detail range in x and y, 200 m x Draw distance, 12i) gets the same object,
+made by a code script of ours on the game's VM with the same commands (REQUEST_MODEL first if needed, then
+MARK_MODEL_AS_NO_LONGER_NEEDED). Nothing is remembered: our objects are found in the pool each time (a lights model,
+created by 2, at a site's position, not G2503); the game's G2503 is never doubled (ours at G2504's site goes). Checked:
+at night 3 - 4 sites lit from far away where the game had 0 - 1, at noon 0, back at 22:00; walking up to a site the
+game's object takes over with no frame dark. `VCS_EMPIRE_LIGHTS=0` = the game's way; `empirelights` on the control
+channel prints the counts.
 
 ## 13. Open questions / next research targets
 

@@ -22,6 +22,8 @@
 #include "game/vcs_input.h"
 #include "game/vcs_volume.h"
 #include "game/vcs_world_detail.h"
+#include "game/vcs_empire_lights.h"
+#include "game/vcs_loading_hold.h"
 #include "game/vcs_lod_lights.h"
 #include "game/vcs_script_fixes.h"
 #include "game/vcs_script_timing.h"
@@ -1422,6 +1424,7 @@ namespace
         vcs::volume::onGameFrame(rdram);            // the music / effects levels and the pause menu's (game/vcs_volume.h)
         vcs::world::onGameFrame(rdram);             // density, draw distance and their guards (game/vcs_world_detail.h)
         vcs::lodlights::onGameFrame(rdram);         // the clock the distant lights follow (game/vcs_lod_lights.h)
+        vcs::empirelights::onGameFrame(rdram);      // the gangs' businesses lit in view (game/vcs_empire_lights.h)
         vcs::gameinfo::onGameFrame(rdram);          // the F3 game-state panel's snapshot (debug/game_info.h)
         vcs::onFrameKick();                         // the HUD context ends (game/vcs_hud.h)
         vcs::frontend::onFrameKick();               // the pause menu's drawing is over (game/vcs_frontend.h)
@@ -1514,6 +1517,7 @@ namespace
         vcs::headshots::install(runtime);  // a gunshot to the head kills (game/vcs_headshots.h)
         vcs::gps::install(runtime);        // the GPS route on the radar (game/vcs_gps.h)
         vcs::quicksave::install(runtime);  // the quick save key: the game's Save menu anywhere (game/vcs_quicksave.h)
+        vcs::loadinghold::install(runtime); // a longer loading screen (game/vcs_loading_hold.h; after installHudHooks)
         vcs::installFrameRateHooks(runtime); // 30 / 60 fps (game/vcs_framerate.h)
         vcs::installScriptTimingHooks(runtime); // per-frame mission meters on the time step (game/vcs_script_timing.h)
         vcs::installPhysicsTimingHooks(runtime); // per-frame vehicle pushes on the time step (game/vcs_physics_timing.h)
