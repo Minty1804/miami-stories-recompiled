@@ -4009,6 +4009,15 @@ hidden run (rig `peek` / `poke`, snapshots diffed).
   camera / laser-sniper extras; the free-aim circle and the lock-on triangles are drawn elsewhere (not traced).
 - Guest RAM below the game (the EE kernel's 0x00000-0x7FFFF) is all zero in play except a few words at 0x10000,
   0x74000 and 0x7C000; vcs_aim.cpp keeps the shot's start point at **0x60000**.
+- **Hit while aiming: the gun goes down until the reload ends** (2026-12-07; the player's report: with the stubby
+  shotgun in free aim at 60 fps, police fire kept him from shooting without knocking him down). Measured with five
+  stars at 575,175, aim and fire held (`VCS_AIM_LOG=1`): a hit sets the player's ped state from 0x10 (aiming) to 0x01
+  (+0x35C 0x01 -> 0x61) and blends the aim animation (214) out; the stubby's reload animation (216, 0.77 s) plays on,
+  and he aims again ~0.3 s after it ends. Each hit so costs ~0.9 s out of aim; a shot cycle without hits is ~1.2 s
+  (the shell back 0.3 s after the shot, the next shot ~0.9 s later; sometimes 0.55 s). Several police hitting in turn
+  keep him out of aim, and he does not fall. **The same in the game's own lock-on** (mouse.free_aim 0, same place):
+  0x01 for 0.8 - 0.9 s per hit, the cycle 1.6 - 1.8 s with a hit - so it is the original game's, not free aim's. The
+  police's on-foot fire is paced by their attack animation (above), the same at 30 and 60 fps.
 - **Free aim at a steep angle: the gun bone's line** (2026-12-07; the player's screenshot: an AK aimed straight up,
   the tracer going ahead). FireInstantHit (FUN_002C3E48) aims from the circle (the lock's dummy) only when the
   shooter's arm points at the target: the test at 0x2C42A4 takes the lock-on line (0x2C479C, return 0x2C47A4) when

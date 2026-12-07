@@ -1147,9 +1147,9 @@ dropped on uploads (lazy render-target patching).
     - **Detailed car reflections** (Graphics > Image quality, off by default): the reflection map read at its own
       resolution, every pixel filtered (game-internals.md 6g). 3x, a Banshee at 19:00, toggled live: drawn whole, no
       artefacts; render_ms within its spread. How it looks is the player's to judge.
-    - **Shotguns "can't fire while being shot"**: not reproduced. Two gunmen with SMGs ordered to kill Vic never hit him
-      in two test runs (one with Vic invincible: the rig's proofs stop bullets); CPed::InflictDamage is FUN_001D7940.
-      Asked the player for the details (weapon, free aim or lock-on, frame rate).
+    - **Shotguns "can't fire while being shot"** (the stubby, free aim, 60 fps, police - the player's details): reproduced,
+      and the same in the game's own lock-on: a hit takes the gun out of aim until the reload animation ends (~0.9 s
+      a hit), so police hitting in turn keep him from firing - the original game's (game-internals.md 12c).
     - **Frame rate at the player's settings** (build/vcs.ini: draw distance 300%, traffic 300%, Detailed city 3, MSAA
       2x, texture pack; bench.py at 144 fps, independent timing, 3x, RX 6950 XT / D3D12): the standing spots at the
       cap (120 in the hidden run), the AI drive 116.6 - 118.5 fps: game thread 7.2 - 7.4 ms, worker 5.5, GS stage
