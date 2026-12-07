@@ -178,6 +178,12 @@ void gsHwSetTargetRole(uint32_t fbp, uint32_t fbw, const char *name, bool window
 // reflection map: "Car reflections: Smooth", docs/game-internals.md 6g). mode 0 off (the GS's read), 1 always, 2 when
 // the source is drawn above 1x (its vertical scale: widescreen's 1x is wider, not finer). Any thread, any time; up to 4.
 void gsHwSetTargetFilter(uint32_t fbp, uint32_t fbw, int mode);
+// [gta-recomp] A target drawn above 1x (windowScale) read at its own resolution instead of once per PS2 texel: textures
+// that are this target sample it 1:1 (sampleRtFull), and its filtered copies (gsHwSetTargetFilter) filter every target
+// pixel over its own footprint, not only the one a PS2 texel read takes (VCS's reflection map: "Car reflections: High
+// resolution", the player's wish 2026-12-07, docs/game-internals.md 6g). Any thread, any time; a target registered by
+// gsHwSetTargetFilter (or registered here with filter mode 0).
+void gsHwSetTargetFullRead(uint32_t fbp, uint32_t fbw, bool on);
 // [gta-recomp] Texture identity by raster (docs/FULLY_NATIVE.md step 3d): the RAM address of the raster the next upload on
 // this thread sends, and its byte count - taken by the next upload of exactly that many bytes; a texture made from that
 // upload is named by the address (gsHwTextureForRaster). The thread that processes the VIF1 chain.

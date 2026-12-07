@@ -963,6 +963,27 @@ namespace vcs::world
 
         PS2Runtime::RecompiledFunction g_origStoreShadow = nullptr, g_origStoreStatic = nullptr, g_origStorePoly = nullptr;
 
+        // [Minty1804 fork] Thrown weapon trails (the player's wish, 2026-12-07: an option to remove them). A grenade or a
+        // molotov in flight draws a motion-blur streak behind it: FUN_003C35A8 (an object's effects: its shadow, corona,
+        // light, and for those two projectile models a streak, 100/100/100 or 0/100/0) calls CMotionBlurStreaks::
+        // RegisterStreak FUN_00169E48 at 0x3C3CD4. Off, that one call returns before registering (RegisterStreak returns
+        // nothing): the streak fades from the 4-slot list as an unregistered one does. The melee swing streaks
+        // (CSpecialFX::AddWeaponStreak) and the script's (FUN_0011E858) are other call sites and stay.
+        constexpr uint32_t kRegisterStreak = 0x00169E48u, kProjectileStreakReturn = 0x003C3CDCu;
+        std::atomic<int> g_thrownTrails{1};
+        std::atomic<uint64_t> g_thrownTrailsSkipped{0};
+        PS2Runtime::RecompiledFunction g_origRegisterStreak = nullptr;
+        PS2_GUEST_CC void registerStreak(uint8_t *rdram, R5900Context *ctx, PS2Runtime *runtime)
+        {
+            if (!g_thrownTrails.load(std::memory_order_relaxed) && GPR_U32(ctx, 31) == kProjectileStreakReturn)
+            {
+                g_thrownTrailsSkipped.fetch_add(1, std::memory_order_relaxed);
+                ctx->pc = GPR_U32(ctx, 31);
+                return;
+            }
+            g_origRegisterStreak(rdram, ctx, runtime);
+        }
+
         bool skipPedShadow(const uint8_t *rdram, R5900Context *ctx, int texReg)
         {
             if (g_pedShadows.load(std::memory_order_relaxed))
@@ -1206,6 +1227,18 @@ namespace vcs::world
         sh.onChange = [](int v) { g_pedShadows.store(v, std::memory_order_relaxed); };
         settings::add(sh);
 
+        settings::Spec tt;
+        tt.key = "enhance.thrown_trails";
+        tt.page = "World";
+        tt.section = "Details";
+        tt.label = "Thrown weapon trails";
+        tt.help = "The streak behind a grenade or a molotov in flight. On is the original game.";
+        tt.type = settings::Type::Toggle;
+        tt.defaultValue = 1;
+        tt.env = "VCS_THROWN_TRAILS";
+        tt.onChange = [](int v) { g_thrownTrails.store(v, std::memory_order_relaxed); };
+        settings::add(tt);
+
         // [Minty1804 fork] (2026-11-27)
         settings::Spec vs = percentSpec("enhance.vehicle_shadow_distance", "Vehicle shadow distance",
                                         "How far away the shadow under cars and bikes still shows. 100% is the original "
@@ -1323,6 +1356,11 @@ namespace vcs::world
         }
         else
             std::fprintf(stderr, "[world] the shadow store not found: character shadows stay on\n");
+        // thrown weapon trails: passes everything through unless the option is off
+        if ((g_origRegisterStreak = runtime.lookupFunction(kRegisterStreak)))
+            runtime.replaceFunction(kRegisterStreak, &registerStreak);
+        else
+            std::fprintf(stderr, "[world] RegisterStreak not found: thrown weapon trails stay on\n");
 
         // RwCameraSetFarClipPlane: the follow camera's indoor far (Far view from interiors) and VCS_FAR_CLIP; passes
         // everything through while both are off
@@ -1363,7 +1401,7 @@ namespace vcs::world
             std::snprintf(text + n, sizeof(text) - n,
                           " peddist=%d peds=%d pedmean=%.1f pedfar=%.1f cardist=%d cars=%d carmean=%.1f carfar=%.1f foliage=%llu "
                           "shadows=%d shadowsskipped=%llu carspawns=%llu carspawnmean=%.1f clear20a=%llu towards=%llu "
-                          "spawncalls=%llu spots=%llu built=%llu survived=%llu fan=%d fanscans=%llu",
+                          "spawncalls=%llu spots=%llu built=%llu survived=%llu fan=%d fanscans=%llu thrown=%d thrownskipped=%llu",
                           g_pedDistance.load(), g_stPedCount.load(), g_stPedMean.load(), g_stPedFar.load(), g_carDistance.load(),
                           g_stCarCount.load(), g_stCarMean.load(), g_stCarFar.load(),
                           (unsigned long long)vcs::hleworld::solidFarFoliageRaised(), g_pedShadows.load(),
@@ -1372,7 +1410,8 @@ namespace vcs::world
                           (unsigned long long)g_stClear20A.load(), (unsigned long long)g_stTowards.load(),
                           (unsigned long long)g_stSpawnCalls.load(), (unsigned long long)g_stSpots.load(),
                           (unsigned long long)g_stBuilt.load(), (unsigned long long)g_stSurvived.load(), g_scanFan ? 1 : 0,
-                          (unsigned long long)g_fanScans.load());
+                          (unsigned long long)g_fanScans.load(), g_thrownTrails.load(),
+                          (unsigned long long)g_thrownTrailsSkipped.load());
             // alpha=<pool>/<peak since the last query>/<refused so far>,<the same for the second list>
             const size_t m = std::strlen(text);
             std::snprintf(text + m, sizeof(text) - m, " alpha=%u/%u/%llu,%u/%u/%llu", g_alphaPool[0].load(),

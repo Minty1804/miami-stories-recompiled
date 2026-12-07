@@ -87,6 +87,7 @@ namespace
     {
         uint32_t fbp = 0, fbw = 0;
         std::atomic<int> mode{0};
+        std::atomic<bool> fullRead{false}; // [gta-recomp] gsHwSetTargetFullRead
     };
     TargetFilter g_targetFilters[4];
     std::atomic<uint32_t> g_targetFilterCount{0};
@@ -99,6 +100,15 @@ namespace
             if (g_targetFilters[i].fbp == fbp && g_targetFilters[i].fbw == fbw)
                 return g_targetFilters[i].mode.load(std::memory_order_relaxed);
         return 0;
+    }
+    // [gta-recomp] gsHwSetTargetFullRead: (fbp, fbw) read at its own resolution; fbw 0 matches any width registered at fbp
+    bool targetFullRead(uint32_t fbp, uint32_t fbw)
+    {
+        const uint32_t n = g_targetFilterCount.load(std::memory_order_acquire);
+        for (uint32_t i = 0; i < n; ++i)
+            if (g_targetFilters[i].fbp == fbp && (g_targetFilters[i].fbw == fbw || fbw == 0u))
+                return g_targetFilters[i].fullRead.load(std::memory_order_relaxed);
+        return false;
     }
     // [gta-recomp] any role at fbp (whatever its width) wants the window's scale
     bool windowScaleAt(uint32_t fbp)
@@ -250,6 +260,25 @@ void gsHwSetTargetFilter(uint32_t fbp, uint32_t fbw, int mode)
     g_targetFilters[n].fbp = fbp;
     g_targetFilters[n].fbw = fbw;
     g_targetFilters[n].mode.store(mode, std::memory_order_relaxed);
+    g_targetFilterCount.store(n + 1u, std::memory_order_release);
+}
+
+void gsHwSetTargetFullRead(uint32_t fbp, uint32_t fbw, bool on)
+{
+    std::lock_guard<std::mutex> lock(g_targetFilterMutex);
+    const uint32_t n = g_targetFilterCount.load(std::memory_order_relaxed);
+    for (uint32_t i = 0; i < n; ++i)
+        if (g_targetFilters[i].fbp == fbp && g_targetFilters[i].fbw == fbw)
+        {
+            g_targetFilters[i].fullRead.store(on, std::memory_order_relaxed);
+            return;
+        }
+    if (n >= 4u)
+        return;
+    g_targetFilters[n].fbp = fbp;
+    g_targetFilters[n].fbw = fbw;
+    g_targetFilters[n].mode.store(0, std::memory_order_relaxed);
+    g_targetFilters[n].fullRead.store(on, std::memory_order_relaxed);
     g_targetFilterCount.store(n + 1u, std::memory_order_release);
 }
 
@@ -3286,6 +3315,15 @@ namespace
                     c.filterSize[3] = s.filterV;
                     c.filterDest[0] = targetScale.x;
                     c.filterDest[1] = targetScale.y;
+                    // [gta-recomp] gsHwSetTargetFullRead: the target is read at its own resolution, so every pixel of it
+                    // is filtered, each over its own footprint (a PS2 texel's divided by the target's scale)
+                    if (targetFullRead(s.fbp, s.fbw) && targetScale.x > 1.001f)
+                    {
+                        c.filterSize[0] /= targetScale.x;
+                        c.filterSize[1] /= targetScale.y;
+                        c.filterDest[0] = 1.0f;
+                        c.filterDest[1] = 1.0f;
+                    }
                     if (!m_filterReported)
                     {
                         m_filterReported = true;
@@ -4222,7 +4260,7 @@ namespace
                         subBox = hit.box;
                     }
                 }
-            if (s.texIsRt && rtFullScale())
+            if (s.texIsRt && rtFullScale() && s.rtFull != 1u) // (1 already: gsHwSetTargetFullRead, buildState)
                 s.rtFull = isOneToOne(s, out, n) ? 1u : 0u;
             if (s.texIsRt && s.rtFull == 0u && s.rtFbp != s.fbp && targetFilter(s.fbp, s.fbw) != 0)
                 markFiltered(s, out, n);
@@ -6624,6 +6662,10 @@ namespace
                 s.maxv = (cl >> 34) & 0x3FFu;
                 if (!bindTexture(d, s))
                     s.tme = 0u;
+                // [gta-recomp] gsHwSetTargetFullRead: a texture that is such a target is read at the target's own
+                // resolution (sampleRtFull) instead of once per PS2 texel
+                else if (s.texIsRt && s.rtFbp != s.fbp && targetFullRead(s.rtFbp, d.context.tex0.tbw))
+                    s.rtFull = 1u;
             }
             else
             {

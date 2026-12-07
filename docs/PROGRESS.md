@@ -1132,6 +1132,30 @@ dropped on uploads (lazy render-target patching).
     at the music level. Checked: RMS ~1700 through a 15 s hold, silent after it, the game's own first stream (file
     18) opened on a closed stream as without the hold; Space at +8 s: 0.4 s fade, then the game's. With
     VCS_NATIVE_SOUND=0 the hold is silent (`[loading] the theme not played`).
+  - **The player's reports of 2026-12-07** (seven items):
+    - **Free aim straight up with the rifles: fixed.** The SMG, assault rifle, AK and M249 aimed steeply up shot ahead;
+      their FireInstantHit took the gun bone's line (0x2C490C), not the circle's (game-internals.md 12c). Holding fire
+      at the top pitch, shots through the circle (aimstate): before 19 +6, 21 pellets +6, 24 +10, 26 +13, 27 / 28 / 29
+      / 34 +0; after 27 +14, 28 +13, 29 +13, 34 +14, the others as before; the AK's tracer goes to the circle.
+    - **Thrown weapon trails**: World > Details > Thrown weapon trails (on, the game's). Off, the one RegisterStreak
+      call for a flying grenade / molotov returns (game-internals.md 4). Built; not seen in a test run (the throw was
+      not in the picture): for the player to try.
+    - **The mouse's camera and a ped behind Vic: fixed.** A civilian 2 m from Vic toward the camera, the mouse sweeping
+      the camera across him at 3 counts a frame (2 x 2.8 s): before, the camera's distance jumped between 3.5 and 1.9 m
+      (8 steps over 0.5 m, the largest 1.51); after, 3.1 - 3.6 m, no step over 0.18 m (1554 pull-in tests without
+      people). The gamepad's camera is unchanged.
+    - **Detailed car reflections** (Graphics > Image quality, off by default): the reflection map read at its own
+      resolution, every pixel filtered (game-internals.md 6g). 3x, a Banshee at 19:00, toggled live: drawn whole, no
+      artefacts; render_ms within its spread. How it looks is the player's to judge.
+    - **Shotguns "can't fire while being shot"**: not reproduced. Two gunmen with SMGs ordered to kill Vic never hit him
+      in two test runs (one with Vic invincible: the rig's proofs stop bullets); CPed::InflictDamage is FUN_001D7940.
+      Asked the player for the details (weapon, free aim or lock-on, frame rate).
+    - **Frame rate at the player's settings** (build/vcs.ini: draw distance 300%, traffic 300%, Detailed city 3, MSAA
+      2x, texture pack; bench.py at 144 fps, independent timing, 3x, RX 6950 XT / D3D12): the standing spots at the
+      cap (120 in the hidden run), the AI drive 116.6 - 118.5 fps: game thread 7.2 - 7.4 ms, worker 5.5, GS stage
+      5.7 - 6.0 - the game thread is the limit. The sampling profiler over the same bench (VCS_PROFILE=30): flat - the
+      top guest function 1.0% (the script VM's dispatch), the write-watch fold 2.0%, nothing from the fork's recent
+      work above 0.2%. What is left is PERFORMANCE.md's Next list.
 
 ## Milestone 9 - Linux (started 2026-10-30)
 
@@ -1388,6 +1412,9 @@ Python scripts still usable on their own. docs/LAUNCHER.md has the whole of it; 
 | `VCS_SECTOR_PROBE=<file>` | analysis: the file's command, re-read every 200 ms - `list` logs the sector entries drawn (model index, position), a number skips that model index, `a-b` a range, commas several (game-internals.md 6o: which piece of the world a model is) |
 | `VCS_EMPIRE_LIGHTS=0` | gang business lights only at the site the player stands at, the game's way (always on otherwise); `empirelights` on the control channel: on, wanted, ours, made, deleted, requests, scripts (game-internals.md 12j) |
 | `VCS_LOADING_HOLD=<s>` | Game > Start-up > Loading screen: extra seconds for one run (0, 3, 5, 10, 15, 30, 60); `loadinghold` on the control channel: seconds, holding, holds, skips, the last hold's ms, artworks changed, themes played |
+| `VCS_THROWN_TRAILS=0\|1` | World > Details > Thrown weapon trails for one run; `worlddetail` on the control channel: thrown, thrownskipped (streaks not registered) - game-internals.md 4 |
+| `VCS_FOOTCAM_PEDS=1` | the on-foot camera's pull-in tests people again with the keyboard / mouse (a ped between Vic and the camera pulls it in, as before 2026-12-07); `footcampeds` on the control channel: tests that left people out - game-internals.md 12b |
+| `VCS_REFLECTIONS_HD=0\|1` | Graphics > Image quality > Detailed car reflections for one run (gsHwSetTargetFullRead) - game-internals.md 6g |
 | `VCS_SECTOR_TWICE=0` | lit sectors partly in view (or under FOV 60) drawn once, as the game does: their neon / lit windows dim as the sector's box crosses the view's edge (game-internals.md 6aa) |
 | `VCS_SECTOR_PATH=<gid,...>` | analysis: the sector draw's path for those model indices - pass 0 / 1 draws, callers, second draws from 0x241168 with the first's size and return (game-internals.md 6aa); `VCS_SECTOR_PATH_SKIP2=1` drops the second draw for them |
 | `VCS_TRANSLUCENT_LOG=1` | analysis: the translucent list (FUN_0023E548) every 2 s, id / gid @ distance (game-internals.md 6aa) |

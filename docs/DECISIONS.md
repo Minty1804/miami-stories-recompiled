@@ -2354,3 +2354,19 @@ player chose bright, the look the game has most of the time. Always on, as a fix
   stream by the native driver - the music the game's code would play, nothing added to the mix - and closed before
   the game's first frame, so the game finds its stream as it left it. At 0x2400 x the music level (the game's radio
   goes to ~0x3F00): a background under the picture, not a cutscene. No setting of its own: the hold is the option.
+
+## 2026-12-07 - thrown weapon trails, detailed reflections: options; the mouse's camera leaves people out
+
+- **Thrown weapon trails** is a World > Details toggle, on by default (the game's streak): taking a piece of the
+  game's look away is the player's choice, not a fix.
+- **Detailed car reflections** is a Graphics toggle, off by default: it changes the look of every car (finer than
+  the PS2 ever showed), so it is an enhancement, the original by default. Done in the renderer (the map read at its
+  own resolution, every pixel filtered) rather than by drawing a larger map: the game's copy is already drawn at the
+  picture's scale above 1x, only the reads threw that detail away.
+- **The mouse's camera and people** has no setting: the jumps came from the port making the mouse's camera take the
+  pull-in path far more often than the gamepad's (the wall fix and the hold), so leaving people out of that pull-in
+  with the keyboard / mouse undoes a side effect of ours. The gamepad keeps the game's behaviour. Walls, vehicles and
+  objects still pull the camera in. The cost: a person between Vic and the camera can hide him for a moment, as in
+  the game with the stick at rest.
+- **Free aim straight up** has no setting: a shot that does not go where the circle is was a bug of the free aim
+  (ours), not the game's look.

@@ -748,6 +748,23 @@ namespace
         s.onChange = [](int v) { gsHwSetSharpTrails(v != 0); };
         settings::add(s);
 
+        // [Minty1804 fork] Car reflections in detail (the player's wish, 2026-12-07; docs/game-internals.md 6g): the
+        // reflection map is drawn at the picture's scale above 1x already, but car paint read it once per PS2 texel
+        // (128x128). On, paint reads it at its own resolution and every pixel of the map is filtered over its own
+        // footprint (gs_hw.h gsHwSetTargetFullRead). At 1x it changes nothing.
+        s = {};
+        s.key = "graphics.reflections_hd";
+        s.page = "Graphics";
+        s.section = "Image quality";
+        s.label = "Detailed car reflections";
+        s.help = "Car paint reflects the picture at the game's resolution instead of the PS2's 128x128 map: finer, "
+                 "steadier reflections on curved panels. Off is the original. No change at 1x resolution.";
+        s.type = Type::Toggle;
+        s.defaultValue = 0;
+        s.env = "VCS_REFLECTIONS_HD";
+        s.onChange = [](int v) { gsHwSetTargetFullRead(420u, 2u, v != 0); };
+        settings::add(s);
+
         // [Minty1804 fork] Smooth gradients (docs/game-internals.md 6g, the user's report 2026-11-20): the sky's colour
         // gradient rounded through an ordered dither instead of in bands (gs_hw.h gsHwSetGradientDither). Always on, no
         // setting (the user's choice, DECISIONS.md 2026-11-23); VCS_SMOOTH_GRADIENTS=0 brings the PS2's banded sky back

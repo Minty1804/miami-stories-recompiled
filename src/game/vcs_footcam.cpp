@@ -163,11 +163,46 @@ namespace vcs::footcam
             prepare(GPR_U32(ctx, 4));
             g_orig(rdram, ctx, runtime);
         }
+
+        // [Minty1804 fork] Pedestrians and the pull-in (the player's report, 2026-12-07: a ped between Vic and the
+        // camera made the mouse's camera zoom and jump). The update's pull-in toward him - two calls of CWorld::
+        // ProcessLineOfSight FUN_001908C0 from the camera's target to Source, 0x29F1E8 and 0x29F358 (return addresses
+        // 0x29F1F0 / 0x29F360) - tests buildings, vehicles, peds and objects ($t0 - $t3 all 1); a hit puts the camera
+        // in front of what it hit. A ped walking behind him then pulls the camera in to it and lets it go the next
+        // moment. The gamepad's camera takes that path only while its stick turns it; the mouse's takes it for the
+        // whole hold and the wall fix's 300 ms (vcs_input.cpp), so it was the mouse's camera that jumped. While the
+        // keyboard / mouse is the device in use those two tests leave peds out ($t2 = 0): walls, vehicles and objects
+        // still pull the camera in. VCS_FOOTCAM_PEDS=1: as before. A ped the camera stands inside is still hidden by
+        // FUN_0029F960, as in the game.
+        constexpr uint32_t kLineOfSight = 0x001908C0u;
+        constexpr uint32_t kPullInReturns[2] = {0x0029F1F0u, 0x0029F360u};
+        PS2Runtime::RecompiledFunction g_origLine = nullptr;
+        std::atomic<uint64_t> g_pedsLeftOut{0};
+
+        PS2_GUEST_CC void lineOfSight(uint8_t *rdram, R5900Context *ctx, PS2Runtime *runtime)
+        {
+            const uint32_t ra = GPR_U32(ctx, 31);
+            if ((ra == kPullInReturns[0] || ra == kPullInReturns[1]) && GPR_U32(ctx, 10) != 0 &&
+                input::lastDevice() == input::Device::Keyboard)
+            {
+                SET_GPR_U32(ctx, 10, 0);
+                g_pedsLeftOut.fetch_add(1, std::memory_order_relaxed);
+            }
+            g_origLine(rdram, ctx, runtime);
+        }
     }
 
     void install(PS2Runtime &runtime)
     {
         g_rdram = runtime.memory().getRDRAM();
+        if (const char *e = std::getenv("VCS_FOOTCAM_PEDS"); e && e[0] == '1')
+            std::fprintf(stderr, "[footcam] peds pull the mouse's camera in (VCS_FOOTCAM_PEDS=1)\n");
+        else if ((g_origLine = runtime.lookupFunction(kLineOfSight)) != nullptr)
+            runtime.replaceFunction(kLineOfSight, &lineOfSight);
+        // footcampeds -> ok left_out=<n>: pull-in tests that left peds out (tests)
+        ps2control::addCommand("footcampeds", [](const std::string &, ps2control::Reply reply) {
+            reply("ok left_out=" + std::to_string(g_pedsLeftOut.load(std::memory_order_relaxed)));
+        });
         if (const char *e = std::getenv("VCS_FOOTCAM"); e && e[0] == '0')
         {
             std::fprintf(stderr, "[footcam] off (VCS_FOOTCAM=0)\n");

@@ -411,6 +411,13 @@ disassembly with names from `game/vcs/functions.csv`), `tools/vudis.py` (VU micr
   - timestamps (stored, compared with frame - 1: "seen last frame"): FUN_00383028 .. 003868c0, 003ac9c8 - harmless.
   - The four outside the 2D pass (identified 2026-11-14, below): FUN_001419d0 / 0033dca0 gate wheel spray / sand
     particles, 003f29d8 a hull splash, 002af6e0 the HUD bar flash's countdown.
+- **Thrown weapons' streak** (2026-12-07, src/game/vcs_world_detail.cpp; the player's wish for an option): the
+  white streak behind a flying grenade / molotov is CMotionBlurStreaks::RegisterStreak (FUN_00169E48), called from an
+  object's effects FUN_003C35A8 (shadow, corona, light, and this streak for the thrown weapons' models) at 0x3C3CD4,
+  return address **0x3C3CDC**. Its other callers are AddWeaponStreak FUN_00166CE0 (melee swings, from FUN_001D26C8)
+  and a script command (FUN_0011E858). CProjectileInfo::Update (FUN_00181208) adds particles only for tear gas (type
+  0x10: particle 0x17 x3) and rockets (0x12: 0x49): not the streak. The "smoketrail" texture (*0x481D60) is loaded and
+  freed but never drawn. World > Details > Thrown weapon trails off: the call from 0x3C3CD4 returns at once.
 - **Effects that run per frame** (survey 2026-11-14, after the motion blur's trails were found to be per frame (6g);
   `tools/eedecomp.py` of the readers of the frame counter, the step and the particle entry, decompiles in
   `build/analysis/decomp/particle_*.c` / `fx_*.c`; static unless said. x4.8 = 144 fps against the PS2's 30):
@@ -1346,6 +1353,14 @@ UV mapping per primitive fitted from the vertices, u = du/dx * x + offset in tex
   than 4 off from all-VU drawing (`PS2X_HLE_ENV=0`); now no hatching, 17.5% - the rest edges, where the car had
   settled a fraction of a pixel elsewhere in the other run (two shots of one run: 8.9%). It was there at every
   resolution and with either reflections setting.
+- **Detailed car reflections** (2026-12-07, the player's wish; Graphics > Image quality, off by default). The map is
+  drawn at the picture's scale above 1x already (windowScale), but paint read it once per PS2 texel, 128x128.
+  `gsHwSetTargetFullRead(420, 2)` (gs_hw.h): a texture that is that target is read 1:1 at the target's resolution
+  (rtFull 1, sampleRtFull - bilinear over the target's pixels when TEX1 asks for it), and the filtered copy into it
+  filters every target pixel over its own footprint (the PS2 texel's divided by the target's scale; filterDest 1)
+  instead of only the pixel a texel read takes. A flat panel still spans a fraction of a map texel (its ST from the
+  view-space normal), so the gain is on curved paint, glass and chrome; at 1x nothing changes. The bloom at FBP 420 /
+  FBW 4 is not touched (the registry is by FBP and FBW).
 
 **Pixel centres** (found from the copies above, fixed 2026-10-23): the GS samples a pixel at its integer position,
 D3D at +0.5. Our renderer had drawn without the offset, so the copies (u = x + 0.5) read halfway between two texels:
@@ -3842,6 +3857,18 @@ timing at 60 fps; independent timing at 60 / 144 fps got through, by luck (below
     there 2 s later (the game keeps a pulled-in camera pulled in). `VCS_FOOT_WALL=0`: 0.744 rad behind its heading
     at 4.41 m, as before. Check: `tools/controls_check.py` ("at a wall the camera follows the mouse and is pulled
     in"; the stick's camera at the same wall is its reference).
+  - **People and the pull-in** (2026-12-07, src/game/vcs_footcam.cpp; the player's report: with the mouse, a ped
+    between Vic and the camera made it zoom in and out). The pull-in's two line tests, CWorld::ProcessLineOfSight
+    FUN_001908C0 at 0x29F1E8 and 0x29F358 (return addresses 0x29F1F0 / 0x29F360), test buildings, vehicles, peds and
+    objects ($t0 - $t3 = 1; the five lines at 0x29DEA8 only buildings). A hit puts the camera in front of what it
+    hit (FUN_002A4D38's offset), so a ped crossing the line pulls it in to him and lets it go the next frame. The
+    gamepad's camera takes the pull-in only while its stick turns it; the mouse's takes it for the hold and the wall
+    fix's 300 ms, so it was the mouse's camera that jumped. FUN_0029F960 is not the cause: it hides a ped whose
+    bounding sphere holds the camera's Source (FUN_00197908 finds it, a ped type `(+0x48 & 0xE) == 6`; flags +0x48 bit
+    35 set, bit 19 cleared). Fix: with the keyboard / mouse in use those two tests leave peds out ($t2 = 0). Measured
+    (a civilian 2 m from Vic toward the camera, the mouse sweeping the camera across him): the camera's distance from
+    Vic jumped 3.5 <-> 1.9 m (8 steps over 0.5 m) before, stayed 3.1 - 3.6 m after (largest step 0.18 m).
+    `VCS_FOOTCAM_PEDS=1`: as before.
   - **The update starts afresh** (beta from his heading, the source points rebuilt) while CCam +0xAC (its first
     update), `0x6F4528` (TheCamera +0x58: "behind him") or `0x6F4D28` (+0x858: "in front of him") is set; all three
     are 32-bit. After a teleport from far away it also starts at its lowest pitch (-1.483, above him looking down:
@@ -3982,6 +4009,15 @@ hidden run (rig `peek` / `poke`, snapshots diffed).
   camera / laser-sniper extras; the free-aim circle and the lock-on triangles are drawn elsewhere (not traced).
 - Guest RAM below the game (the EE kernel's 0x00000-0x7FFFF) is all zero in play except a few words at 0x10000,
   0x74000 and 0x7C000; vcs_aim.cpp keeps the shot's start point at **0x60000**.
+- **Free aim at a steep angle: the gun bone's line** (2026-12-07; the player's screenshot: an AK aimed straight up,
+  the tracer going ahead). FireInstantHit (FUN_002C3E48) aims from the circle (the lock's dummy) only when the
+  shooter's arm points at the target: the test at 0x2C42A4 takes the lock-on line (0x2C479C, return 0x2C47A4) when
+  the target is set and +0x1D8 bits 0 / 32 or +0x35C bit 0 are set; otherwise (0x2C4844) the line is built from the
+  hand's bone matrix (FUN_0019B478 / FUN_0024E880 / FUN_00175338) and tested at 0x2C490C (return **0x2C4914**). The
+  rifles (SMG 27, assault rifle 28, AK 29, M249 34) lose their arm IK when aimed steeply up, so they took the bone's
+  line and fired where the barrel pointed; the pistols, shotguns and small SMGs kept the IK. src/game/vcs_aim.cpp
+  now takes the player's line test from that return address through the circle too, like the other two. Measured at
+  the top pitch: every gun's shots through the circle (27 +14, 28 +13, 29 +13, 34 +14 where they had +0).
 - **Free aim in a car: the drive-by mode** (2026-11-01; Jive Drive, mission 61 `LAN_B1`). The mission puts Vic in
   Lance's Stinger with `WARP_CHAR_INTO_CAR_AS_PASSENGER`, `SET_CHAR_DRIVEBY_MODE(0442) $G2A5 1` and
   **`SET_PLAYER_DRIVEBY_MODE(0481) $G2A5 1`** (0x100377..0x100384, again at 0x101BD8 after its cutscene) - the only

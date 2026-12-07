@@ -18,6 +18,7 @@ versions easily.
 | **Exposure** | The game's brightness as it is | *Graphics > Image quality > Exposure*, 50-200% (100%, the original): shadows open up, white stays white, the HUD keeps its colours |
 | **Sky at dusk** | The sky's gradient shows colour bands | Broken up by a fine dither (always on) |
 | **Trails** | The blurred trails / colour pass at the PS2's resolution | *Graphics > Effects > Sharp trails*: drawn at full resolution, without the blur (off by default) |
+| **Car reflections** | Car paint reflects a 128x128 copy of the picture | *Graphics > Image quality > Detailed car reflections*: paint reads that copy at the game's resolution, every pixel of it filtered - finer, steadier reflections on curved panels above 1x (off by default; [game-internals 6g](game-internals.md)) |
 | **Graphics API** | Direct3D 11 (Vulkan on Linux) | *Graphics > Graphics API*: **D3D12** too, less processor time per draw; its compiled pipelines kept between runs, so a place seen before has no compile hitch (D3D11 by default) |
 | **Presets** | Authentic, Balanced | *Display > Presets*: **For this PC**, **Low**, **Medium**, **High**, **Ultra**, from your card, processor and memory; a new install starts with For this PC's pick (your own settings are never changed) |
 
@@ -45,6 +46,7 @@ PCSX2's region (`-r<w>x<h>-`) and mip-level (`-mip<n>`) file names (skipped and 
 | **Distant lights** | Street lights vanish past their short corona distance | *World > Details*: Project2DFX's far lights glow over the city at night, ~4,400 of them, hidden behind buildings (off by default; the build downloads the light table, MIT); softer than the mod's since 2026-12-02: smaller growth with distance, a haze, and crowds of lights dimmed so a far row or block never turns into one blob |
 | **Gang business lights** | At night only the gangs' Empire business you stand within 70 m of has its lights on: the others stay dark until you walk up | Every gang business in view (the building's detail distance) gets its lights, made as the game makes them (always on; `VCS_EMPIRE_LIGHTS=0` = the game's way; [game-internals 12j](game-internals.md)) |
 | **Character shadows** | Always on | *World > Details* (on by default) |
+| **Thrown weapon trails** | A grenade or molotov in flight leaves a streak | *World > Details > Thrown weapon trails* off: no streak behind them (on by default, the game's) |
 | **Far limit** | The city ends at a flat wall 2 km ahead: far towers lose and regain parts as the camera turns | *World > Draw distance > Far limit*: Round, the same distance every way, with the fog by distance (Round by default) |
 | **Vehicle shadow distance** | The shadow under cars and bikes shows only within 18 m of the camera | *World > Details*, up to 500% (90 m; 100% by default) |
 | **People out of view** | Anyone more than 20 m away is removed as soon as they are off screen: look back and the street has other people or nobody | *World > Traffic and people > Keep people out of view*: they go only at the in-view distance, 51-65 m (off by default) |
@@ -63,6 +65,7 @@ PCSX2's region (`-r<w>x<h>-`) and mip-level (`-mip<n>`) file names (skipped and 
 | **Getting out of a car** | Exit while rolling only brakes; with the gas held you never get out | One press of F: the car brakes to a stop first. *Keyboard > Vehicle > Tap to exit a vehicle* (off: as on the PS2) |
 | **Walk on a diagonal** | *Walk* + two direction keys left Vic standing | He walks diagonally (always on) |
 | **On-foot camera** | Swings back behind Vic against your mouse as soon as he moves | *Keyboard > Mouse*: stays where the mouse put it for Off / 1-5 s / Always (2 s by default; only after a mouse turn) |
+| **Camera and people behind Vic** | With the mouse, someone walking between Vic and the camera pulled it in to them and let it go, a zoom in and out | With the keyboard and mouse the camera is no longer pulled in by people (walls, cars and objects still pull it in); a person it passes through is hidden as in the game (always on; `VCS_FOOTCAM_PEDS=1` = as before; [game-internals 12b](game-internals.md)) |
 
 ## Combat
 
@@ -73,6 +76,7 @@ PCSX2's region (`-r<w>x<h>-`) and mip-level (`-mip<n>`) file names (skipped and 
 | **Aim speed** | Vic raises the gun about 0.2 s after the button | *Game > Combat*: Fast (2/3 of the time) or Faster (half) (Original by default) |
 | **Aiming circle** | The game's large circle | *Game > Combat*: Original, Small (a dot the guns hit), Spread (the shotgun's real spread) (Original by default) |
 | **Free aim up close** | A man right next to you swung the gun instead of being shot; pellets left from the gun, not the circle | Every gun fires up close; pellets spread around the circle (always on) |
+| **Free aim straight up** | The SMG, assault rifle, AK and M249 aimed steeply up fired ahead, where the barrel pointed | The shot goes through the circle with every gun (always on; [game-internals 12c](game-internals.md)) |
 | **First shot of the Mac 10 / Micro SMG** | About half a second after you press fire | At once (always on) |
 | **Aim after a jump or sprint** | Up to a second late | The frame the landing or sprint ends (always on) |
 

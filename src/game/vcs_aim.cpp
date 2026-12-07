@@ -53,6 +53,12 @@ namespace vcs::aim
         constexpr uint32_t kMovesAimingCamReturn = 0x00375B44u; // its call in CCamera::CamControl (FUN_00372450)
         constexpr uint32_t kShotLineReturn = 0x002C47A4u; // its call in FireInstantHit (0x2c3e48) for a locked-on shooter
         constexpr uint32_t kPelletLineReturn = 0x002C8278u; // its call for each shotgun pellet (FUN_002C7C28)
+        // [Minty1804 fork] FireInstantHit's other call for a shooter with a target (0x2C490C): taken when the ped's arm is
+        // not pointed at it (+0x1D8 bits 0 / 32 and +0x35C bit 0 clear, the test at 0x2C42A4) - the shot then follows the
+        // gun's bone (FUN_00175338 of the hand's matrix). The rifles (SMG, assault rifle, AK, M249) lose their arm IK
+        // when aimed steeply up, so their free-aim shots went where the barrel pointed, ahead (the player's report,
+        // 2026-12-07); the pistols, shotguns and the small SMGs kept it.
+        constexpr uint32_t kBoneLineReturn = 0x002C4914u;
         // CPed::SetAttack's (FUN_001D0970) melee check for a player without the free-aim bit: a ped within reach turns the
         // shot into a melee attack (FUN_001D23C8 returns him; SetFight follows)
         constexpr uint32_t kMeleeCheck = 0x001D23C8u, kMeleeCheckReturn = 0x001D12D8u;
@@ -455,7 +461,11 @@ namespace vcs::aim
             // [ChrisM-Pek] the driver's shot (driverFire): the line through the reticle above the car
             const bool driver = g_driver && ra == kDriverShotReturn && GPR_U32(ctx, 18) == g_driver;
             const bool atDummy = (g_state == State::Active || g_state == State::Script) &&
-                                 (ra == kShotLineReturn || ra == kPelletLineReturn) && ped && rd32(ped + kPedTarget) == g_dummy;
+                                 (ra == kShotLineReturn || ra == kPelletLineReturn || ra == kBoneLineReturn) && ped &&
+                                 rd32(ped + kPedTarget) == g_dummy;
+            if (logOn() && ped && GPR_U32(ctx, 9) == ped && !atDummy && !driver)
+                std::fprintf(stderr, "[aim] the player's line test from ra 0x%x not through the circle (state %d, target 0x%x, dummy 0x%x)\n",
+                             ra, static_cast<int>(g_state), rd32(ped + kPedTarget), g_dummy);
             if ((driver || atDummy) && ped && GPR_U32(ctx, 9) == ped)
             {
                 const uint32_t from = GPR_U32(ctx, 4), to = GPR_U32(ctx, 5), cam = activeCam();
