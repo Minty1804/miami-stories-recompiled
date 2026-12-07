@@ -75,6 +75,7 @@ PCSX2's region (`-r<w>x<h>-`) and mip-level (`-mip<n>`) file names (skipped and 
 | **Headshots** | Most guns need several shots to the head | *Game > Combat > Headshots always kill* (on by default); other hits as before |
 | **Aim speed** | Vic raises the gun about 0.2 s after the button | *Game > Combat*: Fast (2/3 of the time) or Faster (half) (Original by default) |
 | **Aiming circle** | The game's large circle | *Game > Combat*: Original, Small (a dot the guns hit), Spread (the shotgun's real spread) (Original by default) |
+| **Keep aiming when hit** | A hit while the gun reloads (a shotgun: after every shot) plays the reload and takes the gun down for ~1 s | *Game > Combat*: on, the gun stays up and the shots go on; a clip run dry still reloads with its animation (off by default; [game-internals 12c](game-internals.md)) |
 | **Free aim up close** | A man right next to you swung the gun instead of being shot; pellets left from the gun, not the circle | Every gun fires up close; pellets spread around the circle (always on) |
 | **Free aim straight up** | The SMG, assault rifle, AK and M249 aimed steeply up fired ahead, where the barrel pointed | The shot goes through the circle with every gun (always on; [game-internals 12c](game-internals.md)) |
 | **First shot of the Mac 10 / Micro SMG** | About half a second after you press fire | At once (always on) |

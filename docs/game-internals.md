@@ -4009,15 +4009,33 @@ hidden run (rig `peek` / `poke`, snapshots diffed).
   camera / laser-sniper extras; the free-aim circle and the lock-on triangles are drawn elsewhere (not traced).
 - Guest RAM below the game (the EE kernel's 0x00000-0x7FFFF) is all zero in play except a few words at 0x10000,
   0x74000 and 0x7C000; vcs_aim.cpp keeps the shot's start point at **0x60000**.
-- **Hit while aiming: the gun goes down until the reload ends** (2026-12-07; the player's report: with the stubby
-  shotgun in free aim at 60 fps, police fire kept him from shooting without knocking him down). Measured with five
-  stars at 575,175, aim and fire held (`VCS_AIM_LOG=1`): a hit sets the player's ped state from 0x10 (aiming) to 0x01
-  (+0x35C 0x01 -> 0x61) and blends the aim animation (214) out; the stubby's reload animation (216, 0.77 s) plays on,
-  and he aims again ~0.3 s after it ends. Each hit so costs ~0.9 s out of aim; a shot cycle without hits is ~1.2 s
-  (the shell back 0.3 s after the shot, the next shot ~0.9 s later; sometimes 0.55 s). Several police hitting in turn
-  keep him out of aim, and he does not fall. **The same in the game's own lock-on** (mouse.free_aim 0, same place):
-  0x01 for 0.8 - 0.9 s per hit, the cycle 1.6 - 1.8 s with a hit - so it is the original game's, not free aim's. The
-  police's on-foot fire is paced by their attack animation (above), the same at 30 and 60 fps.
+- **Hit while aiming: the gun goes down for a reload** (2026-12-07; the player's report: with the stubby shotgun in
+  free aim at 60 fps, police fire kept him from shooting without knocking him down). Measured with five stars at
+  575,175, aim and fire held (`VCS_AIM_LOG=1`). The stubby's shot cycle without hits is ~1.2 s (sometimes 0.55): the
+  attack animation (214) loops between its loop start and loop end (weapon info +0x44 / +0x48), the shot at its fire
+  point, and the weapon is in **state 2 (reloading)** from the shot until the shell is back ~0.3 s later - inside the
+  loop, with no reload animation. A hit's flinch (anim 32 or 33 blended in over the gun) stops the attack animation
+  (association +8 bit 0, "running", cleared; seen as flags 0x19 -> 0x1C). CPed::Attack (FUN_001D26C8, 0x1D38D0) then
+  takes its "attack ended" branch - the animation past its loop end **or** not running - and, the weapon still in
+  state 2, plays the **reload animation** (0xD8 = 216, 0.77 s; 0x1D3904..0x1D3A2C, "Reloading" above). The reload
+  blends 214 out, and 214's end runs its callback FUN_001D1BD0 -> FUN_001D1930 (ClearAttack, acts in state 0x10 only)
+  -> FUN_00392F10 -> FUN_00201EF0 (SetIdle: CPed::SetPedState FUN_00219340 with 1, written at 0x2193C4): the ped
+  state 0x10 (aiming) -> 0x01 (+0x35C 0x61) until ~0.3 s after the reload ends. Each such hit costs ~0.9 s out of aim,
+  and police hitting in turn keep him out of it; he does not fall. A hit while the weapon is ready (state 0) only
+  blinks: the game blends 214 back in once the flinch ends. Shotguns are hit by it most - they are in state 2 after
+  every shot -, other guns only while reloading. **The same in the game's own lock-on** (mouse.free_aim 0): 0x01 for
+  0.8 - 0.9 s per hit - the original game's. The police's on-foot fire is paced by their attack animation (above), the
+  same at 30 and 60 fps. Anim 32 was also seen with the health unchanged (the armour taking the hit, presumably; not
+  checked).
+  - **Game > Combat > Keep aiming when hit** (off by default, `VCS_KEEP_AIM`; src/game/vcs_aim.cpp `padTest`): the
+    pad test just before that branch (FUN_00286580 called from 0x1D3884, on the player-only path; $s2 the ped, $s3 the
+    weapon info, $s4 the attack association, $f22 the loop end) is hooked; for the player in state 0x10 with the weapon
+    in state 2 and the attack animation stopped before its loop end, the running bit is set back before the test.
+    Attack sees a running animation, the reload finishes inside the loop as without a hit. A clip run dry (the
+    animation past its loop end) still plays the reload; the flinch still plays. Measured (police hitting him every
+    ~0.3 s, healed below 70): ped state 0x10 in all 133 samples of 30 s, 41 shots (~0.73 s a shot), 11 stops set
+    running again; let go, he leaves aim as usual. A filter on the association's blend delta (+0x24 not below 0) was
+    tried and dropped: the flinch blends 214 out (delta -8) before Attack runs, so it let every hit through.
 - **Free aim at a steep angle: the gun bone's line** (2026-12-07; the player's screenshot: an AK aimed straight up,
   the tracer going ahead). FireInstantHit (FUN_002C3E48) aims from the circle (the lock's dummy) only when the
   shooter's arm points at the target: the test at 0x2C42A4 takes the lock-on line (0x2C479C, return 0x2C47A4) when

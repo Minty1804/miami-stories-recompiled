@@ -769,6 +769,49 @@ namespace vcs::aim
         constexpr uint32_t kPedMoveState = 0x8D4u, kMoveSprint = 5; // FUN_00235D30 checks it before the free-aim entry
     }
 
+    namespace
+    {
+        // [Minty1804 fork] Keep aiming when hit (Game > Combat, off by default; the player's report, 2026-12-07: with
+        // the stubby, police fire kept him from shooting without knocking him down). game-internals.md 12c "Hit while
+        // aiming". CPed::Attack (FUN_001D26C8) plays the reload animation (0xD8, 0x1D3904..0x1D3A2C) when the attack
+        // animation is past its loop end (info +0x48, $f22) or no longer running (association +8 bit 0 clear) while the
+        // weapon is reloading (state 2). A hit stops the attack animation (the flinch, anims 32 / 33); a shotgun is in
+        // state 2 after every shot, so a hit then plays the reload: it blends the attack animation out, whose end clears
+        // the attack (FUN_001D1930 -> SetIdle) - the gun down until the reload ends (~0.9 s a hit). For the player, at
+        // the pad test just before that branch (FUN_00286580 from 0x1D3884, player-only: $s2 the ped, $s3 the info, $s4
+        // the attack association), the running bit is set back when the animation was stopped before its loop end with
+        // the weapon reloading: the attack goes on, the reload finishes inside it as without a hit. A clip run dry (the
+        // animation past its loop end) still plays the reload. The hit's flinch (32 / 33) still plays over the gun: the
+        // attack animation, running again, is blended back in by the game once it ends. VCS_KEEP_AIM=0|1 for one run.
+        constexpr uint32_t kPadTestReturn = 0x001D388Cu, kPadTest = 0x00286580u;
+        constexpr uint32_t kInfoLoopEnd = 0x48u, kAssocFlags = 0x8u, kAssocTime = 0x28u;
+        std::atomic<int> g_keepAim{0};
+        std::atomic<uint32_t> g_keepAimHits{0};
+        PS2Runtime::RecompiledFunction g_origPadTest = nullptr;
+        PS2_GUEST_CC void padTest(uint8_t *rdram, R5900Context *ctx, PS2Runtime *runtime)
+        {
+            if (GPR_U32(ctx, 31) == kPadTestReturn && g_keepAim.load(std::memory_order_relaxed))
+            {
+                const uint32_t ped = GPR_U32(ctx, 18), info = GPR_U32(ctx, 19), assoc = GPR_U32(ctx, 20);
+                if (ped && ped == rd32(kPlayerPed) && info && assoc && rd32(ped + kPedState) == 0x10u)
+                {
+                    const int8_t slot = static_cast<int8_t>(g_rdram[(ped + kPedSlot) & kRamMask]);
+                    const uint32_t state = slot >= 0 && slot < 10 ? rd32(ped + kPedWeapons + slot * 0x1Cu + 4u) : 0;
+                    const uint32_t flags = rd32(assoc + kAssocFlags);
+                    if (state == 2 && !(flags & 1u) && rdf(assoc + kAssocTime) <= rdf(info + kInfoLoopEnd))
+                    {
+                        wr32(assoc + kAssocFlags, flags | 1u);
+                        g_keepAimHits.fetch_add(1, std::memory_order_relaxed);
+                        if (logOn())
+                            std::fprintf(stderr, "[aim-log] keep aim: attack animation %d running again at %.2f (flags 0x%x)\n",
+                                         static_cast<int>(static_cast<int16_t>(rd32(assoc + 0x30u))), rdf(assoc + kAssocTime), flags);
+                    }
+                }
+            }
+            g_origPadTest(rdram, ctx, runtime);
+        }
+    }
+
     bool logOn();
 
     void registerSettings()
@@ -806,11 +849,27 @@ namespace vcs::aim
         s.env = "VCS_AIM_SPEED";
         s.onChange = [](int v) { g_aimSpeed.store(std::clamp(v, 1, 3), std::memory_order_relaxed); };
         settings::add(s);
+
+        s = {};
+        s.key = "enhance.keep_aim_hit";
+        s.page = "Game";
+        s.section = "Combat";
+        s.label = "Keep aiming when hit";
+        s.help = "Off: as in the game - a hit just after a shotgun's shot (or any gun's while it reloads) plays the reload and "
+                 "takes the gun down until it ends. On: the gun stays up and the shot cycle goes on; a clip run dry still "
+                 "plays the reload.";
+        s.type = settings::Type::Toggle;
+        s.defaultValue = 0;
+        s.env = "VCS_KEEP_AIM";
+        s.onChange = [](int v) { g_keepAim.store(v ? 1 : 0, std::memory_order_relaxed); };
+        settings::add(s);
     }
 
     void install(PS2Runtime &runtime)
     {
         g_rdram = runtime.memory().getRDRAM();
+        if ((g_origPadTest = runtime.lookupFunction(kPadTest)))
+            runtime.replaceFunction(kPadTest, &padTest);
         if ((g_origFinishCallback = runtime.lookupFunction(kSetFinishCallback)))
             runtime.replaceFunction(kSetFinishCallback, &finishCallback);
         if ((g_origGetAssoc = runtime.lookupFunction(kGetAssoc)))
@@ -880,9 +939,9 @@ namespace vcs::aim
         // melee=<melee checks answered "no one"> raise=<gun raises moved sooner by Aim speed>
         // (tools/controls_check.py)
         ps2control::addCommand("aimstate", [](const std::string &, ps2control::Reply reply) {
-            char text[160];
-            std::snprintf(text, sizeof(text), "ok active=%d driver=%d shots=%u pellets=%u melee=%u raise=%u", g_active.load() ? 1 : 0, driverReticle() ? 1 : 0,
-                          g_shots.load(), g_pellets.load(), g_meleeSkips.load(), g_raiseSkips.load());
+            char text[192];
+            std::snprintf(text, sizeof(text), "ok active=%d driver=%d shots=%u pellets=%u melee=%u raise=%u keepaim=%u", g_active.load() ? 1 : 0, driverReticle() ? 1 : 0,
+                          g_shots.load(), g_pellets.load(), g_meleeSkips.load(), g_raiseSkips.load(), g_keepAimHits.load());
             reply(text);
         });
     }

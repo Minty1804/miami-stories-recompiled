@@ -2370,3 +2370,7 @@ player chose bright, the look the game has most of the time. Always on, as a fix
   the game with the stick at rest.
 - **Free aim straight up** has no setting: a shot that does not go where the circle is was a bug of the free aim
   (ours), not the game's look.
+- **Keep aiming when hit** is a Game > Combat toggle, off by default: the gun going down after a hit is the
+  original game's (the same in its lock-on), so changing it is an enhancement. Done by letting the attack animation run on
+  in CPed::Attack (the game's own path when no reload is due) rather than by stopping the idle state change after it:
+  that change ends every attack, and blocking it would leave Vic in the aiming state with no attack animation.

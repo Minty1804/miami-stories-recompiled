@@ -1148,8 +1148,9 @@ dropped on uploads (lazy render-target patching).
       resolution, every pixel filtered (game-internals.md 6g). 3x, a Banshee at 19:00, toggled live: drawn whole, no
       artefacts; render_ms within its spread. How it looks is the player's to judge.
     - **Shotguns "can't fire while being shot"** (the stubby, free aim, 60 fps, police - the player's details): reproduced,
-      and the same in the game's own lock-on: a hit takes the gun out of aim until the reload animation ends (~0.9 s
-      a hit), so police hitting in turn keep him from firing - the original game's (game-internals.md 12c).
+      and the same in the game's own lock-on: a hit while the gun reloads (a shotgun: after every shot) plays the reload
+      animation, which ends the aim (~0.9 s a hit). New option Game > Combat > Keep aiming when hit (off): under police
+      fire he stayed aiming all 30 s, 41 shots (game-internals.md 12c).
     - **Frame rate at the player's settings** (build/vcs.ini: draw distance 300%, traffic 300%, Detailed city 3, MSAA
       2x, texture pack; bench.py at 144 fps, independent timing, 3x, RX 6950 XT / D3D12): the standing spots at the
       cap (120 in the hidden run), the AI drive 116.6 - 118.5 fps: game thread 7.2 - 7.4 ms, worker 5.5, GS stage
@@ -1304,6 +1305,7 @@ Python scripts still usable on their own. docs/LAUNCHER.md has the whole of it; 
 | `VCS_RADAR_RANGE=100..300`, `VCS_RADAR_ZOOM_OUT=150..600`, `VCS_RADAR_ZOOM_SECONDS=1..20`, `VCS_RADAR_HOOKS=0`, `VCS_RADAR_TILES=0` | Game > Map and saving > Radar range / zoom-out for one run; no radar hook at all; the map at the game's 2x2 tiles only (game-internals.md 12h; `radar` command, `radar out` = the key) |
 | `VCS_GPS=0\|1\|2`, `VCS_GPS_HOOKS=0` | Game > Map and saving > GPS route (Off / In a vehicle / Always) for one run; no GPS hook at all (game-internals.md 12e; `gps` command) |
 | `VCS_AIM_SPEED=1\|2\|3` | Game > Combat > Aim speed (Original / Fast / Faster) for one run |
+| `VCS_KEEP_AIM=0\|1` | Game > Combat > Keep aiming when hit for one run; `aimstate`'s keepaim= counts the attack animations set running again - game-internals.md 12c "Hit while aiming" |
 | `VCS_AIM_LOG=1` | free aim per frame: camera, IK flags / torso, the raise animation's time (`[aim-log]`) |
 | `PS2X_HW_CUTOUT_REF=<n>` | the far-fence split's alpha (0x60 = 96) for one run |
 | `VCS_CPU=AVX2\|AVX\|SSE4` | build tools: the CPU the build is for (default: this PC's, `toolchain.cpu_level`); an older one's build runs here (tests) |
