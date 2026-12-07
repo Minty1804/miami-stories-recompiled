@@ -9,6 +9,7 @@
 #include "game/vcs_aim.h"
 #include "game/vcs_carcam.h"
 #include "game/vcs_footcam.h"
+#include "game/vcs_wheel.h"
 #include "game/vcs_freecam.h"
 #include "game/vcs_frontend.h"
 #include "game/vcs_memory.h"
@@ -878,6 +879,9 @@ namespace vcs::input
             // 2026-11-19 at the user's request (DECISIONS.md).
             const GameState game = gameState();
             const bool blocked = ps2control::gameInputBlocked() || freeCamera;
+            // [Minty1804 fork] the weapon / radio wheel opens and closes here (game/vcs_wheel.h)
+            wheel::gameFrame(g_rdram, !blocked && game.playerControl && !game.remote && rd32(kPlayerPed) != 0,
+                             game.driving && !game.remote);
             const bool alt = !blocked && (ps2control::keyDown(KEY_LEFT_ALT) || ps2control::keyDown(KEY_RIGHT_ALT));
             // one at a time, as in the PC games; in a first-person weapon view the third-person actions do nothing
             const uint8_t pcSituation = game.menu      ? kInMenu
@@ -1187,6 +1191,9 @@ namespace vcs::input
                     dy += g_injectedY;
                     g_injectedX = g_injectedY = 0.0f;
                 }
+                // [Minty1804 fork] the weapon / radio wheel open: the mouse points at its sectors, not the camera
+                if (wheel::takeMouse(dx, dy))
+                    dx = dy = 0.0f;
                 // a hand on the mouse moves it more than a nudge of the desk does
                 keysUsed = keysUsed || std::fabs(dx) + std::fabs(dy) > 12.0f;
                 const bool on = m.mouseCamera && !blocked;
@@ -1475,6 +1482,25 @@ namespace vcs::input
                 }
                 else
                     g_mouse.wheelSteps = 0;
+            }
+            // [Minty1804 fork] a station picked on the radio wheel (game/vcs_wheel.h): the vehicle's station put one
+            // before it and the game's own L1 pressed - the radio steps to it and retunes (name, stream) as for the
+            // mouse wheel's step back above, with the same bookkeeping should the press not be taken
+            if (const int pick = wheel::takeRadioPick(); pick >= 0 && game.driving && !game.remote && g_rdram)
+            {
+                const uint32_t vehicle = rd32(rd32(kPlayerPed) + kPedVehicle);
+                const uint32_t at = (vehicle + kVehicleRadio) & kRamMask;
+                if (vehicle && g_rdram[at] < kRadioPositions)
+                {
+                    if (g_mouse.radioVehicle != vehicle || g_rdram[at] != g_mouse.radioSet)
+                        g_mouse.radioWas = g_rdram[at];
+                    g_mouse.radioVehicle = vehicle;
+                    g_mouse.radioSet = static_cast<uint8_t>((pick + kRadioPositions - 1u) % kRadioPositions);
+                    g_rdram[at] = g_mouse.radioSet;
+                    g_mouse.radioFrames = 0;
+                    g_mouse.wheelButton = kL1;
+                    g_mouse.wheelSteps = 0;
+                }
             }
             // the right stick (the gamepad's, or the camera keys) on the camera behind a vehicle hands it back to the
             // game at once, should the mouse have held it a moment before (game/vcs_carcam.h)

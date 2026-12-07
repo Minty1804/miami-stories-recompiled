@@ -4669,6 +4669,26 @@ at night 3 - 4 sites lit from far away where the game had 0 - 1, at noon 0, back
 game's object takes over with no frame dark. `VCS_EMPIRE_LIGHTS=0` = the game's way; `empirelights` on the control
 channel prints the counts.
 
+
+### 12k. The weapon / radio wheel (2026-12-07, this fork)
+
+What it reads and how it takes a pick (src/game/vcs_wheel.cpp; the player's wish for a wheel like GTA V's):
+- **Weapons**: the player's ten slots at CPed +0x578 (0x1C each: type, state, ammo in the clip, ammo total - the
+  total counts the clip), the slot in hand the s8 at +0x789. Slot 0 is the fists; another slot with type 0 is empty.
+  A pick is the game's SET_CURRENT_CHAR_WEAPON (0x010B) on the player through the trainer's script queue: the game
+  swaps the model, the animation set and the HUD icon itself. Checked: pistol, shotgun and AK given, the AK in hand
+  (slot 6), the mouse pointed at slot 3, the key let go: slot 3 in hand.
+- **Radio**: the vehicle's station is the u8 at +0x2BA (0..8 the stations, 9 off). The game only steps forwards: L1
+  clicks and counts, and 30 frames after the last one the count is added and the radio retunes. A pick puts the
+  station one before it and presses L1 once, the mouse wheel's step back (vcs_input.cpp, its bookkeeping if the press
+  is not taken). The names are the audio menu's texts FEA_FM0 .. FEA_FM8 and FEA_NON (Flash FM, V Rock, Paradise,
+  VCPR, VCFL Radio, The Wave 103, Fresh 105 FM, Espantoso, Emotion 98.3; Radio Off; FEA_FM9 is "PLACEHOLDER STATION
+  NAME", not a station). Checked: station 1 -> 5 and 0 -> 4, retuned (name shown, stream).
+- **Slow motion**: CTimer::ms_fTimeScale (`0x4CD168`) x 0.25 while it is open, written at every pad read, put back
+  when it closes unless a script changed it meanwhile. The frame-rate independent timing multiplies by it
+  (vcs_framerate.cpp), so it holds at every frame rate.
+- It opens only with the player in control (no pause, no cutscene, the camera on the player) and closes without a
+  pick when that ends or the vehicle changes. The mouse's motion goes to the wheel instead of the camera.
 ## 13. Open questions / next research targets
 
 - Main loop, frame limiter, CTimer (section 4) - milestone 4 (60 fps).

@@ -137,6 +137,7 @@ Everything taken from another fork keeps its author on its commit; the commits a
 - **[aap](https://github.com/aap)**: [sharptrails](https://github.com/aap/sharptrails) (MIT), re-done for VCS.
 - **IV Longer Loading Screen** ([Nexus Mods, GTA IV mod 1394](https://www.nexusmods.com/gta4/mods/1394)): the idea of
   the longer loading screen (no code taken).
+- **LSDCXX**: the Weapon Wheel for PC Vice City - the idea of the weapon / radio wheel (no code or images taken).
 - **ThirteenAG**: Project2DFX's light table, from [WidescreenFixesPack](https://github.com/ThirteenAG/WidescreenFixesPack) (MIT).
 - **Libraries and assets**: [PCSX2](https://github.com/PCSX2/pcsx2)'s texture names; [bcdec](https://github.com/iOrange/bcdec)
   (Sergii Kudlai, MIT); [Oswald](https://github.com/googlefonts/OswaldFont) (The Oswald Project Authors, SIL OFL 1.1);

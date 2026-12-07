@@ -1156,6 +1156,9 @@ dropped on uploads (lazy render-target patching).
       5.7 - 6.0 - the game thread is the limit. The sampling profiler over the same bench (VCS_PROFILE=30): flat - the
       top guest function 1.0% (the script VM's dispatch), the write-watch fold 2.0%, nothing from the fork's recent
       work above 0.2%. What is left is PERFORMANCE.md's Next list.
+    - **Weapon / radio wheel** (Keyboard > Shortcuts, no key by default; the idea of LSDCXX's Weapon Wheel for PC VC):
+      hidden run, the key held: open, time scale 0.250 (1.000 before), the mouse pointed at the pistol's slot,
+      let go: the pistol in hand, time scale 1.000; in a Banshee the station 1 -> 5 (and 0 -> 4 in another run).
 
 ## Milestone 9 - Linux (started 2026-10-30)
 
@@ -1415,6 +1418,7 @@ Python scripts still usable on their own. docs/LAUNCHER.md has the whole of it; 
 | `VCS_THROWN_TRAILS=0\|1` | World > Details > Thrown weapon trails for one run; `worlddetail` on the control channel: thrown, thrownskipped (streaks not registered) - game-internals.md 4 |
 | `VCS_FOOTCAM_PEDS=1` | the on-foot camera's pull-in tests people again with the keyboard / mouse (a ped between Vic and the camera pulls it in, as before 2026-12-07); `footcampeds` on the control channel: tests that left people out - game-internals.md 12b |
 | `VCS_REFLECTIONS_HD=0\|1` | Graphics > Image quality > Detailed car reflections for one run (gsHwSetTargetFullRead) - game-internals.md 6g |
+| `VCS_WHEEL_SLOW=0\|1` | Keyboard > Shortcuts > Wheel slows the game for one run; `wheel` on the control channel: open, mode, selected, current, opened, picks - game-internals.md 12k |
 | `VCS_SECTOR_TWICE=0` | lit sectors partly in view (or under FOV 60) drawn once, as the game does: their neon / lit windows dim as the sector's box crosses the view's edge (game-internals.md 6aa) |
 | `VCS_SECTOR_PATH=<gid,...>` | analysis: the sector draw's path for those model indices - pass 0 / 1 draws, callers, second draws from 0x241168 with the first's size and return (game-internals.md 6aa); `VCS_SECTOR_PATH_SKIP2=1` drops the second draw for them |
 | `VCS_TRANSLUCENT_LOG=1` | analysis: the translucent list (FUN_0023E548) every 2 s, id / gid @ distance (game-internals.md 6aa) |

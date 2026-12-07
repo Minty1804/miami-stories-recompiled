@@ -272,6 +272,7 @@ namespace vcs::trainer
         std::mutex g_namesMutex;
         uint32_t g_namesFrom = 0; // the text table's entries the names were built from
         std::vector<Entry> g_vehicleNames, g_weaponNames, g_landmarkNames, g_storyNames, g_jobNames;
+        std::vector<Entry> g_radioNames; // [Minty1804 fork] the stations by number (FEA_FM0..8), 9 FEA_NON
         std::vector<std::string> g_missionKeys; // per mission index: its text name (LOAD_MISSION_TEXT), "" if none
         std::atomic<bool> g_missionRunning{false};
         std::atomic<int> g_vehicleModel{0}; // the model the player drives (as of the last frame kick), 0 on foot
@@ -483,6 +484,16 @@ namespace vcs::trainer
             std::vector<Entry> weapons;
             for (const WeaponDef &w : kWeapons)
                 weapons.push_back({lookup(w.textKey, w.fallback), w.type});
+            // [Minty1804 fork] the radio's stations as the audio menu names them (FEA_FM0 .. FEA_FM8, the vehicle's
+            // +0x2BA numbers; FEA_NON radio off): the weapon / radio wheel (game/vcs_wheel.h)
+            std::vector<Entry> radio;
+            {
+                static const char *const kFallback[10] = {"Flash FM", "V Rock", "Paradise", "VCPR", "VCFL Radio",
+                                                          "The Wave 103", "Fresh 105 FM", "Espantoso", "Emotion 98.3",
+                                                          "Radio Off"};
+                for (int k = 0; k < 10; ++k)
+                    radio.push_back({lookup(k < 9 ? fmt("FEA_FM%d", k).c_str() : "FEA_NON", kFallback[k]), k});
+            }
             std::vector<Entry> landmarks;
             for (size_t k = 0; k < std::size(kLandmarks); ++k)
                 landmarks.push_back({lookup(kLandmarks[k].zoneKey, kLandmarks[k].fallback), static_cast<int>(k)});
@@ -517,6 +528,7 @@ namespace vcs::trainer
             std::lock_guard<std::mutex> lock(g_namesMutex);
             g_vehicleNames = std::move(vehicles);
             g_weaponNames = std::move(weapons);
+            g_radioNames = std::move(radio);
             g_landmarkNames = std::move(landmarks);
             g_storyNames = std::move(story);
             g_jobNames = std::move(jobs);
@@ -1084,6 +1096,16 @@ namespace vcs::trainer
         }, {}, {w->model});
     }
 
+    // [Minty1804 fork] the weapon / radio wheel's pick (game/vcs_wheel.h): a weapon the player holds in hand, by the
+    // game's own SET_CURRENT_CHAR_WEAPON (it swaps the model and the HUD's icon itself); no notice
+    void selectWeapon(int type)
+    {
+        queue([type](uint8_t *, Scm &code, std::string &) {
+            code.op(SET_CURRENT_CHAR_WEAPON).player().i(type);
+            return true;
+        });
+    }
+
     void giveLoadout(int which)
     {
         if (which < 0 || which >= static_cast<int>(std::size(kLoadouts)))
@@ -1317,6 +1339,19 @@ namespace vcs::trainer
         std::vector<Entry> out;
         for (const WeaponDef &w : kWeapons)
             out.push_back({w.fallback, w.type});
+        return out;
+    }
+
+    std::vector<Entry> radioStations()
+    {
+        std::lock_guard<std::mutex> lock(g_namesMutex);
+        if (!g_radioNames.empty())
+            return g_radioNames;
+        static const char *const kFallback[10] = {"Flash FM", "V Rock", "Paradise", "VCPR", "VCFL Radio",
+                                                  "The Wave 103", "Fresh 105 FM", "Espantoso", "Emotion 98.3", "Radio Off"};
+        std::vector<Entry> out;
+        for (int k = 0; k < 10; ++k)
+            out.push_back({kFallback[k], k});
         return out;
     }
 

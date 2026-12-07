@@ -60,6 +60,7 @@ namespace vcs::trainer
     void addMoney(int amount);
     void setWanted(int stars);          // 0 clears it
     void giveWeapon(int type);          // one of weapons()
+    void selectWeapon(int type);        // [Minty1804 fork] the weapon in hand, one the player has (the wheel)
     void giveLoadout(int which);        // one of loadouts()
     void removeWeapons();
     void spawnVehicle(int model);       // one of vehicles(): ahead of the player, who gets in (WarpIntoSpawned)
@@ -85,6 +86,7 @@ namespace vcs::trainer
     std::vector<Entry> vehicles();      // sorted by name (empty until the game's text is loaded)
     std::vector<Entry> weapons();
     std::vector<Entry> loadouts();
+    std::vector<Entry> radioStations(); // [Minty1804 fork] 0..8 the stations (the game's names), 9 radio off
     std::vector<Entry> landmarks();
     std::vector<Entry> weathers();
     std::vector<Entry> missions(bool story); // story missions in story order, or the side jobs (empty until text loads)
