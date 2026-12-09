@@ -1117,7 +1117,7 @@ int main(int argc, char *argv[])
                                         drawFrameRateCounter();
                                     },
                                     nullptr, nullptr);
-        if (!runtime.initialize("GTA: Vice City Stories"))
+        if (!runtime.initialize("Miami Stories Recompiled"))
         {
             std::cerr << "Failed to initialize runtime" << std::endl;
             return vcs::disc::kExitInitFailed;

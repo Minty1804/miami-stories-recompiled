@@ -24,9 +24,9 @@ BEGIN
     BEGIN
         BLOCK "040904b0"
         BEGIN
-            VALUE "CompanyName", "VCS Recomp (github.com/gothamor/gta-vcs-recomp)"
-            VALUE "FileDescription", "GTA: Vice City Stories PC port"
-            VALUE "ProductName", "VCS Recomp"
+            VALUE "CompanyName", "Miami Stories Recompiled (a fork of github.com/gothamor/gta-vcs-recomp)"
+            VALUE "FileDescription", "Miami Stories Recompiled - GTA: Vice City Stories PC port"
+            VALUE "ProductName", "Miami Stories Recompiled"
             VALUE "InternalName", "vcs"
             VALUE "OriginalFilename", "vcs.exe"
             VALUE "FileVersion", VCS_VERSION_TEXT

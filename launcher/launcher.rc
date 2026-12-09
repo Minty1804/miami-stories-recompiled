@@ -15,8 +15,8 @@ BEGIN
     BEGIN
         BLOCK "040904b0"
         BEGIN
-            VALUE "FileDescription", "GTA: Vice City Stories PC port - launcher"
-            VALUE "ProductName", "VCS Recomp"
+            VALUE "FileDescription", "Miami Stories Recompiled - launcher"
+            VALUE "ProductName", "Miami Stories Recompiled"
             VALUE "OriginalFilename", "VCSLauncher.exe"
             VALUE "FileVersion", VCS_VERSION_TEXT
             VALUE "ProductVersion", VCS_VERSION_TEXT

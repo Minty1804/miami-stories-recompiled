@@ -884,7 +884,7 @@ namespace launcher
         if (const char *appimage = std::getenv("APPIMAGE"); appimage && *appimage && !payload.empty())
             target = pathFrom(appimage);
         return createShortcut(desktop / os::kShortcutName, target, root,
-                              "GTA: Vice City Stories (PC port) - launcher", error);
+                              "Miami Stories Recompiled - launcher", error);
     }
 
     fs::path App::savesFolder() const

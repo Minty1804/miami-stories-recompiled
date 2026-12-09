@@ -50,7 +50,7 @@ build (FetchContent), so no Vulkan SDK is needed.
 
 ## The launcher
 
-Players get it as an AppImage with every release (`VCS-Recomp-<v>-x86_64.AppImage`, glibc 2.35+: Ubuntu 22.04,
+Players get it as an AppImage with every release (`Miami-Stories-Recompiled-<v>-x86_64.AppImage`, glibc 2.35+: Ubuntu 22.04,
 Debian 12 and newer; docs/LAUNCHER.md "The Linux release"); it puts the release's files in
 `~/.local/share/VCSRecomp/install` and builds the game there. On Debian / Ubuntu releases whose clang is older than 19
 the package step adds LLVM's repository (apt.llvm.org) first (`tools/linux_packages.py`).

@@ -977,7 +977,7 @@ so it keeps the shader depth until a scenes compare on Windows says the same; th
 For the Linux launcher's first release the user chose **an AppImage** (not a tarball), **support for older
 distributions**, and **Linux released at the same time as Windows**.
 
-- **One AppImage, the release inside.** `tools/release.py --platform linux` makes `VCS-Recomp-<v>-x86_64.AppImage`:
+- **One AppImage, the release inside.** `tools/release.py --platform linux` makes `Miami-Stories-Recompiled-<v>-x86_64.AppImage`:
   the launcher, its desktop entry and icon, and the release's files (the source, the scripts, `deps/` - no Python or
   FFmpeg: the system's) in `usr/share/vcs-recomp/release`. An AppImage is a read-only image, and the game is built
   inside its release folder (`generated/`, `build/`), so the launcher copies those files to a folder of its own at
@@ -1500,7 +1500,7 @@ turned stick (the pull-in toward the player), through the game's own switch for 
 ## 2026-11-14 - macOS releases are a disk image with an Applications link (the user's request; the rest Claude's)
 
 The user asked for an image that lets players move the launcher into Applications. The macOS release is now
-`VCS-Recomp-<v>-macos-arm64.dmg` instead of a zip: a Finder window with the app and a link to /Applications side by
+`Miami-Stories-Recompiled-<v>-macos-arm64.dmg` instead of a zip: a Finder window with the app and a link to /Applications side by
 side. The zip goes - no macOS release had been published, so no installed launcher looks for it (`update.py` still
 takes a zip given by hand). Choices:
 

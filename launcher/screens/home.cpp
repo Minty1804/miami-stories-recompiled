@@ -59,7 +59,7 @@ namespace screens
         float y = r.y + std::max(px(40), r.h * 0.17f);
 
         pushReveal(since, 0);
-        ui::eyebrow(left, y, theme::kPink, "GRAND THEFT AUTO");
+        ui::eyebrow(left, y, theme::kPink, "GRAND THEFT AUTO: VICE CITY STORIES");
         popReveal();
         y += px(24);
         pushReveal(since, 1);
@@ -68,14 +68,14 @@ namespace screens
             const float size = fontFound(kFontBrand) ? px(66) : px(58);
             const FontMetrics m = metrics(kFontBrand, size);
             // a soft glow under the name
-            shadow({left, y + m.ascent * 0.35f, measure(kFontBrand, size, "Vice City Stories"), m.ascent * 0.6f},
+            shadow({left, y + m.ascent * 0.35f, measure(kFontBrand, size, "Miami Stories"), m.ascent * 0.6f},
                    withAlpha(theme::kPink, 0.16f), px(26), px(10));
-            drawText(kFontBrand, size, left - px(2), y + m.ascent, theme::kText, "Vice City Stories");
+            drawText(kFontBrand, size, left - px(2), y + m.ascent, theme::kText, "Miami Stories");
             y += m.ascent + m.descent + px(4);
         }
         popReveal();
         pushReveal(since, 2);
-        ui::label(kFontBody, px(16), {left, y, colW, px(26)}, theme::kDim, "The PS2 classic, recompiled for this PC.");
+        ui::label(kFontBody, px(16), {left, y, colW, px(26)}, theme::kDim, "Recompiled: the PS2 classic, native on this PC.");
         popReveal();
         y += px(48);
 

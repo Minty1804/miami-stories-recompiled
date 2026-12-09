@@ -6,7 +6,7 @@ import sys
 import time
 import zlib
 
-DEFAULT_TITLE = "GTA: Vice City Stories"
+DEFAULT_TITLE = "Miami Stories Recompiled"
 
 
 def require_windows():

@@ -359,7 +359,7 @@ namespace
             if (!shots->iso.empty())
                 app.chooseDisc(pathFrom(shots->iso));
         }
-        else if (!platform::init("GTA: Vice City Stories - Launcher", kWidth, kHeight, kMinWidth, kMinHeight, error))
+        else if (!platform::init("Miami Stories Recompiled - Launcher", kWidth, kHeight, kMinWidth, kMinHeight, error))
         {
             platform::errorBox(error);
             return 1;

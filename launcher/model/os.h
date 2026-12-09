@@ -13,7 +13,7 @@ namespace launcher::os
     constexpr const char *kGameExe = "vcs.exe";
     constexpr const char *kLauncherExe = "VCSLauncher.exe";
     constexpr const char *kFileManager = "Explorer";
-    constexpr const char *kShortcutName = "GTA Vice City Stories.lnk";
+    constexpr const char *kShortcutName = "Miami Stories Recompiled.lnk";
     constexpr const char *kBuildGame = "build\\vcs.exe"; // as the player sees it in messages
     constexpr const char *kBuildIni = "build\\vcs.ini";
     constexpr const char *kTools = "tools\\";
@@ -22,7 +22,7 @@ namespace launcher::os
     constexpr const char *kGameExe = "vcs";
     constexpr const char *kLauncherExe = "VCSLauncher.app";
     constexpr const char *kFileManager = "Finder";
-    constexpr const char *kShortcutName = "GTA Vice City Stories";
+    constexpr const char *kShortcutName = "Miami Stories Recompiled";
     constexpr const char *kBuildGame = "build/vcs";
     constexpr const char *kBuildIni = "build/vcs.ini";
     constexpr const char *kTools = "tools/";

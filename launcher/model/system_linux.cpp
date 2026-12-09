@@ -186,7 +186,7 @@ namespace launcher
         const fs::path icon = workingDir / "launcher" / "launcher.png";
         std::string entry = "[Desktop Entry]\n"
                             "Type=Application\n"
-                            "Name=GTA: Vice City Stories\n"
+                            "Name=Miami Stories Recompiled\n"
                             "Comment=" + description + "\n"
                             "Exec=" + desktopExecArg(pathText(target)) + "\n"
                             "Path=" + pathText(workingDir) + "\n";

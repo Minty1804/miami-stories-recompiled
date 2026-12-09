@@ -10,7 +10,7 @@ Python), everything but the game.
     --launcher EXE  a VCSLauncher.exe built elsewhere (CI); default: python tools/build.py --launcher
     --python X.Y.Z  the embeddable Python to bundle (default: the version running this)
 
-Writes build/dist/VCS-Recomp-<version>-windows.zip and its .sha256. Inside, one folder:
+Writes build/dist/Miami-Stories-Recompiled-<version>-windows.zip and its .sha256. Inside, one folder:
     VCSLauncher.exe, VERSION, RELEASE.json (version, repository, file list for tools/update.py),
     python/ (python.org's embeddable CPython), deps/ (tools/deps.py fetch), THIRD_PARTY_LICENSES.txt, the source.
 Never game code or data (DECISIONS.md, source-only): before zipping, every file is checked - no disc images, no
@@ -19,7 +19,7 @@ Every file in the zip is dated a day before the commit (zip_time): never in the 
 
     python3 tools/release.py --platform linux [--ref TAG | --worktree] [--launcher BIN] [--allow-new-glibc]
 
-Writes build/dist/VCS-Recomp-<version>-x86_64.AppImage and its .sha256: one file that runs on any x86-64 desktop with
+Writes build/dist/Miami-Stories-Recompiled-<version>-x86_64.AppImage and its .sha256: one file that runs on any x86-64 desktop with
 glibc 2.35 or newer (Ubuntu 22.04, Debian 12 and later; the launcher must be built on such a system - CI's
 ubuntu-22.04 - or the release refuses it, --allow-new-glibc for a test). Inside (AppDir): usr/bin/VCSLauncher, the
 desktop entry and icon, and usr/share/vcs-recomp/release/ - the same files as the zip but Python and FFmpeg (the
@@ -28,7 +28,7 @@ appimagetool with the type 2 runtime (static: no libfuse2 needed), both pinned b
 
     python3 tools/release.py --platform macos [--ref TAG | --worktree] [--launcher APP]
 
-Writes build/dist/VCS-Recomp-<version>-macos-arm64.dmg and its .sha256 (docs/MACOS.md): a disk image that opens as
+Writes build/dist/Miami-Stories-Recompiled-<version>-macos-arm64.dmg and its .sha256 (docs/MACOS.md): a disk image that opens as
 a Finder window with VCSLauncher.app next to a link to Applications, to drag it there (tools/dmg.py; DECISIONS.md
 2026-11-14). The app is signed ad-hoc (DECISIONS.md 2026-11-12), with the release's files in
 Contents/Resources/release - the source, VERSION, RELEASE.json, deps/ for macOS (FFmpeg's source and the shader
@@ -322,7 +322,7 @@ def self_test_appimage(appimage):
 
 
 def release_linux(a, ref, version):
-    name = "VCS-Recomp-%s-x86_64" % version
+    name = "Miami-Stories-Recompiled-%s-x86_64" % version
     stage = os.path.join(DIST, name + ".AppDir")
     if os.path.isdir(stage):
         shutil.rmtree(stage)
@@ -400,7 +400,7 @@ def self_test_app(app):
 
 
 def release_macos(a, ref, version):
-    name = "VCS-Recomp-%s-macos-arm64" % version
+    name = "Miami-Stories-Recompiled-%s-macos-arm64" % version
     stage = os.path.join(DIST, name)
     if os.path.isdir(stage):
         shutil.rmtree(stage)
@@ -503,7 +503,7 @@ def main():
     if a.platform == "macos":
         release_macos(a, ref, version)
         return
-    name = "VCS-Recomp-%s-windows" % version
+    name = "Miami-Stories-Recompiled-%s-windows" % version
     stage = os.path.join(DIST, name)
     if os.path.isdir(stage):
         shutil.rmtree(stage, onerror=lambda f, p, _: (os.chmod(p, 0o666), f(p)))

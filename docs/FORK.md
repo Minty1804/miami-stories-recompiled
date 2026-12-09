@@ -1,5 +1,8 @@
 # What this fork changes, in detail
 
+This fork's name is **Miami Stories Recompiled** (since 2026-12-09: the README's title, the game's and the launcher's
+windows, the release files; the folders, `vcs.exe`, `vcs.ini` and the save folder `VCSRecomp` kept their names).
+
 Every change against upstream ([gothamor/gta-vcs-recomp](https://github.com/gothamor/gta-vcs-recomp)): what upstream
 does, what this fork does, where the setting is (*Page > Section > Setting* in the F2 menu) and its default. The
 README has the short list; who made what is in its Credits and in [FORK_IMPORTS.md](FORK_IMPORTS.md). How each change

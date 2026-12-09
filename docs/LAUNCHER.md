@@ -22,7 +22,7 @@ step loses players, and the README's *Problems* table is mostly those steps goin
 ## A release
 
 `python tools/release.py` (CI on a `v*` tag: `.github/workflows/launcher.yml`) writes
-`build/dist/VCS-Recomp-<version>-windows.zip` (82 MB) and its `.sha256`. One folder inside:
+`build/dist/Miami-Stories-Recompiled-<version>-windows.zip` (82 MB) and its `.sha256`. One folder inside:
 
 | What | |
 |---|---|
@@ -66,7 +66,7 @@ update or a new folder.
 ## The Linux release (2026-11-03)
 
 `python3 tools/release.py --platform linux` (CI's `linux` job on a `v*` tag, on Ubuntu 22.04) writes
-`build/dist/VCS-Recomp-<version>-x86_64.AppImage` (36 MB) and its `.sha256`; CI's `publish` job puts it on the same
+`build/dist/Miami-Stories-Recompiled-<version>-x86_64.AppImage` (36 MB) and its `.sha256`; CI's `publish` job puts it on the same
 GitHub release as the Windows zip, and only when both were made (DECISIONS.md 2026-11-03).
 
 | In the AppImage | |
@@ -322,7 +322,7 @@ repository root, ~1 MB stripped, 27 s from scratch on the dev laptop.
 - **Build tools step**: Apple's Command Line Tools - "Install the Command Line Tools" runs `build.py --install-deps`
   (`xcode-select --install`: macOS' own installer), then Check again. They are checked before `python3` is probed:
   without them `/usr/bin/python3` is a stub that opens that installer.
-- **A release** (`python3 tools/release.py --platform macos`): `VCS-Recomp-<v>-macos-arm64.dmg`, a disk image that
+- **A release** (`python3 tools/release.py --platform macos`): `Miami-Stories-Recompiled-<v>-macos-arm64.dmg`, a disk image that
   opens as one Finder window - `VCSLauncher.app` on the left, a link to Applications on the right, large icons, no
   toolbar - to drag the one onto the other (DECISIONS.md 2026-11-14). `tools/dmg.py` makes it: the layout is the
   image's `.DS_Store`, written by its own standard-library writer (no `dmgbuild`); the volume carries the launcher's

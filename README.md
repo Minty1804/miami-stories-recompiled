@@ -1,8 +1,8 @@
 <div align="center">
 
-# GTA: Vice City Stories — Native PC port
+# Miami Stories Recompiled
 
-**The PS2 game (SLUS-21590, USA) recompiled to C++ and drawn natively, with optional enhancements on top.**
+**GTA: Vice City Stories (PS2, SLUS-21590, USA) recompiled to C++ and drawn natively, with optional enhancements on top.**
 
 [![Platforms](https://img.shields.io/badge/Windows_10%2F11_%7C_Linux_%7C_macOS_(Apple_Silicon)-00d4ff?style=for-the-badge&labelColor=181425)](#getting-it)
 [![Renderer](https://img.shields.io/badge/D3D12_%7C_D3D11_%7C_Vulkan_%7C_Metal-a855f7?style=for-the-badge&labelColor=181425)](docs/NATIVE_RENDERER.md)
@@ -15,7 +15,7 @@
 
 ---
 
-A fork of [gothamor/gta-vcs-recomp](https://github.com/gothamor/gta-vcs-recomp), the native port of **Grand Theft
+**Miami Stories Recompiled** is a fork of [gothamor/gta-vcs-recomp](https://github.com/gothamor/gta-vcs-recomp), the native port of **Grand Theft
 Auto: Vice City Stories**: the game's PS2 code recompiled to C++ and run on the PC, the world drawn by a native
 renderer. Upstream's port is kept as it is; this fork adds a further detailed city, PC-style controls and combat, a mod
 loader, a GPS route and a quick save, and a faster renderer. **The original is the baseline**: every change to how the
@@ -28,7 +28,7 @@ game looks or plays is a setting in the F2 menu, with the PS2's behaviour as one
 ## Getting it
 
 **The easy way**: download the newest [release](https://github.com/Minty1804/gta-vcs-recomp/releases/latest)
-(Windows: `VCS-Recomp-<version>-windows.zip`; Linux: the AppImage; no macOS download: on a Mac, build from git
+(Windows: `Miami-Stories-Recompiled-<version>-windows.zip`; Linux: the AppImage; no macOS download: on a Mac, build from git
 below), extract it into a short local
 folder, start `VCSLauncher.exe` and follow **Folder -> Disc -> Build tools -> Build -> Play**. The launcher's *Updates*
 follows this fork's releases. Upstream's releases install upstream's version, without these changes.
