@@ -4777,10 +4777,19 @@ What it reads and how it takes a pick (src/game/vcs_wheel.cpp; the player's wish
   known**. It is in memory only while a menu is (none in play: list 0); the wheel takes the logos the first time it is
   there (one pointer looked at each frame) and shows the names until then. The rig's starts skip the start menu, so
   there the logos come with the first pause.
-- **Weapon and radio switching** (Keyboard > Shortcuts, `controls.weapon_switch`): Original - no wheel; Wheel - the
-  keyboard's next / previous weapon and next station (pc_next_weapon, pc_prev_weapon, pc_radio, pc_air_radio) and the
-  mouse wheel's weapon / station steps do nothing (a gamepad still does; the drive-by's mouse wheel stays); Both (the
-  default) - the two.
+- **A texture pack's icons** (the player's report, 2026-12-09: low resolution with an HD pack on). The renderer swaps a
+  pack's image in when it makes a texture from VRAM; the wheel's icons never go through it. So the wheel makes PCSX2's
+  key itself (7b): the indices written as the game uploads them (T4 / T8 unchanged, 7) into a scratch 4 MB GS memory
+  with the runtime's `GSMem::WriteP4` / `WriteP8` (bp 0, whole 128-wide pages), its 256-byte blocks read in rows through
+  `GSMem::PixelBits` (or the indices row by row below a block), the palette as the indices read it; then
+  `texpack::replacementRgba` reads and decodes the file (a worker thread; halved down to 256 x 256, alpha-weighted).
+  Checked with the user's PCSX2 HD pack (6279 DDS): all 9 weapons and 9 stations found, 256 x 256 after halving - so the
+  bytes match the renderer's key. The fists had none in that pack.
+- **Weapon and radio switching** (Keyboard > Shortcuts, `controls.weapon_switch`): Wheel (the default) - the keyboard's
+  next / previous weapon and next station (pc_next_weapon, pc_prev_weapon, pc_radio, pc_air_radio) and the mouse wheel's
+  weapon / station steps do nothing (a gamepad still does; the drive-by's mouse wheel stays); Original - no wheel, the
+  game's keys. (A third, Both, was the default for a day; the player had it removed.) controls_check / pc_scheme_check
+  run in Original - they check the game's keys - and turn the wheel on for its own check.
 - **The picture loses its colour while the wheel is open** (as GTA V's): the display blit's `params.w`
   (`gsHwSetDesaturate`, gs_util.hlsl `ps_blit`: toward the Rec. 601 luminance, in the picture's own gamma), eased to 0.8
   in ~0.25 s and back in ~0.15 s; the HUD and the wheel are drawn after it, in colour.

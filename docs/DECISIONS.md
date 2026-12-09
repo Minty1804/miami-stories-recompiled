@@ -2387,8 +2387,11 @@ player chose bright, the look the game has most of the time. Always on, as a fix
   then the wheel shows the names (a player always passes the start menu; the rig does not).
 - **The grey picture while the wheel is open** is part of the wheel (GTA V's), so it has no setting of its own: done in
   the display blit (one lerp toward the luminance), so the HUD and the wheel stay in colour.
-- **Weapon and radio switching** is a choice, Both by default: the wheel came on as an addition (Tab held), so the
-  game's keys keep working unless the player picks Wheel. Original turns the wheel off completely.
+- **Weapon and radio switching** is Wheel or Original, Wheel by default (the player's choice, 2026-12-09: "Both"
+  removed, the wheel alone by default). Original turns the wheel off completely and gives the keys back.
+- **A texture pack's icons in the wheel**: the key is made from the game's texture as the renderer would make it (the
+  runtime's own GS memory writers into a scratch memory), not by waiting for the renderer to draw the icon - the wheel
+  shows icons the game never draws (every weapon, the stations outside the pause menu).
 - **Plane trails** is a World > Details toggle, on by default: the contrails are the game's (as the thrown weapon
   trails), taking them away is the player's choice.
 - **Water** is a choice, Original by default: Deep changes the look of the whole sea. Done on the timecycle's water

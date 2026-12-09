@@ -93,6 +93,8 @@ class Check:
         """Tab on foot, Pick up weapon and the wheel's default key: (a short press gave L1, a long press gave L1, the
         long press opened the wheel). A short press is L1 once let go; held 0.2 s it is the wheel's alone."""
         g = self.g
+        was = self.setting("controls.weapon_switch")
+        self.setting("controls.weapon_switch", 1)  # the wheel on (the checks around run the game's keys: Original)
 
         def watch(hold):
             l1 = opened = False
@@ -112,6 +114,7 @@ class Check:
 
         tap, tap_open = watch(0.08)
         hold, hold_open = watch(0.6)
+        self.setting("controls.weapon_switch", was)
         return tap and not tap_open, hold, hold_open
 
     def setting(self, key, value=None):
@@ -1248,6 +1251,9 @@ class Check:
             g.wait_ingame()
             # the player's own vcs.ini is read by hidden runs too (never written): start from the defaults
             self.ok("start from the defaults", self.setting("advanced.reset_all") == "pressed")
+            # the game's next / previous weapon and station keys are checked here: Weapon and radio switching =
+            # Original (its default, Wheel, leaves them to the wheel); the wheel's own check turns it on
+            self.setting("controls.weapon_switch", 0)
             g.prime()
             g.teleport(75.0, 175.0, -100.0)
             time.sleep(2)
@@ -1324,6 +1330,7 @@ class Check:
             got = {k: self.setting(k) for k in ("keys.pc_sprint", "audio.volume", "pad.vibration", "controls.menu_key")}
             self.ok("Reset all settings", got == {"keys.pc_sprint": str(KEY_SHIFT), "audio.volume": "100", "pad.vibration": "100",
                                                   "controls.menu_key": str(KEY_F2)}, str(got))
+            self.setting("controls.weapon_switch", 0)  # (the reset made it Wheel again)
             p = self.held("shift")
             self.ok("bindings after the reset", p["buttons"] == CROSS, str(p))
 

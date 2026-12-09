@@ -366,10 +366,10 @@ in a vehicle the radio stations; the mouse points, letting go takes it. On foot 
 press (under 0.2 s) picks up or swaps the weapon, held it is the wheel's. Any key works this way when an action of the
 moment has it too; a key no action has opens the wheel at once. game-internals.md 12k.
 
-The weapons show their HUD icons and the stations their logos; the picture turns grey while the wheel is open.
-**Weapon and radio switching** (Keyboard > Shortcuts): Original - no wheel, the game's keys; Wheel - only the wheel:
+The weapons show their HUD icons and the stations their logos (a texture pack's when it has them); the picture turns grey
+while the wheel is open. **Weapon and radio switching** (Keyboard > Shortcuts): Wheel, the default - only the wheel:
 Next / Previous weapon, Next station and the mouse wheel no longer switch (a gamepad still does, and the mouse wheel still
-picks the drive-by gun); Both - the default.
+picks the drive-by gun); Original - no wheel, the game's keys.
 
 Tab (Pick up weapon) no longer puts the camera behind Vic: that is **Camera behind Vic**, a key of its own (unbound by
 default). The gamepad's L1 does both, as on the PS2.

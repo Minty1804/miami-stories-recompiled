@@ -94,6 +94,9 @@ def run(c):
     g.wait_ingame()
     g.prime()
     g.cmd("trainer toggle god 1")
+    # the game's next / previous weapon and station keys are among the defaults checked: Weapon and radio switching =
+    # Original (Wheel, the default, leaves them to the wheel; the Tab check turns it on for itself)
+    c.setting("controls.weapon_switch", 0)
     time.sleep(2.0)
     # the keys' own buttons: with Free aim on (the player's vcs.ini) the right mouse button aims from a car's driver's
     # seat instead of R1 (tools/driver_aim_check.py)

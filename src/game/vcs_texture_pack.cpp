@@ -551,6 +551,26 @@ namespace vcs::texpack
 
             void setReplace(bool on) { m_replace = on; }
 
+            // [Minty1804 fork] replacementRgba: the file for a texture, by the same key as lookup()
+            bool pathOf(const GSHwTextureInfo &info, std::string &path, bool &dds)
+            {
+                Key key;
+                key.tex0 = XXH3_64bits(info.data, info.bytes);
+                key.clut = info.clutEntries ? XXH3_64bits(info.clut, size_t(info.clutEntries) * 4u) : 0u;
+                key.bits = makeBits(info);
+                std::lock_guard<std::mutex> lock(m_mutex);
+                if (!m_replace)
+                    return false;
+                auto it = m_byKey.find(key);
+                if (it == m_byKey.end() && key.clut)
+                    it = m_byKey.find(Key{key.tex0, 0u, key.bits});
+                if (it == m_byKey.end() || m_entries[it->second].failed)
+                    return false;
+                path = m_entries[it->second].path;
+                dds = m_entries[it->second].dds;
+                return true;
+            }
+
         private:
             struct Entry
             {
@@ -873,6 +893,28 @@ namespace vcs::texpack
         s.env = "VCS_TEXTURE_DUMP";
         s.onChange = [](int v) { g_dumpSetting.store(v != 0); };
         settings::add(s);
+    }
+
+    bool replacementRgba(const GSHwTextureInfo &info, uint32_t &width, uint32_t &height, std::vector<uint32_t> &rgba)
+    {
+        std::string path;
+        bool dds = false;
+        if (!g_pack || !info.data || !info.bytes || !g_pack->pathOf(info, path, dds))
+            return false;
+        GSHwReplacement image;
+        std::string why;
+        const bool ok = dds ? readDds(path, image, false, why)
+                            : platform::readPng(path.c_str(), image.width, image.height, image.pixels);
+        if (!ok || !image.valid() || image.blockFormat || image.width > 8192u || image.height > 8192u)
+        {
+            std::fprintf(stderr, "[texpack] %s: not readable for an icon%s%s\n", path.c_str(), why.empty() ? "" : ": ",
+                         why.c_str());
+            return false;
+        }
+        width = image.width;
+        height = image.height;
+        rgba = std::move(image.pixels);
+        return true;
     }
 
     void install(PS2Runtime &, const fs::path &gameFolder)

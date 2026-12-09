@@ -38,8 +38,8 @@ namespace vcs::wheel
     };
     int key();
     KeyUse keyUse();
-    // Weapon and radio switching (Keyboard > Shortcuts): 0 Original - no wheel; 1 Wheel - the wheel alone, the keyboard's
-    // and the mouse wheel's next / previous weapon and next station do nothing (vcs_input.cpp); 2 Both (the default)
+    // Weapon and radio switching (Keyboard > Shortcuts): 0 Original - no wheel; 1 Wheel (the default) - the wheel alone,
+    // the keyboard's and the mouse wheel's next / previous weapon and next station do nothing (vcs_input.cpp)
     bool enabled();
     bool replacesOriginal();
     // the mouse's motion this frame: true while the wheel is open (it is the wheel's, not the camera's)

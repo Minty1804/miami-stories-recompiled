@@ -1,8 +1,10 @@
 // See vcs_wheel.h and docs/game-internals.md 12k.
 #include "game/vcs_wheel.h"
 
+#include "game/vcs_texture_pack.h"
 #include "game/vcs_trainer.h"
 #include "runtime/gs/gs_hw.h"
+#include "runtime/gs/ps2_gs_memory.h"
 #include "runtime/ps2_disc_image.h"
 #include "platform/platform.h"
 #include "ps2_runtime.h"
@@ -15,6 +17,7 @@
 
 #include <algorithm>
 #include <array>
+#include <bit>
 #include <cctype>
 #include <cfloat>
 #include <chrono>
@@ -22,11 +25,14 @@
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
+#include <condition_variable>
 #include <cstring>
+#include <deque>
 #include <map>
 #include <mutex>
 #include <set>
 #include <string>
+#include <thread>
 #include <vector>
 
 namespace vcs::wheel
@@ -71,7 +77,7 @@ namespace vcs::wheel
         std::atomic<int> g_radioPick{-1};
         std::atomic<bool> g_slowMotion{true};
         std::atomic<uint64_t> g_opened{0}, g_picks{0};
-        std::atomic<int> g_switchMode{2}; // controls.weapon_switch: 0 Original, 1 Wheel, 2 Both
+        std::atomic<int> g_switchMode{1}; // controls.weapon_switch: 0 Original, 1 Wheel
         float g_desat = 0.0f;             // host: the picture's desaturation, eased toward kDesaturate while open
         constexpr float kDesaturate = 0.8f, kDesatSpeed = 6.0f; // as GTA V's wheel: most of the colour gone, in ~0.2 s
 
@@ -161,6 +167,11 @@ namespace vcs::wheel
         {
             int w = 0, h = 0;
             std::vector<uint8_t> rgba; // empty: not found (the wheel writes the name)
+            // as the game has it, for the texture pack's key (hdIcon): 4 or 8 bits, one index a byte, the palette as
+            // the indices read it (RGBA8, alpha 0x80 opaque)
+            int depth = 0;
+            std::vector<uint8_t> indices;
+            std::vector<uint32_t> palette;
         };
 
         // a texture dictionary as bytes to walk: guest RAM (absolute pointers) or a disc entry (offsets from its start)
@@ -275,10 +286,22 @@ namespace vcs::wheel
                 const uint8_t *px = v.at(texels), *pal = v.at(texels + pixelBytes);
                 icon.w = w;
                 icon.h = h;
+                icon.depth = d;
                 icon.rgba.resize(size_t(w) * h * 4u);
+                icon.indices.resize(size_t(w) * h);
+                icon.palette.resize(colours);
+                for (uint32_t i = 0; i < colours; ++i)
+                {
+                    uint32_t at = i;
+                    if (d == 8) // CSM1: index bits 3 and 4 swapped
+                        at = (i & ~0x18u) | ((i & 0x08u) << 1) | ((i & 0x10u) >> 1);
+                    std::memcpy(&icon.palette[i], pal + at * 4u, 4);
+                }
                 for (int i = 0; i < w * h; ++i)
                 {
-                    uint32_t index = d == 4 ? ((px[i >> 1] >> ((i & 1) * 4)) & 15u) : px[i];
+                    const uint32_t raw = d == 4 ? ((px[i >> 1] >> ((i & 1) * 4)) & 15u) : px[i];
+                    icon.indices[size_t(i)] = static_cast<uint8_t>(raw);
+                    uint32_t index = raw;
                     if (d == 8) // CSM1: index bits 3 and 4 swapped
                         index = (index & ~0x18u) | ((index & 0x08u) << 1) | ((index & 0x10u) >> 1);
                     const uint8_t *c = pal + index * 4u;
@@ -299,6 +322,136 @@ namespace vcs::wheel
         std::vector<std::pair<std::string, Icon>> g_iconsMade; // waiting for the host
         std::set<std::string> g_iconsAsked;                    // game thread: made (found or not) once
         std::map<std::string, ImTextureData *> g_iconTextures; // host thread
+
+        // The texture pack's image for an icon (Graphics > Texture packs; the user's report, 2026-12-09: the icons stayed
+        // low resolution with an HD pack on). The renderer swaps a pack's image in when a texture is made from VRAM,
+        // by PCSX2's key - the icons read here never go through it. So the key is made here as the renderer's would be
+        // (GSCpuBackend::TexturePackInput, game-internals.md 7b): the texels written as the game uploads them (T4 / T8,
+        // linear, unchanged; game-internals.md 7) into a scratch GS memory with the runtime's own writers, then its
+        // 256-byte blocks in rows top-down when the texture covers whole blocks (T8 16 x 16, T4 32 x 16), else one index
+        // a byte row by row; the palette as the indices read it. The image is read from its file here (any thread).
+        constexpr uint32_t kPsmT8 = 0x13u, kPsmT4 = 0x14u;
+        constexpr int kIconMax = 256; // larger pack images are halved down to this (the wheel draws them ~100 px)
+
+        void hdIcon(const std::string &key, Icon &icon)
+        {
+            if (icon.rgba.empty() || !icon.depth || icon.indices.empty() || !texpack::enabled())
+                return;
+            const uint32_t psm = icon.depth == 4 ? kPsmT4 : kPsmT8;
+            const uint32_t w = static_cast<uint32_t>(icon.w), h = static_cast<uint32_t>(icon.h);
+            const uint32_t bsx = psm == kPsmT4 ? 32u : 16u, bsy = 16u;
+            std::vector<uint8_t> data;
+            if (w >= bsx && h >= bsy)
+            {
+                static std::vector<uint8_t> vram(4u << 20); // the worker's alone
+                std::fill(vram.begin(), vram.end(), uint8_t(0));
+                const uint32_t bw = std::max(2u, ((w + 127u) / 128u) * 2u); // whole pages (128 wide for T4 / T8)
+                for (uint32_t y = 0; y < h; ++y)
+                    for (uint32_t x = 0; x < w; ++x)
+                    {
+                        const uint32_t v = icon.indices[size_t(y) * w + x];
+                        if (psm == kPsmT4)
+                            GSMem::WriteP4(vram.data(), 0u, bw, x, y, v);
+                        else
+                            GSMem::WriteP8(vram.data(), 0u, bw, x, y, v);
+                    }
+                for (uint32_t y = 0; y < h; y += bsy)
+                    for (uint32_t x = 0; x < w; x += bsx)
+                    {
+                        uint32_t bit = 0, width = 0;
+                        if (!GSMem::PixelBits(psm, 0u, bw, x, y, bit, width))
+                            return;
+                        const uint32_t block = (bit / 8u) & (uint32_t(vram.size()) - 1u) & ~255u;
+                        data.insert(data.end(), vram.begin() + block, vram.begin() + block + 256u);
+                    }
+            }
+            else
+                data = icon.indices;
+            GSHwTextureInfo info;
+            info.psm = psm;
+            info.tw = static_cast<uint32_t>(std::countr_zero(w));
+            info.th = static_cast<uint32_t>(std::countr_zero(h));
+            info.data = data.data();
+            info.bytes = data.size();
+            info.clut = icon.palette.data();
+            info.clutEntries = static_cast<uint32_t>(icon.palette.size());
+            uint32_t pw = 0, ph = 0;
+            std::vector<uint32_t> px;
+            if (!texpack::replacementRgba(info, pw, ph, px))
+                return;
+            // halved (alpha-weighted, so clear texels lend no colour) down to kIconMax
+            while ((pw > uint32_t(kIconMax) || ph > uint32_t(kIconMax)) && pw >= 2u && ph >= 2u)
+            {
+                const uint32_t nw = pw / 2u, nh = ph / 2u;
+                std::vector<uint32_t> half(size_t(nw) * nh);
+                for (uint32_t y = 0; y < nh; ++y)
+                    for (uint32_t x = 0; x < nw; ++x)
+                    {
+                        uint32_t sum[4] = {};
+                        for (uint32_t k = 0; k < 4; ++k)
+                        {
+                            const uint32_t c = px[size_t(y * 2u + k / 2u) * pw + x * 2u + k % 2u];
+                            const uint32_t a = c >> 24;
+                            sum[0] += (c & 0xFFu) * a;
+                            sum[1] += ((c >> 8) & 0xFFu) * a;
+                            sum[2] += ((c >> 16) & 0xFFu) * a;
+                            sum[3] += a;
+                        }
+                        const uint32_t a = sum[3];
+                        half[size_t(y) * nw + x] = a ? (sum[0] / a) | ((sum[1] / a) << 8) | ((sum[2] / a) << 16) | ((a / 4u) << 24) : 0u;
+                    }
+                px = std::move(half);
+                pw = nw, ph = nh;
+            }
+            icon.w = static_cast<int>(pw);
+            icon.h = static_cast<int>(ph);
+            icon.rgba.resize(size_t(pw) * ph * 4u);
+            for (size_t i = 0; i < px.size(); ++i)
+            {
+                uint8_t *o = icon.rgba.data() + i * 4u;
+                o[0] = static_cast<uint8_t>(px[i]);
+                o[1] = static_cast<uint8_t>(px[i] >> 8);
+                o[2] = static_cast<uint8_t>(px[i] >> 16);
+                o[3] = static_cast<uint8_t>(std::min(255u, (px[i] >> 24) * 255u / 128u));
+            }
+            std::fprintf(stderr, "[wheel] icon %s: the texture pack's, %ux%u\n", key.c_str(), pw, ph);
+        }
+
+        // icons on their way to the host: through a worker thread that looks for the pack's image (file reads, decodes)
+        std::mutex g_jobMutex;
+        std::condition_variable g_jobCv;
+        std::deque<std::pair<std::string, Icon>> g_jobs;
+        bool g_worker = false; // started (game thread)
+
+        void queueIcon(std::string key, Icon icon)
+        {
+            if (!g_worker)
+            {
+                g_worker = true;
+                std::thread([] {
+                    for (;;)
+                    {
+                        std::pair<std::string, Icon> job;
+                        {
+                            std::unique_lock<std::mutex> lock(g_jobMutex);
+                            g_jobCv.wait(lock, [] { return !g_jobs.empty(); });
+                            job = std::move(g_jobs.front());
+                            g_jobs.pop_front();
+                        }
+                        hdIcon(job.first, job.second);
+                        job.second.indices.clear();
+                        job.second.palette.clear();
+                        std::lock_guard<std::mutex> lock(g_iconMutex);
+                        g_iconsMade.push_back(std::move(job));
+                    }
+                }).detach(); // lives with the process, idle on the condition
+            }
+            {
+                std::lock_guard<std::mutex> lock(g_jobMutex);
+                g_jobs.emplace_back(std::move(key), std::move(icon));
+            }
+            g_jobCv.notify_one();
+        }
 
         void makeIcons(const uint8_t *ram, const Snapshot &s)
         {
@@ -326,14 +479,14 @@ namespace vcs::wheel
                 }
                 if (icon.rgba.empty())
                     std::fprintf(stderr, "[wheel] icon %s: not found (its name instead)\n", key.c_str());
-                std::lock_guard<std::mutex> lock(g_iconMutex);
-                g_iconsMade.emplace_back(std::move(key), std::move(icon));
+                queueIcon(std::move(key), std::move(icon));
             }
         }
 
-        // The stations' logos are the pause menu's (its Audio page): radio_1 .. radio_9 in the dictionary frontend1. It is
-        // on no disc file as such (the menus build it), and is in memory only while a menu is - the start menu, the pause
-        // menu: taken from there the first time it is (each frame a look at one pointer), the names until then.
+        // The stations' logos are the pause menu's (its Audio page): radio_1 .. radio_9 in the dictionary frontend1. Where
+        // the game loads it from is not known (no GTA3PS2.IMG entry, no file opened, the names nowhere in clear on the
+        // disc); it is in memory only while a menu is - the start menu, the pause menu: taken from there the first time
+        // it is (each frame a look at one pointer), the names until then.
         bool g_radioIcons = false; // game thread: taken
         int g_frontendSlot = -1;
         uint32_t g_frontendLook = 0;
@@ -369,9 +522,8 @@ namespace vcs::wheel
             }
             std::fprintf(stderr, "[wheel] station logos taken from frontend1 (%dx%d)\n", made[0].second.w, made[0].second.h);
             g_radioIcons = true;
-            std::lock_guard<std::mutex> lock(g_iconMutex);
             for (auto &m : made)
-                g_iconsMade.push_back(std::move(m));
+                queueIcon(std::move(m.first), std::move(m.second));
         }
 
         // host thread: the icon's texture (nullptr: none)
@@ -560,12 +712,12 @@ namespace vcs::wheel
         s.label = "Weapon and radio switching";
         s.help = "Original: the game's way - next / previous weapon and next station by their keys and the mouse wheel, no "
                  "wheel. Wheel: only the weapon / radio wheel; those keys and the mouse wheel no longer switch (a gamepad "
-                 "still does, and the mouse wheel still picks the drive-by gun). Both: the wheel and the game's way.";
+                 "still does, and the mouse wheel still picks the drive-by gun).";
         s.type = settings::Type::Choice;
-        s.choices = {{"Original", 0}, {"Wheel", 1}, {"Both", 2}};
-        s.defaultValue = 2;
+        s.choices = {{"Original", 0}, {"Wheel", 1}}; // (2026-12-09 a third, Both, until the player had it removed)
+        s.defaultValue = 1;
         s.env = "VCS_WEAPON_SWITCH";
-        s.onChange = [](int v) { g_switchMode.store(v, std::memory_order_relaxed); };
+        s.onChange = [](int v) { g_switchMode.store(v != 0 ? 1 : 0, std::memory_order_relaxed); };
         settings::add(s);
 
         s = {};
