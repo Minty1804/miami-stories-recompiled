@@ -879,15 +879,29 @@ namespace vcs::input
             // 2026-11-19 at the user's request (DECISIONS.md).
             const GameState game = gameState();
             const bool blocked = ps2control::gameInputBlocked() || freeCamera;
-            // [Minty1804 fork] the weapon / radio wheel opens and closes here (game/vcs_wheel.h)
-            wheel::gameFrame(g_rdram, !blocked && game.playerControl && !game.remote && rd32(kPlayerPed) != 0,
-                             game.driving && !game.remote);
             const bool alt = !blocked && (ps2control::keyDown(KEY_LEFT_ALT) || ps2control::keyDown(KEY_RIGHT_ALT));
             // one at a time, as in the PC games; in a first-person weapon view the third-person actions do nothing
             const uint8_t pcSituation = game.menu      ? kInMenu
                                         : game.driving ? (game.aircraft ? kInAir : kInVehicle)
                                                        : (scopeMode(game.mode) ? kInScope : kOnFoot);
             uint8_t situation = pcSituation;
+            // [Minty1804 fork] the weapon / radio wheel opens and closes here (game/vcs_wheel.h). Its key shared with an
+            // action of this situation (Tab, Pick up weapon on foot) is a tap or a hold: the actions see it as
+            // wheel::keyUse says (wheelGate below).
+            const int wheelKey = wheel::key();
+            bool wheelShared = false;
+            for (size_t i = 0; i < kControlCount && wheelKey > 0 && !wheelShared; ++i)
+                wheelShared = (kControls[i].when & (pcSituation | ((pcSituation & kOnFoot) ? kInFight : 0))) &&
+                              (m.keys[i][0] == wheelKey || m.keys[i][1] == wheelKey);
+            wheel::gameFrame(g_rdram, !blocked && game.playerControl && !game.remote && rd32(kPlayerPed) != 0,
+                             game.driving && !game.remote, wheelShared);
+            // -1: the key as any key; 0: not down for the actions; 1: down (a tap)
+            auto wheelGate = [&](int key) {
+                if (key <= 0 || key != wheelKey)
+                    return -1;
+                const wheel::KeyUse use = wheel::keyUse();
+                return use == wheel::KeyUse::Pass ? -1 : use == wheel::KeyUse::Tap ? 1 : 0;
+            };
 
             const bool pad = padConnected(physical) && !freeCamera;
             auto padDown = [&](size_t i) { return m.pad[i] != kPadNone && padSource(m.pad[i], m.trigger); };
@@ -935,7 +949,11 @@ namespace vcs::input
                             side = game.menu ? 2 : 1;
                     }
             // fighting: fists or a melee weapon on foot with the target button held - its keys, or its gamepad button
-            auto keyHeld = [&](int key) { return key > 0 && bound(key, alt) && g_keySide[key] == (game.menu ? 2 : 1); };
+            auto keyHeld = [&](int key) {
+                if (const int gate = wheelGate(key); gate >= 0)
+                    return gate == 1;
+                return key > 0 && bound(key, alt) && g_keySide[key] == (game.menu ? 2 : 1);
+            };
             bool fighting = false;
             if (!blocked && (pcSituation & kOnFoot) && game.unarmed)
                 for (size_t i = 0; i < kControlCount && !fighting; ++i)
@@ -1020,6 +1038,8 @@ namespace vcs::input
                 if (!(c.when & situation) || fightButton(c))
                     continue;
                 auto active = [&](int key) {
+                    if (const int gate = wheelGate(key); gate >= 0)
+                        return gate == 1 && !(fighting && c.when != kInFight && fightKey(key));
                     if (!bound(key, alt))
                         return false;
                     if (zooming && zoomRow(c) && (key == KEY_WHEEL_UP || key == KEY_WHEEL_DOWN))

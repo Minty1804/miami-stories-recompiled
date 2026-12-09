@@ -34,7 +34,7 @@ Keypad Enter is Enter here). Every action has two slots on the Keyboard page.
 | Target / lock on | right mouse button, Delete | R1 |
 | Next / previous weapon | E / Q, mouse wheel (up / down) | R2 / L2 |
 | Next / previous target | ] / [ | R2 / L2 |
-| Pick up weapon (and the camera behind Vic) | Tab | L1 |
+| Pick up weapon (and the camera behind Vic) | Tab (a quick press; held, the weapon / radio wheel) | L1 |
 | Look behind | middle mouse button, Keypad 1 | R3 |
 | Enter vehicle | F, Enter | Triangle |
 | Change camera view (also in the scopes) | V, Home | Select |
@@ -357,6 +357,13 @@ the trainer's notices, except the notices of earlier shots, so shots in a row st
 of its own (a 2560x1440 one takes ~0.6 s to compress; the game keeps its frame rate meanwhile). It does nothing while
 the settings menu waits for a key to bind. `VCS_SCREENSHOT_DIR=<dir>` saves them elsewhere (the test tools do).
 (src/main.cpp `screenshotKey`; the control channel's `screenshot` stays at its fixed test size, `PS2X_CAPTURE_SIZE`)
+
+## Weapon / radio wheel
+
+**Tab** held (Keyboard > Shortcuts > Weapon / radio wheel, rebindable) opens a wheel as in GTA V: on foot the weapons,
+in a vehicle the radio stations; the mouse points, letting go takes it. On foot Tab is Pick up weapon too: a quick
+press (under 0.2 s) picks up or swaps the weapon, held it is the wheel's. Any key works this way when an action of the
+moment has it too; a key no action has opens the wheel at once. game-internals.md 12k.
 
 ## Radar zoom-out
 

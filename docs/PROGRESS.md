@@ -1157,9 +1157,13 @@ dropped on uploads (lazy render-target patching).
       5.7 - 6.0 - the game thread is the limit. The sampling profiler over the same bench (VCS_PROFILE=30): flat - the
       top guest function 1.0% (the script VM's dispatch), the write-watch fold 2.0%, nothing from the fork's recent
       work above 0.2%. What is left is PERFORMANCE.md's Next list.
-    - **Weapon / radio wheel** (Keyboard > Shortcuts, no key by default; the idea of LSDCXX's Weapon Wheel for PC VC):
+    - **Weapon / radio wheel** (Keyboard > Shortcuts; the idea of LSDCXX's Weapon Wheel for PC VC):
       hidden run, the key held: open, time scale 0.250 (1.000 before), the mouse pointed at the pistol's slot,
       let go: the pistol in hand, time scale 1.000; in a Banshee the station 1 -> 5 (and 0 -> 4 in another run).
+      2026-12-09: Tab by default, a tap of it Pick up weapon (L1), held the wheel: hidden run, 0.08 s presses gave L1
+      and no wheel, a 0.6 s hold the wheel and no L1. pc_scheme_check: the Tab checks pass (5 FAILs, all among the
+      known gamepad / pause ones); controls_check 87 ok, 1 FAIL that passed in the run before with the same game
+      ("a gun on a vehicle: the shot goes through the circle", under 100 / beside 100: no shot measured; flaky).
 
 ## Milestone 9 - Linux (started 2026-10-30)
 

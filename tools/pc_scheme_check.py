@@ -31,7 +31,7 @@ FOOT = [
     ("up", ("ly", 0)), ("down", ("ly", 255)), ("left", ("lx", 0)), ("right", ("lx", 255)),
     ("i", ("ry", 0)), ("k", ("ry", 255)), ("j", ("rx", 0)), ("l", ("rx", 255)),
     ("shift", CROSS), ("space", SQUARE), ("c", L3), ("mouseleft", CIRCLE), ("ctrl", CIRCLE),
-    ("e", R2), ("q", L2), ("tab", L1), ("mousemiddle", R3), ("f", TRIANGLE), ("return", TRIANGLE), ("v", SELECT),
+    ("e", R2), ("q", L2), ("mousemiddle", R3), ("f", TRIANGLE), ("return", TRIANGLE), ("v", SELECT),
 ]
 FOOT_NOTHING = ["h", "r"]  # the horn and the radio: vehicle keys only (R reloads on foot: no button)
 CAR = [
@@ -105,6 +105,10 @@ def run(c):
         if not expect(p, want):
             bad.append("%s -> %04x lx %d ly %d rx %d ry %d" % (key, p["buttons"], p["lx"], p["ly"], p["rx"], p["ry"]))
     c.ok("on foot: default keys", not bad, "; ".join(bad))
+    # Tab: Pick up weapon on a tap, the weapon / radio wheel held (its default key, shared)
+    tap, hold_l1, hold_open = c.tab_tap_hold()
+    c.ok("on foot: Tab tapped is L1, held the wheel", tap and not hold_l1 and hold_open,
+         "tap L1 %s, hold L1 %s, hold wheel %s" % (tap, hold_l1, hold_open))
     bad = ["%s -> %04x" % (k, p["buttons"]) for k in FOOT_NOTHING for p in [c.held(k)] if not expect(p, 0)]
     c.ok("on foot: vehicle-only keys do nothing", not bad, "; ".join(bad))
 

@@ -4716,6 +4716,13 @@ What it reads and how it takes a pick (src/game/vcs_wheel.cpp; the player's wish
   (vcs_framerate.cpp), so it holds at every frame rate.
 - It opens only with the player in control (no pause, no cutscene, the camera on the player) and closes without a
   pick when that ends or the vehicle changes. The mouse's motion goes to the wheel instead of the camera.
+- **Its key, Tab by default** (2026-12-09, the player's wish: as GTA V's Tab / LB), is also Pick up weapon on foot (L1,
+  which also puts the camera behind Vic). A key that an action of the situation has too is a tap or a hold: held 200 ms
+  it is the wheel's, the action never seeing it until it is let go; let go sooner, the action gets it as a press of
+  100 ms and at least two pad reads after the release. A key no action has (Tab in a vehicle) opens the wheel at once.
+  The key is read at the pad read itself, as the actions read theirs: read on the host frame, the press's first pad read
+  went to the action (one L1 in a 0.6 s hold, measured). Checked in a hidden run: a 0.08 s press gave L1 and no wheel,
+  a 0.6 s hold the wheel and no L1 (`pc_scheme_check.py`, `controls_check.py`: "Tab ... held the wheel").
 ## 13. Open questions / next research targets
 
 - Main loop, frame limiter, CTimer (section 4) - milestone 4 (60 fps).

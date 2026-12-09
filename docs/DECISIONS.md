@@ -2374,3 +2374,7 @@ player chose bright, the look the game has most of the time. Always on, as a fix
   original game's (the same in its lock-on), so changing it is an enhancement. Done by letting the attack animation run on
   in CPed::Attack (the game's own path when no reload is due) rather than by stopping the idle state change after it:
   that change ends every attack, and blocking it would leave Vic in the aiming state with no attack animation.
+- **Tab is the weapon / radio wheel's key by default** (the player's wish, 2026-12-09), as GTA V's: held it opens the
+  wheel, a quick press stays Pick up weapon (the PC games' Tab). A key shared with an action is a tap or a hold for every
+  key, not only Tab, so a player who binds the wheel elsewhere gets the same rule. The cost: Tab held no longer keeps
+  L1 down (the camera behind Vic while held); a tap still gives the game a press. 200 ms is the line, about GTA V's.

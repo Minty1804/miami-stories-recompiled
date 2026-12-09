@@ -13,6 +13,7 @@
 #include <algorithm>
 #include <array>
 #include <cfloat>
+#include <chrono>
 #include <atomic>
 #include <cmath>
 #include <cstdio>
@@ -37,6 +38,9 @@ namespace vcs::wheel
         constexpr int kSlots = 10;
         constexpr float kSlowScale = 0.25f;
         constexpr float kReach = 150.0f, kDeadzone = 40.0f; // the mouse's pointer: counts from the centre
+        // a key shared with an action (Tab, Pick up weapon): held this long it opens the wheel, let go sooner it is the
+        // action's, pressed for kTapMs (and at least kTapReads pad reads, so the game sees it at any frame rate)
+        constexpr int kHoldMs = 200, kTapMs = 100, kTapReads = 2;
 
         enum class Mode : int
         {
@@ -55,7 +59,8 @@ namespace vcs::wheel
 
         std::mutex g_mutex; // g_shot (game thread writes, the host draws)
         Snapshot g_shot;
-        std::atomic<bool> g_held{false};
+        std::atomic<bool> g_menus{false}; // a menu is up (host frame): the key is not the wheel's
+        std::atomic<int> g_key{0};
         std::atomic<int> g_selected{-1};
         std::atomic<int> g_radioPick{-1};
         std::atomic<bool> g_slowMotion{true};
@@ -68,6 +73,13 @@ namespace vcs::wheel
         float g_savedScale = 1.0f;
         bool g_scaled = false;
         uint32_t g_vehicle = 0;
+        // the key's press: tap or hold (game thread)
+        bool g_wasHeld = false;
+        bool g_pending = false; // a shared key's press, not yet a tap or the wheel's
+        bool g_owned = false;   // this press is the wheel's (held past kHoldMs, or opened it): withheld until let go
+        std::chrono::steady_clock::time_point g_pressAt{}, g_tapUntil{};
+        int g_tapReads = 0;
+        KeyUse g_use = KeyUse::Pass;
 
         uint32_t rd32(const uint8_t *ram, uint32_t a)
         {
@@ -253,11 +265,12 @@ namespace vcs::wheel
         s.section = "Shortcuts";
         s.label = "Weapon / radio wheel";
         s.help = "Hold to open a wheel as in GTA V: on foot your weapons, in a vehicle the radio stations. Point with the "
-                 "mouse and let go to take one. None by default.";
+                 "mouse and let go to take one. Tab by default: a key an action has too (Tab is Pick up weapon on foot) "
+                 "opens the wheel when held, and a quick press is that action.";
         s.type = settings::Type::Key;
         s.group = "keys";
         s.optional = true;
-        s.defaultValue = 0;
+        s.defaultValue = platform::KEY_TAB;
         settings::add(s);
 
         s = {};
@@ -293,7 +306,8 @@ namespace vcs::wheel
     void onHostFrame(bool menus)
     {
         const int key = settings::value("controls.wheel_key");
-        g_held.store(!menus && key > 0 && (platform::keyDown(key) || ps2control::keyDown(key)), std::memory_order_relaxed);
+        g_key.store(key, std::memory_order_relaxed);
+        g_menus.store(menus, std::memory_order_relaxed);
         Snapshot s;
         {
             std::lock_guard<std::mutex> lock(g_mutex);
@@ -303,12 +317,50 @@ namespace vcs::wheel
             draw(s, g_selected.load(std::memory_order_relaxed));
     }
 
-    void gameFrame(uint8_t *rdram, bool controllable, bool driving)
+    void gameFrame(uint8_t *rdram, bool controllable, bool driving, bool shared)
     {
         if (!rdram)
             return;
         const uint32_t ped = rd32(rdram, kPlayerPed);
-        const bool want = g_held.load(std::memory_order_relaxed) && controllable && ped;
+        // The press: a key no action of the situation has is the wheel's at once (as before); a shared one (Tab, Pick
+        // up weapon) waits kHoldMs - let go sooner, it is a tap the action gets; held on, the wheel's until let go.
+        // read here, as the actions read their keys at this pad read (read on the host frame it was a frame late: the
+        // press's first read would be the action's)
+        const int key = g_key.load(std::memory_order_relaxed);
+        const bool held = key > 0 && !g_menus.load(std::memory_order_relaxed) && ps2control::keyDown(key);
+        const auto now = ps2x::hostNow();
+        if (held && !g_wasHeld)
+        {
+            g_pressAt = now;
+            g_pending = shared && controllable && ped;
+            g_owned = false;
+        }
+        else if (!held && g_wasHeld && g_pending)
+        {
+            g_pending = false;
+            g_tapUntil = now + std::chrono::milliseconds(kTapMs);
+            g_tapReads = kTapReads;
+        }
+        if (held && g_pending && (!controllable || now - g_pressAt >= std::chrono::milliseconds(kHoldMs)))
+        {
+            g_pending = false;
+            g_owned = controllable; // the game took control meanwhile: the key goes to the actions as it is
+        }
+        g_wasHeld = held;
+        const bool want = held && !g_pending && controllable && ped;
+        if (want)
+            g_owned = true;
+        if (g_tapReads > 0 || (now < g_tapUntil && !held))
+        {
+            g_use = KeyUse::Tap;
+            if (g_tapReads > 0)
+                --g_tapReads;
+        }
+        else
+        {
+            g_tapUntil = {};
+            g_use = held && (g_pending || g_owned) ? KeyUse::Withhold : KeyUse::Pass;
+        }
         if (!g_open && want)
         {
             g_open = true;
@@ -379,6 +431,9 @@ namespace vcs::wheel
             g_selected.store(sectorOf(g_vx, g_vy), std::memory_order_relaxed);
         return true;
     }
+
+    int key() { return g_key.load(std::memory_order_relaxed); }
+    KeyUse keyUse() { return g_use; }
 
     int takeRadioPick() { return g_radioPick.exchange(-1, std::memory_order_relaxed); }
 

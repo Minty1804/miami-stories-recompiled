@@ -51,9 +51,11 @@ DEFAULTS = [
     ("up", ("ly", 0)), ("down", ("ly", 255)), ("left", ("lx", 0)), ("right", ("lx", 255)),
     ("i", ("ry", 0)), ("k", ("ry", 255)), ("j", ("rx", 0)), ("l", ("rx", 255)),
     ("shift", CROSS), ("rshift", CROSS), ("space", SQUARE), ("f", TRIANGLE), ("ctrl", CIRCLE), ("rctrl", CIRCLE),
-    ("mouseleft", CIRCLE), ("tab", L1), ("mouseright", R1), ("q", L2), ("e", R2), ("c", L3), ("mousemiddle", R3),
+    ("mouseleft", CIRCLE), ("mouseright", R1), ("q", L2), ("e", R2), ("c", L3), ("mousemiddle", R3),
     ("v", SELECT),
 ]
+# Tab is Pick up weapon (L1) and the weapon / radio wheel's key: a tap is L1 after it is let go, held it is the wheel's
+# (Check.tab_tap_hold)
 # Start (Escape) opens the game's pause menu: checked last. Enter (and Keypad Enter) is Enter vehicle on foot, Cross in
 # the pause menu (tools/menu_check.py)
 NOT_START_KEYS = ["return", "kpenter"]
@@ -86,6 +88,31 @@ class Check:
         finally:
             for k in keys:
                 self.g.cmd("key %s up" % k)
+
+    def tab_tap_hold(self):
+        """Tab on foot, Pick up weapon and the wheel's default key: (a short press gave L1, a long press gave L1, the
+        long press opened the wheel). A short press is L1 once let go; held 0.2 s it is the wheel's alone."""
+        g = self.g
+
+        def watch(hold):
+            l1 = opened = False
+            g.cmd("key tab down")
+            t0, up = time.time(), False
+            while time.time() - t0 < hold + 0.4:
+                if not up and time.time() - t0 >= hold:
+                    g.cmd("key tab up")
+                    up = True
+                r = dict(x.split("=", 1) for x in g.cmd("padstate").split() if "=" in x)
+                l1 = l1 or bool(int(r["buttons"], 16) & L1)
+                w = dict(x.split("=", 1) for x in g.cmd("wheel").split() if "=" in x)
+                opened = opened or w.get("open") == "1"
+                time.sleep(0.01)
+            time.sleep(0.5)
+            return l1, opened
+
+        tap, tap_open = watch(0.08)
+        hold, hold_open = watch(0.6)
+        return tap and not tap_open, hold, hold_open
 
     def setting(self, key, value=None):
         r = self.g.cmd("setting %s%s" % (key, "" if value is None else " %s" % value))
@@ -387,10 +414,14 @@ class Check:
 
         def level(x, y):
             """Vic there, the camera level behind him: after a teleport from far away it looks straight down from above
-            him (L1 - Tab, Pick up weapon - is the game's "camera behind him")."""
+            him (L1 - Pick up weapon - is the game's "camera behind him"; the gamepad's LB, since Tab held is the wheel's)."""
             g.teleport(x, y, -100.0, 0.0)
             time.sleep(3.0)
-            g.cmd("press tab 1000")
+            g.cmd("gamepad on")
+            g.cmd("gamepad lb 1")
+            time.sleep(1.0)
+            g.cmd("gamepad lb 0")
+            g.cmd("gamepad off")
             time.sleep(2.0)
 
         # god mode: Vic died in about 1 round in 5 here on Linux (2026-11-14) and respawned at a hospital, where the
@@ -1234,6 +1265,9 @@ class Check:
                 if not good:
                     bad.append("%s -> %s" % (key, p))
             self.ok("default on-foot bindings (%d keys)" % len(DEFAULTS), not bad, "; ".join(bad))
+            tap, hold_l1, hold_open = self.tab_tap_hold()
+            self.ok("Tab: a tap is Pick up weapon (L1), held the wheel", tap and not hold_l1 and hold_open,
+                    "tap L1 %s, hold L1 %s, hold wheel %s" % (tap, hold_l1, hold_open))
             p = self.held("w", "d", "shift", "e")
             self.ok("keys together", p["ly"] == 0 and p["lx"] == 255 and p["buttons"] == CROSS | R2, str(p))
 
