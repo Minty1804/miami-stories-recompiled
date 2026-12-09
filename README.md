@@ -27,7 +27,7 @@ game looks or plays is a setting in the F2 menu, with the PS2's behaviour as one
 
 ## Getting it
 
-**The easy way**: download the newest [release](https://github.com/Minty1804/gta-vcs-recomp/releases/latest)
+**The easy way**: download the newest [release](https://github.com/Minty1804/miami-stories-recompiled/releases/latest)
 (Windows: `Miami-Stories-Recompiled-<version>-windows.zip`; Linux: the AppImage; no macOS download: on a Mac, build from git
 below), extract it into a short local
 folder, start `VCSLauncher.exe` and follow **Folder -> Disc -> Build tools -> Build -> Play**. The launcher's *Updates*
@@ -41,8 +41,8 @@ follows this fork's releases. Upstream's releases install upstream's version, wi
 2. Clone into a short local folder (not Program Files, not OneDrive):
 
    ```bash
-   git clone -b mod-reload-walk-camera https://github.com/Minty1804/gta-vcs-recomp.git vcs-recomp
-   cd vcs-recomp
+   git clone -b mod-reload-walk-camera https://github.com/Minty1804/miami-stories-recompiled.git miami-stories
+   cd miami-stories
    ```
 
 3. Build and play: `python tools/build.py --launcher`, then start `VCSLauncher.exe` and follow **Folder → Disc →
