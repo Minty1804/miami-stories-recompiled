@@ -104,9 +104,9 @@ namespace screens
             if (hero > 0.01f)
                 gradient({0, S.horizon - S.h * 0.42f, S.w, S.h * 0.42f + px(1)}, withAlpha(theme::kHorizon, 0),
                          withAlpha(theme::kHorizon, hero));
-            // glows: a pink one up and to the right, a softer one low on the left
-            shadow({S.w * 0.62f, -S.h * 0.25f, S.w * 0.5f, S.h * 0.55f}, withAlpha(theme::kPink, 0.09f + 0.05f * hero), S.s * 0.22f, S.s * 0.2f);
-            shadow({-S.w * 0.2f, S.h * 0.65f, S.w * 0.55f, S.h * 0.5f}, withAlpha(theme::kPinkHi, 0.06f), S.s * 0.25f, S.s * 0.2f);
+            // glows: an orange one up and to the right, a softer one low on the left
+            shadow({S.w * 0.62f, -S.h * 0.25f, S.w * 0.5f, S.h * 0.55f}, withAlpha(theme::kAccent, 0.09f + 0.05f * hero), S.s * 0.22f, S.s * 0.2f);
+            shadow({-S.w * 0.2f, S.h * 0.65f, S.w * 0.55f, S.h * 0.5f}, withAlpha(theme::kAccentHi, 0.06f), S.s * 0.25f, S.s * 0.2f);
         }
 
         // a few stars in the dark, each twinkling at its own pace
@@ -222,13 +222,13 @@ namespace screens
         void sun(const Scene &S, float cx, float cy, float radius)
         {
             // its glow over the horizon, two layers
-            shadow({cx - radius * 1.3f, cy - radius * 1.2f, radius * 2.6f, radius * 2.4f}, withAlpha(theme::kPinkHi, 0.16f), radius * 0.6f, radius);
-            shadow({cx - radius * 1.05f, cy - radius * 1.05f, radius * 2.1f, radius * 2.1f}, withAlpha(theme::kPink, 0.22f), radius * 0.18f, radius);
+            shadow({cx - radius * 1.3f, cy - radius * 1.2f, radius * 2.6f, radius * 2.4f}, withAlpha(theme::kAccentHi, 0.16f), radius * 0.6f, radius);
+            shadow({cx - radius * 1.05f, cy - radius * 1.05f, radius * 2.1f, radius * 2.1f}, withAlpha(theme::kAccent, 0.22f), radius * 0.18f, radius);
 
             // the disc, solid above its middle, then in slices sliding down into the horizon; the slices thin and the
             // gaps between them widen toward it
             const Rect disc{cx - radius, cy - radius, radius * 2, radius * 2};
-            const Color top = mix(theme::kPinkHi, theme::kOnPink, 0.22f), bottom = theme::kPink;
+            const Color top = mix(theme::kAccentHi, theme::kLights, 0.35f), bottom = theme::kAccent;
             const float from = std::round(cy - radius * 0.05f), span = S.horizon - from;
             pushClip({0, 0, S.w, S.horizon});
             pushClip({0, disc.y, S.w, from - disc.y});
@@ -284,7 +284,7 @@ namespace screens
                     rect({rx, y - thick * 1.7f, rw, thick * 0.7f}, withAlpha(theme::kCloud, 0.85f * a), thick * 0.35f);
                 }
                 if (dark > 0.01f)
-                    rect({x + len * 0.08f, y + thick - px(1), len * 0.84f, px(1)}, withAlpha(theme::kPinkHi, 0.30f * dark * a), px(0.5f));
+                    rect({x + len * 0.08f, y + thick - px(1), len * 0.84f, px(1)}, withAlpha(theme::kAccentHi, 0.30f * dark * a), px(0.5f));
             }
         }
 
@@ -347,8 +347,8 @@ namespace screens
             if (lights && std::fmod(S.t, 1.6f) < 0.18f)
             {
                 const float bx = beacon.cx(), by = beacon.y - beacon.h * 0.30f - px(1);
-                shadow({bx - px(4), by - px(4), px(8), px(8)}, withAlpha(theme::kPinkHi, 0.6f), px(2.5f), px(4));
-                circle(bx, by, px(1.5f), theme::kPinkHi);
+                shadow({bx - px(4), by - px(4), px(8), px(8)}, withAlpha(theme::kAccentHi, 0.6f), px(2.5f), px(4));
+                circle(bx, by, px(1.5f), theme::kAccentHi);
             }
         }
 
@@ -368,7 +368,7 @@ namespace screens
             gradient({0, top, S.w, reach + px(1)}, withAlpha(theme::kSea, 0), mix(theme::kSea, theme::kNight, 0.45f));
 
             // the sun's light on the water: a soft column and short lines that waver
-            shadow({cx - radius * 0.6f, top, radius * 1.2f, depth * 0.75f}, withAlpha(theme::kPink, 0.10f), radius * 0.3f, radius * 0.5f);
+            shadow({cx - radius * 0.6f, top, radius * 1.2f, depth * 0.75f}, withAlpha(theme::kAccent, 0.10f), radius * 0.3f, radius * 0.5f);
             for (int i = 0; i < 9; ++i)
             {
                 const float fi = float(i);
@@ -378,7 +378,7 @@ namespace screens
                 const float rw = radius * (1.45f - 0.14f * fi) * (0.82f + 0.18f * std::sin(S.t * 1.1f + fi * 1.7f));
                 const float dx = std::sin(S.t * 0.7f + fi * 2.3f) * px(5);
                 rect({cx - rw * 0.5f + dx, std::round(ly), rw, px(2.5f)},
-                     withAlpha(mix(theme::kPinkHi, theme::kPink, fi / 9.0f), 0.34f - 0.032f * fi), px(1.25f));
+                     withAlpha(mix(theme::kAccentHi, theme::kAccent, fi / 9.0f), 0.34f - 0.032f * fi), px(1.25f));
             }
 
             // lines on the water rolling in: close together at the horizon, spreading as they come
@@ -390,13 +390,13 @@ namespace screens
                 u -= std::floor(u);
                 const float ly = top + depth * u * u;
                 const float a = (0.13f * (1 - u) + 0.03f) * smooth(0.0f, 0.06f, u);
-                rect({0, ly, S.w, std::max(1.0f, px(1))}, withAlpha(theme::kPink, a));
+                rect({0, ly, S.w, std::max(1.0f, px(1))}, withAlpha(theme::kAccent, a));
             }
             popClip();
 
             // the horizon, a line of light
-            shadow({0, top - px(2), S.w, px(4)}, withAlpha(theme::kPink, 0.35f), px(3), 0);
-            rect({0, top, S.w, std::max(1.0f, px(1))}, withAlpha(theme::kPink, 0.6f));
+            shadow({0, top - px(2), S.w, px(4)}, withAlpha(theme::kAccent, 0.35f), px(3), 0);
+            rect({0, top, S.w, std::max(1.0f, px(1))}, withAlpha(theme::kAccent, 0.6f));
         }
     }
 

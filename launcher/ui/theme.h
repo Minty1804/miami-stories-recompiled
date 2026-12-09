@@ -1,6 +1,8 @@
-// The look: hot pink for the thing to do, on a deep black (dark) or on white and blush (light); teal for done, amber
-// and red for attention, and nothing else. Which of the two follows Windows' app mode unless the player picks one
-// (Settings). Every colour the UI draws comes from here; sizes are logical units.
+// The look (the player's wish, 2026-12-09: as the game's F2 menu - the Rockstar Games Launcher's black and Rockstar
+// orange): Rockstar orange (#FFAB00, the logo's yellow-orange) for the thing to do, with black on it, on black (dark)
+// or on white and warm greys (light); green for done, yellow and red for attention, and nothing else. Which of the two
+// follows Windows' app mode unless the player picks one (Settings). Every colour the UI draws comes from here; sizes
+// are logical units. The names say what a colour is for (the game's menus do the same, src/ui/ui_theme.h).
 #pragma once
 
 #include "core/math.h"
@@ -21,10 +23,10 @@ namespace theme
         // text
         Color text, dim, faint;
         // signal colours
-        Color pink;   // the primary: the thing to do, the selection
-        Color pinkHi; // its gradients' lighter end
-        Color onPink; // text and marks on pink
-        Color teal, amber, red;
+        Color accent;   // the primary: the thing to do, the selection
+        Color accentHi; // its gradients' lighter end
+        Color onAccent; // text and marks on the accent
+        Color good, warn, bad;
         // what is laid over surfaces at an alpha: hover tints, hairlines, dividers (its own alpha scales them)
         Color ink;
         Color shadow; // its alpha scales every shadow
@@ -41,76 +43,76 @@ namespace theme
     };
 
     inline constexpr Palette kDarkPalette{
-        .night = rgb(0x0A0A0B),
-        .base = rgb(0x101012),
-        .surface = rgb(0x17171A),
-        .surfaceHi = rgb(0x1F1F23),
-        .surfaceTop = rgb(0x2A2A2F),
-        .text = rgb(0xF6F4F5),
-        .dim = rgb(0xA9A5A8),
-        .faint = rgb(0x6E6A6D),
-        .pink = rgb(0xFF2E8B),
-        .pinkHi = rgb(0xFF62A8),
-        .onPink = rgb(0xFFFFFF),
-        .teal = rgb(0x3DDBC6),
-        .amber = rgb(0xF5B544),
-        .red = rgb(0xF26868),
+        .night = rgb(0x000000),
+        .base = rgb(0x0C0C0D),
+        .surface = rgb(0x151517),
+        .surfaceHi = rgb(0x1D1D20),
+        .surfaceTop = rgb(0x2A2A2E),
+        .text = rgb(0xFFFFFF),
+        .dim = rgb(0xA9AAB0),
+        .faint = rgb(0x6C6D73),
+        .accent = rgb(0xFFAB00),
+        .accentHi = rgb(0xFFC23F),
+        .onAccent = rgb(0x000000),
+        .good = rgb(0x5FD982),
+        .warn = rgb(0xF5D547),
+        .bad = rgb(0xFF6A5E),
         .ink = rgb(0xFFFFFF),
         .shadow = rgb(0x000000),
-        .scrim = rgb(0x050405, 180),
-        .errorFill = rgb(0x26131A),
-        .doneFill = rgb(0x12211E),
-        .dangerFill = rgb(0x3A1C25),
-        .dangerFillHi = rgb(0x4A222E),
-        .dangerText = rgb(0xFFC9C9),
-        .logFill = rgb(0x0C0C0E),
-        .well = rgb(0x131315),
-        .wellBottom = rgb(0x0E0E10),
-        .wellGlow = rgb(0x2C0F1F),
-        .wellGlowBottom = rgb(0x210B17),
-        .sky = rgb(0x140A0F),
-        .sea = rgb(0x0F080B),
-        .horizon = rgb(0x3A0E24),
-        .skyline = rgb(0x0B0709),
-        .cloud = rgb(0x1E0B15),
-        .lights = rgb(0xFFB8D6),
-        .contrail = rgb(0xFFC2DA),
+        .scrim = rgb(0x000000, 190),
+        .errorFill = rgb(0x251312),
+        .doneFill = rgb(0x112016),
+        .dangerFill = rgb(0x3A1A17),
+        .dangerFillHi = rgb(0x4A201C),
+        .dangerText = rgb(0xFFB8AF),
+        .logFill = rgb(0x08080A),
+        .well = rgb(0x121214),
+        .wellBottom = rgb(0x0D0D0F),
+        .wellGlow = rgb(0x2A1E05),
+        .wellGlowBottom = rgb(0x1F1604),
+        .sky = rgb(0x110B03),
+        .sea = rgb(0x0B0803),
+        .horizon = rgb(0x3D2406),
+        .skyline = rgb(0x070604),
+        .cloud = rgb(0x1E1507),
+        .lights = rgb(0xFFD58A),
+        .contrail = rgb(0xFFDCA8),
     };
 
     inline constexpr Palette kLightPalette{
-        .night = rgb(0xFFF4F8),
+        .night = rgb(0xF6F5F2),
         .base = rgb(0xFFFFFF),
         .surface = rgb(0xFFFFFF),
-        .surfaceHi = rgb(0xFFF0F6),
-        .surfaceTop = rgb(0xFFE3EE),
-        .text = rgb(0x1C1517),
-        .dim = rgb(0x675F62),
-        .faint = rgb(0x9F9699),
-        .pink = rgb(0xEC1A62),
-        .pinkHi = rgb(0xFF4C84),
-        .onPink = rgb(0xFFFFFF),
-        .teal = rgb(0x0B9C84),
-        .amber = rgb(0xB57700),
-        .red = rgb(0xD6334A),
-        .ink = rgb(0x3A1626, 200),
-        .shadow = rgb(0x8C2457, 85),
-        .scrim = rgb(0xFFF6FA, 160), // light: the content behind washes out
-        .errorFill = rgb(0xFFF0F2),
-        .doneFill = rgb(0xEEF9F6),
-        .dangerFill = rgb(0xFFE4E8),
-        .dangerFillHi = rgb(0xFFD4DB),
+        .surfaceHi = rgb(0xF4F1EA),
+        .surfaceTop = rgb(0xEAE4D8),
+        .text = rgb(0x141414),
+        .dim = rgb(0x5E5D59),
+        .faint = rgb(0x9A9893),
+        .accent = rgb(0xE59400), // a shade darker than the dark palette's: it reads on white
+        .accentHi = rgb(0xFFAB00),
+        .onAccent = rgb(0x000000),
+        .good = rgb(0x15964A),
+        .warn = rgb(0xA87400),
+        .bad = rgb(0xD6334A),
+        .ink = rgb(0x2A1E0A, 200),
+        .shadow = rgb(0x5A3A00, 70),
+        .scrim = rgb(0xF6F5F2, 160), // light: the content behind washes out
+        .errorFill = rgb(0xFFF0F0),
+        .doneFill = rgb(0xEDF8F1),
+        .dangerFill = rgb(0xFFE4E2),
+        .dangerFillHi = rgb(0xFFD5D1),
         .dangerText = rgb(0xB0243A),
-        .logFill = rgb(0xFFFAFC),
+        .logFill = rgb(0xFBFAF7),
         .well = rgb(0xFFFFFF),
-        .wellBottom = rgb(0xFFF8FB),
-        .wellGlow = rgb(0xFFE8F2),
-        .wellGlowBottom = rgb(0xFFDBEA),
-        .sky = rgb(0xFFD9E9),
-        .sea = rgb(0xFFE8F1),
-        .horizon = rgb(0xFFBBD6),
-        .skyline = rgb(0xD9618F),
-        .cloud = rgb(0xFFFAFC),
-        .lights = rgb(0xFFF1F6),
+        .wellBottom = rgb(0xFBF8F1),
+        .wellGlow = rgb(0xFFF2D6),
+        .wellGlowBottom = rgb(0xFFE6B5),
+        .sky = rgb(0xFFE6B8),
+        .sea = rgb(0xFFF1D9),
+        .horizon = rgb(0xFFC766),
+        .skyline = rgb(0xB8740F),
+        .cloud = rgb(0xFFFBF2),
+        .lights = rgb(0xFFF5DC),
         .contrail = rgb(0xFFFFFF),
     };
 
@@ -140,12 +142,12 @@ namespace theme
     inline Color &kText = current.text;
     inline Color &kDim = current.dim;
     inline Color &kFaint = current.faint;
-    inline Color &kPink = current.pink;
-    inline Color &kPinkHi = current.pinkHi;
-    inline Color &kOnPink = current.onPink;
-    inline Color &kTeal = current.teal;
-    inline Color &kAmber = current.amber;
-    inline Color &kRed = current.red;
+    inline Color &kAccent = current.accent;
+    inline Color &kAccentHi = current.accentHi;
+    inline Color &kOnAccent = current.onAccent;
+    inline Color &kGood = current.good;
+    inline Color &kWarn = current.warn;
+    inline Color &kBad = current.bad;
     inline Color &kScrim = current.scrim;
     inline Color &kErrorFill = current.errorFill;
     inline Color &kDoneFill = current.doneFill;
@@ -165,9 +167,9 @@ namespace theme
     inline Color &kLights = current.lights;
     inline Color &kContrail = current.contrail;
 
-    // a tint over a surface (white on dark, a deep pink on light)
+    // a tint over a surface (white on dark, a deep warm brown on light)
     inline Color ink(float a) { return core::withAlpha(current.ink, a * core::alphaOf(current.ink)); }
-    // a shadow's colour at strength a (light mode's are softer and pinker)
+    // a shadow's colour at strength a (light mode's are softer and warmer)
     inline Color shade(float a) { return core::withAlpha(current.shadow, a * core::alphaOf(current.shadow)); }
 
     // type sizes

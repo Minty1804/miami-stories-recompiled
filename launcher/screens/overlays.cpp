@@ -74,7 +74,7 @@ namespace screens
             const fs::path target = launcher::pathFrom(c["path"].str());
             std::vector<std::pair<std::string, Color>> text = {{c["path"].str(), theme::kText}};
             if (!ok)
-                text.push_back({"Because " + c["problem"].str() + ".", theme::kRed});
+                text.push_back({"Because " + c["problem"].str() + ".", theme::kBad});
             else
             {
                 text.push_back({std::string(c["default"].boolean() ? "The default, next to the source. " : "") +
@@ -82,7 +82,7 @@ namespace screens
                                     gigabytes(c["free_bytes"].num()) + " free on that drive.",
                                 0});
                 for (size_t i = 0; i < c["warnings"].size(); ++i)
-                    text.push_back({c["warnings"][i].str(), theme::kAmber});
+                    text.push_back({c["warnings"][i].str(), theme::kWarn});
                 if (!current)
                 {
                     std::error_code ec;

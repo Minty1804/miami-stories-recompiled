@@ -164,7 +164,7 @@ namespace vcs::mods
             fs::create_directories(g_root, ec);
             std::ofstream out(iniPath());
             out << ";\n"
-                   ";           Mod Loader Folder Config File - GTA: Vice City Stories (native port)\n"
+                   ";           Mod Loader Folder Config File - Miami Stories\n"
                    ";           PC GTA's Mod Loader format. F2 > Mods changes the priorities here; this file can be edited too\n"
                    ";           (F2 > Mods > Rescan reads it again).\n"
                    ";\n"

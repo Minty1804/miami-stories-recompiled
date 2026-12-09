@@ -29,7 +29,7 @@ namespace ui
             if (amount <= 0.01f)
                 return;
             const float g = px(3);
-            outline({r.x - g, r.y - g, r.w + 2 * g, r.h + 2 * g}, withAlpha(theme::kPink, 0.85f * amount), px(2),
+            outline({r.x - g, r.y - g, r.w + 2 * g, r.h + 2 * g}, withAlpha(theme::kAccent, 0.85f * amount), px(2),
                     radius + g);
         }
 
@@ -101,7 +101,7 @@ namespace ui
 
     namespace
     {
-        // a button's badge: small capitals on solid pink
+        // a button's badge: small capitals on solid orange
         constexpr float kBadgeText = 10.5f;
         float badgeWidth(std::string_view badge)
         {
@@ -110,9 +110,9 @@ namespace ui
         void drawBadge(float x, float cy, std::string_view badge)
         {
             const Rect r{x, std::round(cy - px(9)), badgeWidth(badge), px(18)};
-            shadow(r.offset(0, px(2)), withAlpha(theme::kPink, 0.35f), px(4), r.h * 0.5f);
-            gradient(r, theme::kPinkHi, theme::kPink, r.h * 0.5f);
-            drawText(kFontSemibold, px(kBadgeText), r.x + px(7), centredBaseline(kFontSemibold, px(kBadgeText), r), theme::kOnPink, badge);
+            shadow(r.offset(0, px(2)), withAlpha(theme::kAccent, 0.35f), px(4), r.h * 0.5f);
+            gradient(r, theme::kAccentHi, theme::kAccent, r.h * 0.5f);
+            drawText(kFontSemibold, px(kBadgeText), r.x + px(7), centredBaseline(kFontSemibold, px(kBadgeText), r), theme::kOnAccent, badge);
         }
     }
 
@@ -139,12 +139,12 @@ namespace ui
         switch (style)
         {
         case ButtonStyle::Primary:
-            shadow(box.offset(0, px(6)), withAlpha(theme::kPink, 0.22f + 0.30f * w.hover), px(14 + 6 * w.hover), radius);
-            gradient(box, mix(theme::kPink, rgb(0xFFFFFF), 0.10f * w.hover), mix(theme::kPinkHi, rgb(0xFFFFFF), 0.10f * w.hover),
+            shadow(box.offset(0, px(6)), withAlpha(theme::kAccent, 0.22f + 0.30f * w.hover), px(14 + 6 * w.hover), radius);
+            gradient(box, mix(theme::kAccent, rgb(0xFFFFFF), 0.10f * w.hover), mix(theme::kAccentHi, rgb(0xFFFFFF), 0.10f * w.hover),
                      radius, Gradient::Horizontal);
             // a highlight along the top edge: light from above
             gradient({box.x, box.y, box.w, box.h * 0.5f}, rgb(0xFFFFFF, 40), rgb(0xFFFFFF, 0), {radius, radius, 0, 0});
-            textColor = theme::kOnPink;
+            textColor = theme::kOnAccent;
             break;
         case ButtonStyle::Secondary:
             rectEx(box, mix(theme::kSurfaceHi, theme::kSurfaceTop, w.hover), mix(theme::kSurfaceHi, theme::kSurfaceTop, w.hover * 0.6f),
@@ -156,7 +156,7 @@ namespace ui
             break;
         case ButtonStyle::Danger:
             rectEx(box, mix(theme::kDangerFill, theme::kDangerFillHi, w.hover), mix(theme::kDangerFill, theme::kDangerFillHi, w.hover), radius,
-                   withAlpha(theme::kRed, 0.35f), hairline());
+                   withAlpha(theme::kBad, 0.35f), hairline());
             textColor = mix(theme::kDangerText, theme::kText, 0.6f * w.hover);
             break;
         }
@@ -202,10 +202,10 @@ namespace ui
         const float radius = px(theme::kRadiusSmall + 1);
         render::pushOpacity(enabled ? 1.0f : 0.5f);
         rectEx(r, theme::kBase, theme::kBase, radius, theme::ink(0.06f), hairline());
-        // the thumb slides on a spring to the chosen segment
+        // the thumb, orange as the game's F2 menu has it, slides on a spring to the chosen segment
         const Rect thumb = Rect{r.x + w.spring.value * seg, r.y, seg, r.h}.inset(px(3));
         shadow(thumb.offset(0, px(2)), theme::shade(0.67f), px(6), radius - px(3));
-        rectEx(thumb, theme::kSurfaceTop, theme::kSurfaceHi, radius - px(3), theme::ink(0.08f), hairline());
+        rectEx(thumb, theme::kAccentHi, theme::kAccent, radius - px(3), theme::ink(0.08f), hairline());
         bool changed = false;
         for (int i = 0; i < n; ++i)
         {
@@ -217,7 +217,7 @@ namespace ui
                 changed = true;
             }
             const float near = core::clamp01(1.0f - std::fabs(w.spring.value - float(i)));
-            const Color c = mix(mix(theme::kFaint, theme::kDim, in.w->hover), theme::kText, near);
+            const Color c = mix(mix(theme::kFaint, theme::kDim, in.w->hover), theme::kOnAccent, near);
             label(kFontSemibold, px(theme::kSmall), cell.inset(px(8), 0), c, options[size_t(i)], Align::Centre);
             focusRing(cell.inset(px(2)), in.w->focus, radius);
         }
@@ -237,7 +237,7 @@ namespace ui
         spring(w.spring, value ? 1.0f : 0.0f, 500, 0.7f);
         const float t = core::clamp01(w.spring.value);
         const Rect track = centred(r, px(38), px(22)).offset(r.w * 0.5f - px(19), 0);
-        rectEx(track, mix(theme::kSurfaceTop, theme::kPink, t), mix(theme::kSurfaceTop, theme::kPinkHi, t), track.h * 0.5f,
+        rectEx(track, mix(theme::kSurfaceTop, theme::kAccent, t), mix(theme::kSurfaceTop, theme::kAccentHi, t), track.h * 0.5f,
                theme::ink(0.08f * (1 - t)), hairline());
         const float knob = px(16) * (1.0f + 0.12f * w.press);
         const float kx = track.x + px(3) + knob * 0.5f + w.spring.value * (track.w - px(6) - knob);
@@ -258,11 +258,11 @@ namespace ui
         rect(r, theme::ink(0.035f * w.hover + 0.03f * core::clamp01(w.spring.value)), px(10));
         const float cx = r.x + px(22), cy = r.y + px(detail.empty() ? 0 : 0) + r.h * 0.5f;
         const float ring = px(9);
-        outline({cx - ring, cy - ring, ring * 2, ring * 2}, mix(theme::kFaint, theme::kPink, core::clamp01(w.spring.value)),
+        outline({cx - ring, cy - ring, ring * 2, ring * 2}, mix(theme::kFaint, theme::kAccent, core::clamp01(w.spring.value)),
                 px(1.6f), ring);
         const float dot = px(4.5f) * std::max(0.0f, w.spring.value);
         if (dot > 0.2f)
-            circle(cx, cy, dot, theme::kPink);
+            circle(cx, cy, dot, theme::kAccent);
         const float tx = r.x + px(44);
         if (detail.empty())
             label(kFontBody, px(theme::kBody), {tx, r.y, r.right() - tx - px(12), r.h}, theme::kText, title);
@@ -356,21 +356,21 @@ namespace ui
                 spinner(cx, cy, rr - px(1), theme::kDim, px(1.8f));
                 break;
             case Status::Running:
-                circle(cx, cy, rr, withAlpha(theme::kPink, 0.14f));
-                spinner(cx, cy, rr - px(1), theme::kPink, px(2));
+                circle(cx, cy, rr, withAlpha(theme::kAccent, 0.14f));
+                spinner(cx, cy, rr - px(1), theme::kAccent, px(2));
                 break;
             case Status::Good:
-                circle(cx, cy, rr, withAlpha(theme::kTeal, 0.16f));
-                checkMark(cx, cy, rr * 1.15f, theme::kTeal, px(2), core::clamp01((appear - 0.15f) / 0.85f));
+                circle(cx, cy, rr, withAlpha(theme::kGood, 0.16f));
+                checkMark(cx, cy, rr * 1.15f, theme::kGood, px(2), core::clamp01((appear - 0.15f) / 0.85f));
                 break;
             case Status::Warning:
-                circle(cx, cy, rr, withAlpha(theme::kAmber, 0.16f));
-                line(cx, cy - rr * 0.42f, cx, cy + rr * 0.08f, px(2.2f), theme::kAmber);
-                circle(cx, cy + rr * 0.40f, px(1.4f), theme::kAmber);
+                circle(cx, cy, rr, withAlpha(theme::kWarn, 0.16f));
+                line(cx, cy - rr * 0.42f, cx, cy + rr * 0.08f, px(2.2f), theme::kWarn);
+                circle(cx, cy + rr * 0.40f, px(1.4f), theme::kWarn);
                 break;
             case Status::Failed:
-                circle(cx, cy, rr, withAlpha(theme::kRed, 0.16f));
-                crossMark(cx, cy, rr * 1.2f, theme::kRed, px(2), core::clamp01((appear - 0.15f) / 0.85f));
+                circle(cx, cy, rr, withAlpha(theme::kBad, 0.16f));
+                crossMark(cx, cy, rr * 1.2f, theme::kBad, px(2), core::clamp01((appear - 0.15f) / 0.85f));
                 break;
             case Status::Missing:
             {
@@ -604,7 +604,7 @@ namespace ui
             // the tools' own tags a little brighter, errors red
             const bool error = line.find("error") != std::string::npos || line.find("ERROR") != std::string::npos ||
                                line.find("FAILED") != std::string::npos;
-            const Color c = error ? theme::kRed : line.rfind("[", 0) == 0 ? theme::kDim : theme::kFaint;
+            const Color c = error ? theme::kBad : line.rfind("[", 0) == 0 ? theme::kDim : theme::kFaint;
             // monospace: only the characters that fit are drawn (the clip takes the last one's overhang)
             const size_t fits = size_t(view.w / std::max(1.0f, measure(kFontMono, size, "M"))) + 2;
             drawText(kFontMono, size, view.x, y + std::floor((step + m.ascent - m.descent) * 0.5f), c,

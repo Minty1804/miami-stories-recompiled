@@ -5,6 +5,8 @@
 
 #include "platform/platform.h"
 
+#include <cmath>
+
 namespace screens
 {
     using namespace render;
@@ -17,18 +19,14 @@ namespace screens
     {
         void logo(float cx, float cy, float r)
         {
-            // the icon's sun, small: a gradient disc cut by two stripes, over a sea line
-            const Rect disc{cx - r, cy - r, r * 2, r * 2};
-            const float cut1 = cy + r * 0.18f, cut2 = cy + r * 0.48f;
-            pushClip({disc.x, disc.y, disc.w, cut1 - disc.y});
-            gradient(disc, theme::kPinkHi, theme::kPink, r);
-            popClip();
-            pushClip({disc.x, cut1 + r * 0.12f, disc.w, cut2 - cut1 - r * 0.12f});
-            gradient(disc, theme::kPinkHi, theme::kPink, r);
-            popClip();
-            pushClip({disc.x, cut2 + r * 0.16f, disc.w, r});
-            gradient(disc, theme::kPinkHi, theme::kPink, r);
-            popClip();
+            // the fork's mark, as the game's F2 menu draws it: its initials in black on an orange tile
+            const Rect tile{cx - r, cy - r, r * 2, r * 2};
+            rect(tile, theme::kAccent, r * 0.42f);
+            const float size = r * 0.95f;
+            const FontMetrics m = metrics(kFontSemibold, size);
+            const float w = measure(kFontSemibold, size, "MS");
+            drawText(kFontSemibold, size, std::round(cx - w * 0.5f), std::floor(cy + (m.ascent - m.descent) * 0.5f + 0.5f),
+                     theme::kOnAccent, "MS");
         }
 
         bool windowButton(std::string_view idLabel, char32_t icon, Rect r, bool close)
@@ -60,10 +58,10 @@ namespace screens
             if (dot)
             {
                 circle(r.x + px(25), r.cy() - px(6), px(3.5f), theme::kNight);
-                circle(r.x + px(25), r.cy() - px(6), px(2.5f), theme::kPink);
+                circle(r.x + px(25), r.cy() - px(6), px(2.5f), theme::kAccent);
             }
             if (w.focus > 0.01f)
-                outline(pillRect.inset(-px(2)), withAlpha(theme::kPink, w.focus * 0.85f), px(2), px(9));
+                outline(pillRect.inset(-px(2)), withAlpha(theme::kAccent, w.focus * 0.85f), px(2), px(9));
             return in.clicked;
         }
     }
@@ -90,8 +88,8 @@ namespace screens
 #else
         core::cutLeft(left, px(16));
 #endif
-        logo(left.x + px(9), bar.cy(), px(8));
-        core::cutLeft(left, px(28));
+        logo(left.x + px(10), bar.cy(), px(10));
+        core::cutLeft(left, px(30));
         const float nameW = measure(kFontSemibold, px(12.5f), "Miami Stories");
         label(kFontSemibold, px(12.5f), {left.x, bar.y, nameW + px(2), h}, focused ? theme::kText : theme::kDim, "Miami Stories");
         label(kFontBody, px(12.5f), {left.x + nameW + px(8), bar.y, px(200), h}, theme::kFaint,

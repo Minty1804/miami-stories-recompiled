@@ -2422,3 +2422,13 @@ player chose bright, the look the game has most of the time. Always on, as a fix
   "Name (detail)" shows as the heading NAME with the detail as a caption, for the same reason.
 - **The help stays in one fixed panel** rather than a line under every row (as Ignition has): the help texts run to
   several sentences, and the fixed panel is what keeps rows from moving under the mouse (Menu v2).
+- **The launcher in the F2 menu's colours** (the player's wish, the same day): its palette is the menu's - black,
+  Rockstar orange with black on it, green / yellow / red for state - and its colour names say what they are for, as
+  the menu's do. Its layout stayed: it was already a dark launcher of cards and sheets, and the player asked for it to
+  match the menu, which colour, the orange segmented thumb and the mark do. Home's synthwave sunset became an orange
+  one, and the icons (`make_icon.py`) with it.
+- **"GTA: Vice City Stories" reads "Miami Stories" in the launcher and the menus** (the player's wish), the disc's
+  checks and help included - the disc is still named by its serial, SLUS-21590, so nobody mistakes which one. What
+  stays: the README's and the docs' descriptions of what the port is, the legal line in Help (Grand Theft Auto is
+  Rockstar Games' / Take-Two's), Vice City as the city's name, and `*Vice City Stories*.iso`, the pattern that finds a
+  player's disc image by its file name.

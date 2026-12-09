@@ -961,7 +961,7 @@ namespace
         vcs::IsoEntry entry;
         if (!iso.find(kElfName, entry))
         {
-            error = std::string(kElfName) + " not found: this is not GTA: Vice City Stories (USA)";
+            error = std::string(kElfName) + " not found: this is not the Miami Stories disc (USA, SLUS-21590)";
             return vcs::disc::kExitWrongDisc;
         }
         std::vector<uint8_t> elf(entry.size);
@@ -1028,7 +1028,7 @@ int main(int argc, char *argv[])
         const fs::path isoPath = locateIso(argc, argv);
         if (isoPath.empty())
         {
-            std::cerr << "No disc image found. Pass your Vice City Stories (USA) .iso as the first argument,\n"
+            std::cerr << "No disc image found. Pass your Miami Stories (USA) .iso as the first argument,\n"
                          "put iso=<path> in vcs.ini next to vcs.exe, or place the .iso next to vcs.exe."
                       << std::endl;
             return vcs::disc::kExitNoDisc;

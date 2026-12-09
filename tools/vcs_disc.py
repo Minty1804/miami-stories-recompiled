@@ -121,7 +121,7 @@ def check(iso):
     if boot.upper() != ELF_NAME:
         other = OTHER_RELEASES.get(boot.upper())
         return {"ok": False, "code": "other_release", "boot": boot,
-                "message": "this disc is %s (%s). Only GTA: Vice City Stories for the USA (SLUS-21590) is supported" % (other or "another game", boot)}
+                "message": "this disc is %s (%s). Only Miami Stories for the USA (SLUS-21590) is supported" % (other or "another game", boot)}
     rec = img.find(ELF_NAME)
     if not rec:
         return {"ok": False, "code": "not_ps2", "boot": boot, "message": ELF_NAME + " missing from the image (a damaged copy?)"}
@@ -129,8 +129,8 @@ def check(iso):
     if sha1 not in KNOWN_BUILDS:
         return {"ok": False, "code": "unsupported_build", "boot": boot, "sha1": sha1,
                 "message": "unsupported build of the executable (sha1 %s): a modified or damaged copy?" % sha1}
-    return {"ok": True, "code": "ok", "boot": boot, "sha1": sha1, "title": "GTA: Vice City Stories - " + KNOWN_BUILDS[sha1],
-            "message": "GTA: Vice City Stories - " + KNOWN_BUILDS[sha1]}
+    return {"ok": True, "code": "ok", "boot": boot, "sha1": sha1, "title": "Miami Stories - " + KNOWN_BUILDS[sha1],
+            "message": "Miami Stories - " + KNOWN_BUILDS[sha1]}
 
 
 def cmd_check(iso, as_json=False):
@@ -144,7 +144,7 @@ def cmd_info(iso):
     print("volume:", img.volume_id)
     rec = img.find(ELF_NAME)
     if not rec:
-        sys.exit("error: %s not found on disc - is this GTA: Vice City Stories (USA)?" % ELF_NAME)
+        sys.exit("error: %s not found on disc - is this the Miami Stories disc (USA, SLUS-21590)?" % ELF_NAME)
     sha1 = hashlib.sha1(img.read_file(rec)).hexdigest()
     print("elf:", ELF_NAME, "lba", rec["lba"], "size", rec["size"])
     print("sha1:", sha1, "->", KNOWN_BUILDS.get(sha1, "UNKNOWN BUILD (unsupported)"))
@@ -168,7 +168,7 @@ def cmd_elf(iso, out):
     img = IsoImage(iso)
     rec = img.find(ELF_NAME)
     if not rec:
-        sys.exit("error: %s not found on disc - is this GTA: Vice City Stories (USA)?" % ELF_NAME)
+        sys.exit("error: %s not found on disc - is this the Miami Stories disc (USA, SLUS-21590)?" % ELF_NAME)
     data = img.read_file(rec)
     sha1 = hashlib.sha1(data).hexdigest()
     if sha1 not in KNOWN_BUILDS:

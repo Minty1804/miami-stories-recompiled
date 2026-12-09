@@ -289,7 +289,7 @@ def app_dir(stage, launcher, version):
     os.chmod(os.path.join(stage, "usr", "bin", "VCSLauncher"), 0o755)
     os.symlink("usr/bin/VCSLauncher", os.path.join(stage, "AppRun"))
     with open(os.path.join(stage, APP_ID + ".desktop"), "w", encoding="utf-8") as f:
-        f.write("[Desktop Entry]\nType=Application\nName=GTA: Vice City Stories\n"
+        f.write("[Desktop Entry]\nType=Application\nName=Miami Stories Recompiled\n"
                 "Comment=The PS2 classic, recompiled for this PC: build it from your disc and play\n"
                 "Exec=VCSLauncher\nIcon=%s\nCategories=Game;\nTerminal=false\nStartupWMClass=VCSLauncher\n"
                 "X-AppImage-Version=%s\n" % (APP_ID, version))

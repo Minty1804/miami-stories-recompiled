@@ -67,7 +67,7 @@ namespace launcher
             const char *what = vcs::disc::describeOtherRelease(upper);
             return fail("other_release",
                         std::string("this disc is ") + (*what ? what : "another game") + " (" + boot +
-                            "). Only GTA: Vice City Stories for the USA (SLUS-21590) is supported",
+                            "). Only Miami Stories for the USA (SLUS-21590) is supported",
                         boot);
         }
         vcs::IsoEntry elf;

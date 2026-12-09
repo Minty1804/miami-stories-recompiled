@@ -76,19 +76,19 @@ namespace screens
         for (int i = 0; i < 4; ++i)
         {
             const char *tags[] = {"VERIFIED", "NEEDS AN UPDATE", "CHOSEN", "NOT FOUND"};
-            const Color colors[] = {theme::kTeal, theme::kAmber, theme::kPink, theme::kRed};
+            const Color colors[] = {theme::kGood, theme::kWarn, theme::kAccent, theme::kBad};
             const float pxs = x + px(600) + float(i % 2) * px(150);
             ui::pill({pxs, y + float(i / 2) * px(30), ui::pillWidth(tags[i]), px(22)}, tags[i], colors[i]);
         }
         y += px(78);
 
         title("PROGRESS");
-        ui::progressBar(ui::id("#g-bar"), {x, y, px(420), px(8)}, 0.62f, theme::kPink, theme::kPinkHi);
-        ui::progressBar(ui::id("#g-bar2"), {x + px(460), y, px(300), px(8)}, -1, theme::kPink, theme::kPinkHi);
+        ui::progressBar(ui::id("#g-bar"), {x, y, px(420), px(8)}, 0.62f, theme::kAccent, theme::kAccentHi);
+        ui::progressBar(ui::id("#g-bar2"), {x + px(460), y, px(300), px(8)}, -1, theme::kAccent, theme::kAccentHi);
         y += px(26);
         const int pct = int(ui::state.time * 7) % 100;
         ui::rollingNumber(ui::id("#g-num"), kFontDisplay, px(48), x, y + px(44), theme::kText, pct);
-        ui::spinner(x + px(160), y + px(28), px(12), theme::kPink, px(2.4f));
+        ui::spinner(x + px(160), y + px(28), px(12), theme::kAccent, px(2.4f));
         y += px(72);
 
         title("CARD AND LOG");

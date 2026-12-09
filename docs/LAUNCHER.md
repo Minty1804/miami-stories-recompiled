@@ -97,11 +97,11 @@ One window with a title bar the launcher draws itself, and always one of three m
 motion is (2026-11-01, the user's "rethink everything"; before, a sidebar of pages - DECISIONS.md 2026-11-01).
 
 - **Setup** (`launcher/screens/setup.cpp`), until the game can be played: a rail of the four steps (Folder, Disc,
-  Build tools, Game: their titles in Pricedown when installed, each with a line under it) whose line fills in teal as
-  they are done, and one step at a time below it in a large card - a pink label, a title, a line of explanation, the
-  step, its state as a badge in the card's top right corner, and a footer whose primary (hot pink) button is the
+  Build tools, Game: their titles in Pricedown when installed, each with a line under it) whose line fills in green as
+  they are done, and one step at a time below it in a large card - an orange label, a title, a line of explanation, the
+  step, its state as a badge in the card's top right corner, and a footer whose primary (orange) button is the
   step's next thing. A step that turns good plays its check (a stroke that draws itself), holds 0.9 s, and the next
-  slides in from the side it comes from. Behind the step shown sits a solid pink box, as in Vice City's menus: each
+  slides in from the side it comes from. Behind the step shown sits a solid orange box, as in Vice City's menus: each
   step's is a quadrilateral of its own (its corners set off the step's text, each differently), and going to another
   step carries the box there while its corners blend from the old shape into the new one (`render::quad`, a filled
   convex quadrilateral). Any step can be looked at from the
@@ -116,7 +116,7 @@ motion is (2026-11-01, the user's "rethink everything"; before, a sidebar of pag
   wavers - drawn at 30 frames a second (15 unfocused), only while Home shows, never while the game runs, and still with
   reduce motion on. In front of it,
   one big button for what's next (Play, or Check again when the check failed; with an update ready Play stays and a
-  smaller *Update the build* sits under it with a pink NEW badge, why in its tooltip - offered, never forced), what was built under it ("Built 2 days ago ·
+  smaller *Update the build* sits under it with an orange NEW badge, why in its tooltip - offered, never forced), what was built under it ("Built 2 days ago ·
   Standard · AVX2"), and three cards along the bottom: Setup (opens it at any step), Saves, Updates. While the game runs
   the button is a "Playing · 12:34" panel (redrawn once a second, never continuously); a non-zero exit becomes a red
   card with `gameExitText()` and the log.
@@ -136,16 +136,19 @@ motion is (2026-11-01, the user's "rethink everything"; before, a sidebar of pag
   stands still. Off until the player turns it on (`reduce_motion` in launcher.ini). Windows' "Animate controls and
   elements inside windows" has no say: it is off on many PCs tuned for speed - the dev machine's too - and first made
   the launcher snap, then (as the starting value) made new installs start with reduce motion on (2026-11-01).
-- Light and dark (`ui/theme.h`): hot pink is the primary colour - the thing to do, the selection - on a deep black
-  (dark) or on white and blush pink (light); teal only for done, amber and red only for attention, no purple. *Appearance*
+- Light and dark (`ui/theme.h`): Rockstar orange (#FFAB00, black on it) is the primary colour - the thing to do, the
+  selection, the chosen segment - on black (dark) or on white and warm greys (light); green only for done, yellow and red
+  only for attention. The same colours as the game's F2 menu (2026-12-09, the player's wish: the Rockstar Games
+  Launcher's look; until then hot pink on black or blush), the names by use (`kAccent`, `kGood`, `kWarn`, `kBad`). The
+  title bar carries the fork's mark as F2 does: *MS* in black on an orange tile. *Appearance*
   in Settings: System (the default: Windows' app mode, `AppsUseLightTheme`, followed live on `WM_SETTINGCHANGE`), Light
   or Dark (`theme=` in launcher.ini). Every colour is a field of a palette; the two palettes crossfade over a quarter
   of a second when the choice or Windows' mode changes, and the window's own frame (DWM dark mode, Windows 11's border)
   switches with them. The icon (`launcher/make_icon.py`, which writes `launcher.ico`) is Home's backdrop in a rounded square: the
-  striped sun behind the beach's towers, the horizon's line and the sun on the sea, in the dark palette. Each size is
+  striped orange sun behind the beach's towers, the horizon's line and the sun on the sea, in the dark palette. Each size is
   drawn for itself: 16 and 20 px only the sun, its stripes and the sea; towers from 24 px; up to 64 px every edge and
   stripe on whole pixels; lit windows and stars only at 256. The same script draws vcs.exe's icon (`src/vcs.ico`): the
-  scene by day - a white sky, an orange-to-pink sun, rose towers, no stars - so the game and the launcher don't look
+  scene by day - a white sky, a golden sun, dark amber towers, no stars - so the game and the launcher don't look
   alike in Explorer or on the taskbar.
 - The first frame: the last doctor answer (`build/launcher_state.json`) gives the right mode at once; while this run's
   check is out, only "fine" is believed (anything else shows as checking) and the big button waits.

@@ -33,7 +33,7 @@ namespace screens
             ui::label(kFontBody, px(theme::kSmall), {box.x + px(60), box.y + px(40), box.w - px(80), px(20)}, theme::kDim, line);
             drawIcon(kFontIcons, px(11), box.right() - px(22), box.y + px(36), withAlpha(theme::kDim, 0.4f + 0.6f * w.hover), theme::icon::kChevronRight);
             if (w.focus > 0.01f)
-                outline(box.inset(-px(3)), withAlpha(theme::kPink, w.focus), px(2), px(theme::kRadius + 3));
+                outline(box.inset(-px(3)), withAlpha(theme::kAccent, w.focus), px(2), px(theme::kRadius + 3));
             return in.clicked;
         }
 
@@ -41,10 +41,10 @@ namespace screens
         // while the game plays, never continuously (the game wants the GPU)
         void playing(App &app, Rect r)
         {
-            rectEx(r, withAlpha(theme::kPink, 0.12f), withAlpha(theme::kPink, 0.08f), px(14), withAlpha(theme::kPink, 0.35f), ui::hairline());
+            rectEx(r, withAlpha(theme::kAccent, 0.12f), withAlpha(theme::kAccent, 0.08f), px(14), withAlpha(theme::kAccent, 0.35f), ui::hairline());
             const float cx = r.x + px(28), cy = r.cy();
-            shadow({cx - px(5), cy - px(5), px(10), px(10)}, withAlpha(theme::kPink, 0.6f), px(4), px(5));
-            circle(cx, cy, px(5), theme::kPink);
+            shadow({cx - px(5), cy - px(5), px(10), px(10)}, withAlpha(theme::kAccent, 0.6f), px(4), px(5));
+            circle(cx, cy, px(5), theme::kAccent);
             const double played = ui::state.wall - app.gameStart;
             ui::label(kFontSemibold, px(17), {r.x + px(48), r.y, r.w - px(56), r.h}, theme::kText, "Playing  \xC2\xB7  " + duration(played));
         }
@@ -59,7 +59,7 @@ namespace screens
         float y = r.y + std::max(px(40), r.h * 0.17f);
 
         pushReveal(since, 0);
-        ui::eyebrow(left, y, theme::kPink, "GRAND THEFT AUTO: VICE CITY STORIES");
+        ui::eyebrow(left, y, theme::kAccent, "RECOMPILED");
         popReveal();
         y += px(24);
         pushReveal(since, 1);
@@ -69,13 +69,13 @@ namespace screens
             const FontMetrics m = metrics(kFontBrand, size);
             // a soft glow under the name
             shadow({left, y + m.ascent * 0.35f, measure(kFontBrand, size, "Miami Stories"), m.ascent * 0.6f},
-                   withAlpha(theme::kPink, 0.16f), px(26), px(10));
+                   withAlpha(theme::kAccent, 0.16f), px(26), px(10));
             drawText(kFontBrand, size, left - px(2), y + m.ascent, theme::kText, "Miami Stories");
             y += m.ascent + m.descent + px(4);
         }
         popReveal();
         pushReveal(since, 2);
-        ui::label(kFontBody, px(16), {left, y, colW, px(26)}, theme::kDim, "Recompiled: the PS2 classic, native on this PC.");
+        ui::label(kFontBody, px(16), {left, y, colW, px(26)}, theme::kDim, "The PS2 classic, native on this PC.");
         popReveal();
         y += px(48);
 
@@ -116,7 +116,7 @@ namespace screens
             if (primary || (platform::input.key(platform::kKeyEnter) && !ui::state.focusVisible && ui::inputAllowed()))
                 app.refresh();
             below = "The check of this PC gave no answer.";
-            belowColor = theme::kRed;
+            belowColor = theme::kBad;
         }
         else if (next == "build")
         {
@@ -164,7 +164,7 @@ namespace screens
             const std::string text = app.gameExitText();
             const float h = ui::paragraphHeight(kFontBody, px(theme::kBody), colW - px(40), text) + px(70);
             const Rect box{left, y, colW, h};
-            ui::card(box, theme::kErrorFill, theme::kRed);
+            ui::card(box, theme::kErrorFill, theme::kBad);
             ui::paragraph(kFontBody, px(theme::kBody), {box.x + px(22), box.y + px(16), box.w - px(40), 0}, theme::kText, text);
             float bx = box.x + px(16);
             const float by = box.bottom() - px(44);
@@ -181,7 +181,7 @@ namespace screens
             pushReveal(since, 4);
             const float h = std::min(px(160), ui::paragraphHeight(kFontMono, px(12), colW - px(40), app.doctorError, 1.4f) + px(32));
             const Rect box{left, y, colW, h};
-            ui::card(box, theme::kErrorFill, theme::kRed);
+            ui::card(box, theme::kErrorFill, theme::kBad);
             render::pushClip(box.inset(px(4)));
             ui::paragraph(kFontMono, px(12), {box.x + px(22), box.y + px(16), box.w - px(40), 0}, theme::kDim, app.doctorError, 1.4f);
             render::popClip();
@@ -203,7 +203,7 @@ namespace screens
                 good += stepStatus(app, i) == ui::Status::Good ? 1 : 0;
             const std::string line = good == kStepCount ? "Everything is ready" : std::to_string(good) + " of 4 steps ready  \xC2\xB7  " + gameLine(app);
             if (glassCard("#card-setup", {strip.x, strip.y, cw, cardsH}, theme::icon::kRepair,
-                          status == ui::Status::Good ? theme::kTeal : theme::kAmber, "Setup", line))
+                          status == ui::Status::Good ? theme::kGood : theme::kWarn, "Setup", line))
                 openSetup(-1);
         }
         popReveal();
@@ -212,7 +212,7 @@ namespace screens
             std::string line = "Your memory card, backed up on demand";
             if (app.backups.size())
                 line = "Last backup " + app.backups[0]["name"].str();
-            if (glassCard("#card-saves", {strip.x + cw + gap, strip.y, cw, cardsH}, theme::icon::kSave, theme::kPink, "Saves", line))
+            if (glassCard("#card-saves", {strip.x + cw + gap, strip.y, cw, cardsH}, theme::icon::kSave, theme::kAccent, "Saves", line))
                 openSheet(Sheet::Saves);
         }
         popReveal();
@@ -225,7 +225,7 @@ namespace screens
                                                : "Version " + app.sourceVersion;
             if (glassCard("#card-updates", {strip.x + 2 * (cw + gap), strip.y, cw, cardsH},
                           installed ? theme::icon::kRefresh : newer ? theme::icon::kDownload : theme::icon::kSync,
-                          installed ? theme::kTeal : newer ? theme::kPink : theme::kDim,
+                          installed ? theme::kGood : newer ? theme::kAccent : theme::kDim,
                           installed ? "Restart to finish" : newer ? "Update available" : "Updates", line))
                 openSheet(Sheet::Settings);
         }

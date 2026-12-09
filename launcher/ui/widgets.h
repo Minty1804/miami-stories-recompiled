@@ -14,7 +14,7 @@ namespace ui
 {
     enum class ButtonStyle
     {
-        Primary,   // the hot pink gradient: the one thing to do next
+        Primary,   // the orange gradient: the one thing to do next
         Secondary, // a raised control
         Ghost,     // text until hovered
         Danger,
@@ -36,7 +36,7 @@ namespace ui
     void eyebrow(float x, float y, Color color, std::string_view text);
 
     // ---- controls -------------------------------------------------------------------------------------------------
-    // badge: a small solid pink tag after the label ("NEW"), counted in the width
+    // badge: a small solid orange tag after the label ("NEW"), counted in the width
     float buttonWidth(std::string_view label, char32_t icon = 0, float size = 0, render::Font font = render::kFontSemibold,
                       std::string_view badge = {});
     bool button(std::string_view label, Rect r, ButtonStyle style = ButtonStyle::Secondary, char32_t icon = 0,

@@ -76,14 +76,14 @@ namespace screens
             y += ui::paragraph(kFontBody, px(theme::kBody), {r.x, y, std::min(r.w, px(640)), 0}, color, text) + px(6);
         }
 
-        // a card inside the step for something that needs a look (amber) or is wrong (red)
+        // a card inside the step for something that needs a look (yellow) or is wrong (red)
         void callout(Rect r, float &y, Color color, std::string_view title, std::string_view body)
         {
             const float textW = r.w - px(56);
             const float h = px(18) + px(22) + ui::paragraphHeight(kFontBody, px(theme::kBody), textW, body) + px(16);
             const Rect box{r.x, y, r.w, h};
             rectEx(box, withAlpha(color, 0.08f), withAlpha(color, 0.05f), px(10), withAlpha(color, 0.25f), ui::hairline());
-            drawIcon(kFontIcons, px(15), box.x + px(24), box.y + px(28), color, color == theme::kRed ? theme::icon::kCancel : theme::icon::kWarning);
+            drawIcon(kFontIcons, px(15), box.x + px(24), box.y + px(28), color, color == theme::kBad ? theme::icon::kCancel : theme::icon::kWarning);
             ui::label(kFontSemibold, px(theme::kBody), {box.x + px(44), box.y + px(16), textW, px(22)}, theme::kText, title);
             ui::paragraph(kFontBody, px(theme::kBody), {box.x + px(44), box.y + px(40), textW, 0}, theme::kDim, body);
             y += h + px(12);
@@ -91,7 +91,7 @@ namespace screens
 
         void checkFailed(App &app, Rect r, float &y)
         {
-            callout(r, y, theme::kRed, "Couldn't check", app.doctorError);
+            callout(r, y, theme::kBad, "Couldn't check", app.doctorError);
             if (ui::button(app.doctorRunning ? "Checking..." : "Check again", {r.x, y, ui::buttonWidth("Check again", theme::icon::kRefresh), px(38)},
                            ButtonStyle::Secondary, theme::icon::kRefresh, !app.doctorRunning))
                 app.refresh();
@@ -121,7 +121,7 @@ namespace screens
                 return 0;
             }
             float y = body.y;
-            y = header({body.x, y, body.w, 0}, "STEP 1 OF 4", theme::kPink, "Where it's built",
+            y = header({body.x, y, body.w, 0}, "STEP 1 OF 4", theme::kAccent, "Where it's built",
                        "The game is compiled into a folder of its own. It can go on another drive with more room; a short local folder works best.");
             drawFolderBody(body, y);
             return y;
@@ -151,7 +151,7 @@ namespace screens
             {
                 app.scanForDisc();
                 if (!app.disc.ok)
-                    toast("No Vice City Stories .iso in Downloads, Desktop, Documents or this folder.", theme::kAmber);
+                    toast("No Miami Stories .iso in Downloads, Desktop, Documents or this folder.", theme::kWarn);
             }
         }
 
@@ -163,8 +163,8 @@ namespace screens
                 return 0;
             }
             float y = body.y;
-            y = header({body.x, y, body.w, 0}, "STEP 2 OF 4", theme::kPink, "Your disc",
-                       "Your own copy of GTA: Vice City Stories for the PS2 (USA, SLUS-21590) as a disc image. The game is "
+            y = header({body.x, y, body.w, 0}, "STEP 2 OF 4", theme::kAccent, "Your disc",
+                       "Your own copy of Miami Stories for the PS2 (USA, SLUS-21590) as a disc image. The game is "
                        "recompiled from it and reads its files from it while you play.");
 
             // the drop zone: it answers while a file is dragged over the window
@@ -180,11 +180,11 @@ namespace screens
                 ui::keepAnimating();
             const Rect box = zone.scaled(1.0f + 0.012f * glow);
             if (glow > 0.01f)
-                shadow(box, withAlpha(theme::kPink, 0.20f * glow + 0.08f * breathe), px(18), px(14));
-            const Color edge = ok && glow < 0.5f ? withAlpha(theme::kTeal, 0.35f) : mix(theme::ink(0.10f + 0.06f * w.hover), theme::kPink, glow);
+                shadow(box, withAlpha(theme::kAccent, 0.20f * glow + 0.08f * breathe), px(18), px(14));
+            const Color edge = ok && glow < 0.5f ? withAlpha(theme::kGood, 0.35f) : mix(theme::ink(0.10f + 0.06f * w.hover), theme::kAccent, glow);
             rectEx(box, mix(theme::kWell, theme::kWellGlow, glow), mix(theme::kWellBottom, theme::kWellGlowBottom, glow), px(14), edge,
                    px(1.5f) + px(0.5f) * glow);
-            const Color iconColor = glow > 0.5f ? theme::kPink : ok ? theme::kTeal : app.discChecked ? theme::kRed : theme::kDim;
+            const Color iconColor = glow > 0.5f ? theme::kAccent : ok ? theme::kGood : app.discChecked ? theme::kBad : theme::kDim;
             const float iconCx = box.x + px(64), iconCy = box.cy();
             circle(iconCx, iconCy, px(34), withAlpha(iconColor, 0.10f));
             drawIcon(kFontIcons, px(30), iconCx, iconCy, iconColor, theme::icon::kDisc);
@@ -200,10 +200,10 @@ namespace screens
                 const float pw = ui::pillWidth(tag);
                 ui::label(kFontSemibold, px(16), {tx, box.y + px(30), tw - pw - px(12), px(24)}, theme::kText,
                           launcher::pathText(app.iso.filename()));
-                ui::pill({box.right() - pw - px(22), box.y + px(31), pw, px(22)}, tag, ok ? theme::kTeal : theme::kRed);
+                ui::pill({box.right() - pw - px(22), box.y + px(31), pw, px(22)}, tag, ok ? theme::kGood : theme::kBad);
                 ui::label(kFontBody, px(theme::kSmall), {tx, box.y + px(56), tw, px(20)}, theme::kFaint,
                           launcher::pathText(app.iso.parent_path()));
-                ui::paragraph(kFontBody, px(theme::kSmall), {tx, box.y + px(80), tw, 0}, ok ? theme::kDim : theme::kRed,
+                ui::paragraph(kFontBody, px(theme::kSmall), {tx, box.y + px(80), tw, 0}, ok ? theme::kDim : theme::kBad,
                               app.disc.message + (ok && app.discFound ? "  -  found automatically" : ""));
             }
             else
@@ -224,7 +224,7 @@ namespace screens
                 if (app.busy() && app.task->kind == "rip_list")
                     checking(body, y);
                 else if (!app.drives.size())
-                    note(body, y, "No DVD drive found on this PC.", theme::kAmber);
+                    note(body, y, "No DVD drive found on this PC.", theme::kWarn);
                 else
                     for (size_t i = 0; i < app.drives.size(); ++i)
                     {
@@ -258,7 +258,7 @@ namespace screens
             ui::statusBadge(ui::id(idLabel), body.x + px(14), y + px(22), px(11), status);
             ui::label(kFontSemibold, px(theme::kBody), {body.x + px(40), y + px(11), px(140), px(22)}, theme::kText, name);
             ui::paragraph(kFontBody, px(theme::kBody), {body.x + px(180), y + px(12), body.w - px(190), 0},
-                          status == ui::Status::Failed || status == ui::Status::Missing ? theme::kRed : theme::kDim, value, 1.4f);
+                          status == ui::Status::Failed || status == ui::Status::Missing ? theme::kBad : theme::kDim, value, 1.4f);
             y += h;
             rect({body.x + px(40), y - 1, body.w - px(40), 1}, theme::ink(0.05f));
         }
@@ -298,7 +298,7 @@ namespace screens
                 return 0;
             }
             float y = body.y;
-            y = header({body.x, y, body.w, 0}, "STEP 3 OF 4", theme::kPink, "Build tools",
+            y = header({body.x, y, body.w, 0}, "STEP 3 OF 4", theme::kAccent, "Build tools",
                        launcher::os::kWindows && c["toolchain"].str() == "msvc"
                            ? "The game is compiled on your PC with Microsoft's free C++ tools and clang. Nothing of the game "
                              "is downloaded - only the compiler."
@@ -321,18 +321,18 @@ namespace screens
                 return y;
             }
             if (cpuUnsupported(app) && !cached)
-                callout(body, y, theme::kRed, launcher::errorHelp("cpu_unsupported").title,
+                callout(body, y, theme::kBad, launcher::errorHelp("cpu_unsupported").title,
                         cpu["message"].str() + ". " + launcher::errorHelp("cpu_unsupported").fix);
             if (needCompiler && launcher::os::kWindows)
-                callout(body, y, theme::kAmber, launcher::errorHelp(code).title,
+                callout(body, y, theme::kWarn, launcher::errorHelp(code).title,
                         c["message"].str() + ". The launcher can run Microsoft's installer with the right options ticked; "
                         "Windows asks for permission first, and the installer shows its own progress.");
             else if (needCompiler && launcher::os::kMac)
-                callout(body, y, theme::kAmber, launcher::errorHelp(code).title,
+                callout(body, y, theme::kWarn, launcher::errorHelp(code).title,
                         c["message"].str() + ". macOS opens Apple's installer for them (about 1 GB); when it has "
                         "finished, choose Check again.");
             else if (needCompiler)
-                callout(body, y, theme::kAmber, launcher::errorHelp(code).title,
+                callout(body, y, theme::kWarn, launcher::errorHelp(code).title,
                         c["message"].str() + ". The launcher installs them with your distribution's package manager and "
                         "asks for your password first. The command: " + c["command"].str());
             auto status = [&](bool good, bool bad) {
@@ -381,7 +381,7 @@ namespace screens
                 return 0;
             }
             float y = body.y;
-            y = header({body.x, y, body.w, 0}, "STEP 4 OF 4", theme::kPink, "Build the game",
+            y = header({body.x, y, body.w, 0}, "STEP 4 OF 4", theme::kAccent, "Build the game",
                        std::string("Recompiled from your disc and compiled into ") + launcher::os::kGameExe + ", on this PC.");
             if (!app.doctorDone)
             {
@@ -394,7 +394,7 @@ namespace screens
                 return y;
             }
             const char *tag = current ? "UP TO DATE" : built ? "NEEDS AN UPDATE" : "NOT BUILT YET";
-            ui::pill({body.x, y, ui::pillWidth(tag), px(22)}, tag, current ? theme::kTeal : built ? theme::kAmber : theme::kDim);
+            ui::pill({body.x, y, ui::pillWidth(tag), px(22)}, tag, current ? theme::kGood : built ? theme::kWarn : theme::kDim);
             y += px(34);
             if (current)
                 note(body, y, "Built from this version (" + buildSummary(app) + "). Press Play.", theme::kText);
@@ -456,7 +456,7 @@ namespace screens
             }
         }
 
-        // The rail: the four steps' titles (Pricedown when the player has it) on a line that fills in teal as they
+        // The rail: the four steps' titles (Pricedown when the player has it) on a line that fills in green as they
         // are done, and a solid box behind the step shown, as in Vice City's menus: each step has a box of its own
         // shape (four corners set off its text a little, each differently), and moving to another step carries the
         // box there while its corners travel from the old shape into the new one. The step's state is a badge on its
@@ -472,7 +472,7 @@ namespace screens
             const float titleY = r.y + px(6), lineY = r.y + px(34);
             const float titleMid = titleY + px(13);
 
-            // done steps fill the line in teal, on a spring
+            // done steps fill the line in green, on a spring
             int done = 0;
             while (done < n && stepStatus(app, done) == ui::Status::Good)
                 ++done;
@@ -516,8 +516,8 @@ namespace screens
                     continue;
                 rect({a, titleMid - lineH * 0.5f, b - a, lineH}, theme::ink(0.08f), lineH * 0.5f);
                 if (done > 0 && fillTo > a)
-                    gradient({a, titleMid - lineH * 0.5f, std::min(b, fillTo) - a, lineH}, theme::kTeal,
-                             mix(theme::kTeal, rgb(0xFFFFFF), 0.2f), lineH * 0.5f, Gradient::Horizontal);
+                    gradient({a, titleMid - lineH * 0.5f, std::min(b, fillTo) - a, lineH}, theme::kGood,
+                             mix(theme::kGood, rgb(0xFFFFFF), 0.2f), lineH * 0.5f, Gradient::Horizontal);
             }
 
             // the box: where it is along the rail (a spring, no overshoot past a step), its corners blended between
@@ -533,7 +533,7 @@ namespace screens
             float corners[8];
             for (int k = 0; k < 8; ++k)
                 corners[k] = core::lerp(shapes[from][k], shapes[from + 1][k], t);
-            quad(corners, theme::kPink);
+            quad(corners, theme::kAccent);
             const float boxCx = (corners[0] + corners[2] + corners[4] + corners[6]) * 0.25f;
 
             for (int i = 0; i < n; ++i)
@@ -553,9 +553,9 @@ namespace screens
                 if (i != target && in.w->hover > 0.01f)
                     quad(shapes[i], theme::ink(0.05f * in.w->hover * (1 - inside)));
                 const ui::Status status = stepStatus(app, i);
-                const Color titleColor = mix(mix(theme::kDim, theme::kText, in.w->hover), theme::kOnPink, inside);
+                const Color titleColor = mix(mix(theme::kDim, theme::kText, in.w->hover), theme::kOnAccent, inside);
                 ui::label(titleFont, titleSize, {cx - gap * 0.5f, titleY, gap, px(26)}, titleColor, stepName(i), ui::Align::Centre);
-                const Color lineColor = mix(status == ui::Status::Warning ? theme::kAmber : theme::kFaint, withAlpha(theme::kOnPink, 0.88f), inside);
+                const Color lineColor = mix(status == ui::Status::Warning ? theme::kWarn : theme::kFaint, withAlpha(theme::kOnAccent, 0.88f), inside);
                 ui::label(kFontBody, lineSize, {cx - gap * 0.5f, lineY, gap, px(18)}, lineColor, lines[i], ui::Align::Centre);
                 if (in.w->focus > 0.01f)
                     outline(hit.inset(-px(4)), withAlpha(theme::kText, in.w->focus), px(2), px(6));
@@ -572,7 +572,7 @@ namespace screens
             const bool custom = app.buildCustom();
             const char *tag = custom ? "CHOSEN" : "DEFAULT";
             ui::label(kFontSemibold, px(15.5f), {body.x, y, body.w, px(24)}, theme::kText, "Build folder");
-            ui::pill({body.right() - ui::pillWidth(tag), y + px(1), ui::pillWidth(tag), px(22)}, tag, custom ? theme::kPink : theme::kFaint);
+            ui::pill({body.right() - ui::pillWidth(tag), y + px(1), ui::pillWidth(tag), px(22)}, tag, custom ? theme::kAccent : theme::kFaint);
             y += px(28);
             note(body, y, "The built game, its settings and logs: about 1 to 3 GB.", theme::kFaint);
             y += row({body.x, y, body.w, 0}, "Location", launcher::pathText(app.build));
@@ -600,7 +600,7 @@ namespace screens
                 launcher::openFolder(app.build);
             y += px(48);
             if (app.gameRunning)
-                note(body, y, "Quit the game to change it.", theme::kAmber);
+                note(body, y, "Quit the game to change it.", theme::kWarn);
         }
         y += px(14);
         {
@@ -611,7 +611,7 @@ namespace screens
             if (app.doctor.isObject())
             {
                 const launcher::Json &m = app.doctor["memory"];
-                y += row({body.x, y, body.w, 0}, "PC memory", m["message"].str(), m["ok"].boolean() ? theme::kText : theme::kAmber);
+                y += row({body.x, y, body.w, 0}, "PC memory", m["message"].str(), m["ok"].boolean() ? theme::kText : theme::kWarn);
             }
             y += px(6);
             const char *openLabel = launcher::os::kWindows ? "Open in Explorer" : launcher::os::kMac ? "Show in Finder" : "Open the folder";
@@ -632,7 +632,7 @@ namespace screens
         }
         const launcher::Json &f = app.doctor["folder"];
         for (size_t i = 0; i < f["warnings"].size(); ++i)
-            callout(body, y, theme::kAmber, "Worth fixing", f["warnings"][i]["message"].str());
+            callout(body, y, theme::kWarn, "Worth fixing", f["warnings"][i]["message"].str());
     }
 
     void drawSetup(Rect r)

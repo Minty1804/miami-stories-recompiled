@@ -84,7 +84,7 @@ namespace screens
                     ui::pushId(int(i));
                     const bool over = ui::mouseOver(item);
                     rect(item, theme::ink(over ? 0.035f : 0.0f), px(10));
-                    drawIcon(kFontIcons, px(15), item.x + px(26), item.cy(), theme::kPink, theme::icon::kSave);
+                    drawIcon(kFontIcons, px(15), item.x + px(26), item.cy(), theme::kAccent, theme::icon::kSave);
                     ui::label(kFontSemibold, px(theme::kBody), {item.x + px(48), item.y + px(8), item.w - px(170), px(22)}, theme::kText, name);
                     ui::label(kFontBody, px(theme::kSmall), {item.x + px(48), item.y + px(29), item.w - px(170), px(20)}, theme::kFaint, b["saves"].str());
                     const float bw = ui::buttonWidth("Restore", theme::icon::kUndo);
@@ -98,7 +98,7 @@ namespace screens
                     y += item.h + px(4);
                 }
             if (app.gameRunning)
-                text(r, y, "Quit the game to restore a backup.", theme::kAmber);
+                text(r, y, "Quit the game to restore a backup.", theme::kWarn);
             y += px(4);
             if (action(r, y, "Open the backups folder", ButtonStyle::Ghost, theme::icon::kFolder))
                 launcher::openFolder(app.savesFolder() / "backups");
@@ -136,7 +136,7 @@ namespace screens
             {
                 // updated, the restart put off ("Later"): this window is still the old launcher
                 const std::string tag = "VERSION " + app.updatedTo + " INSTALLED";
-                ui::pill({r.x, y, ui::pillWidth(tag), px(22)}, tag, theme::kTeal);
+                ui::pill({r.x, y, ui::pillWidth(tag), px(22)}, tag, theme::kGood);
                 y += px(34);
                 text(r, y, "Restart the launcher to use the new version, then update the build.", theme::kFaint);
                 if (action(r, y, "Restart", ButtonStyle::Primary, theme::icon::kRefresh))
@@ -145,7 +145,7 @@ namespace screens
             else if (app.updateInfo["newer"].boolean())
             {
                 const std::string tag = "VERSION " + app.updateInfo["latest"].str() + " AVAILABLE";
-                ui::pill({r.x, y, ui::pillWidth(tag), px(22)}, tag, theme::kPink);
+                ui::pill({r.x, y, ui::pillWidth(tag), px(22)}, tag, theme::kAccent);
                 y += px(34);
                 const float w1 = ui::buttonWidth("Update now", theme::icon::kDownload);
                 if (ui::button("Update now", {r.x, y, w1, px(38)}, ButtonStyle::Primary, theme::icon::kDownload, !app.busy() && !app.gameRunning))
@@ -210,7 +210,7 @@ namespace screens
             {
                 std::string error;
                 toast(app.shortcut(error) ? "Shortcut \"Miami Stories Recompiled\" added to the desktop" : "No shortcut: " + error,
-                      error.empty() ? 0 : theme::kRed);
+                      error.empty() ? 0 : theme::kBad);
             }
             text(r, y, "The game's own settings - graphics, widescreen, controls, sound - are in the game: press F2 while playing.", theme::kFaint);
             if (changed)

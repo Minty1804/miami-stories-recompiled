@@ -725,8 +725,8 @@ namespace platform
             return;
         // started from the desktop: nobody sees stderr
         std::string ignored;
-        if (runCapture({"zenity", "--error", "--title=VCS Launcher", "--no-markup", "--text=" + text}, ignored, nullptr) < 0)
-            runCapture({"kdialog", "--title", "VCS Launcher", "--error", text}, ignored, nullptr);
+        if (runCapture({"zenity", "--error", "--title=Miami Stories Launcher", "--no-markup", "--text=" + text}, ignored, nullptr) < 0)
+            runCapture({"kdialog", "--title", "Miami Stories Launcher", "--error", text}, ignored, nullptr);
     }
 }
 

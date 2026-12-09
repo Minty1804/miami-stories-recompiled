@@ -61,7 +61,7 @@ namespace screens
             if (i > 0)
                 rect({r.x + px(12) - px(1), r.y - px(12), px(2), px(12) + px(2)}, theme::ink(0.07f));
             ui::statusBadge(ui::id("#stage", int(i)), r.x + px(12), r.y + h * 0.5f, px(10), status);
-            const Color c = running ? theme::kText : broke ? theme::kRed : theme::kDim;
+            const Color c = running ? theme::kText : broke ? theme::kBad : theme::kDim;
             ui::label(running ? kFontSemibold : kFontBody, px(theme::kBody), {r.x + px(36), r.y, r.w - px(120), h}, c, s.title);
             if (s.end != 0 || running)
                 ui::label(kFontBody, px(theme::kSmall), {r.right() - px(90), r.y, px(90), h}, theme::kFaint,
@@ -100,7 +100,7 @@ namespace screens
 
         pushReveal(since, 0);
         const char *eyebrow = !t.finished ? "IN PROGRESS" : t.cancelled ? "STOPPED" : failed ? "DIDN'T WORK" : "DONE";
-        const Color eyebrowColor = !t.finished ? theme::kPink : failed ? theme::kRed : t.cancelled ? theme::kDim : theme::kTeal;
+        const Color eyebrowColor = !t.finished ? theme::kAccent : failed ? theme::kBad : t.cancelled ? theme::kDim : theme::kGood;
         y = header({col.x, y, col.w, 0}, eyebrow, eyebrowColor, t.title, "");
         popReveal();
         y -= px(6);
@@ -128,7 +128,7 @@ namespace screens
                     line += "  \xC2\xB7  longer than the last time";
                 ui::label(kFontBody, px(theme::kSmall), {tx, base - px(18), col.right() - tx, px(20)}, theme::kFaint, line);
                 y = base + m.descent + px(14);
-                ui::progressBar(ui::id("#bar"), {col.x, y, col.w, px(8)}, float(t.done) / float(t.total), theme::kPink, theme::kPinkHi);
+                ui::progressBar(ui::id("#bar"), {col.x, y, col.w, px(8)}, float(t.done) / float(t.total), theme::kAccent, theme::kAccentHi);
             }
             else
             {
@@ -139,7 +139,7 @@ namespace screens
                     line += "  \xC2\xB7  one long step: the whole game is optimised at once";
                 ui::label(kFontBody, px(theme::kSmall), {col.x, y, col.w, px(20)}, theme::kFaint, line);
                 y += px(30);
-                ui::progressBar(ui::id("#bar"), {col.x, y, col.w, px(8)}, -1, theme::kPink, theme::kPinkHi);
+                ui::progressBar(ui::id("#bar"), {col.x, y, col.w, px(8)}, -1, theme::kAccent, theme::kAccentHi);
             }
             y += px(36);
             popReveal();
@@ -159,9 +159,9 @@ namespace screens
             pushReveal(g_finishedAt, 0, 16);
             render::pushOffset(shake, 0);
             const Rect box{col.x, y, col.w, h};
-            ui::card(box, theme::kErrorFill, theme::kRed);
+            ui::card(box, theme::kErrorFill, theme::kBad);
             float by = box.y + px(24);
-            drawIcon(kFontIcons, px(18), box.x + px(32), by + px(12), theme::kRed, theme::icon::kWarning);
+            drawIcon(kFontIcons, px(18), box.x + px(32), by + px(12), theme::kBad, theme::icon::kWarning);
             ui::label(kFontSemibold, px(18), {box.x + px(56), by, textW, px(26)}, theme::kText, help.title);
             by += px(34);
             if (!t.errorMessage.empty())
