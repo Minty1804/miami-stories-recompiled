@@ -1174,8 +1174,15 @@ TXD slot, and unless that texture is already in it, unloads the last one (`FUN_0
 disc (`FUN_003A5FD8`) and keeps the sprite at `0x4FF868`. `FUN_0021DEB0` names the next one: `sprintf(0x4FF7D8,
 "loadsc%d")` with `table[slot * 2 + rand() % 2]` (`0x486E40`: 0..11), slot `*0x486E4C` (-1 at first, then
 `rand() % 6`), the slot moving on by one each time (5 -> 0). Called by `FUN_0021E950` when a load starts (0x21EACC).
-12 artworks (`loadsc0`..`loadsc11`, the two of a slot alike in theme), the "Welcome to Vice City" postcard first at
-boot. Load Game from the pause menu draws no LoadingScreen (`*0x51E4B0` set): "Loading..." over black. **No music**
+12 artworks (`loadsc0`..`loadsc11`, the two of a slot alike in theme). The "Welcome to Vice City" postcard is none
+of them: it is `splash1`, which `FUN_003BA478` loads into the splash slot (0x3BA530) for the memory card's screens
+(cleared to black by `FUN_0021CD20`, text by `FUN_003B6918`, frames ended by `FUN_0021DAD8(1)`; LoadingScreen's end
+is `FUN_0021DAD8(0)`) and none of them draws; a LoadingScreen called after them with no name shows it (2026-12-09).
+**Start-up with a save on the card** (2026-12-09, logged with times): "Loading the Game" calls LoadingScreen
+~20 times in ~0.7 s (loadsc10 at the audio, loadsc1 at "Setup game variables", loadsc2 at "Start script"), the
+main loop's "Starting Game" (0x21EDD4) last; then the card's screens ("Loading data. Do not remove..." ~1.4 s,
+"Loading...", "Load Successful.") and the save's load, drawing nothing for ~2.5 s, and only then the first
+`FUN_0021E950`. The artwork table at 0x486E40 holds 0..11 in order, the slot -1 (from the ELF). Load Game from the pause menu draws no LoadingScreen (`*0x51E4B0` set): "Loading..." over black. **No music**
 on a loading screen: with `VCS_MUSIC_LOG=1` the first stream opened at boot is the first game frame's (file 18).
 The music streams are the table at CDSTREAM's 0x6410 (0x28 bytes a name, 112 entries): 13 is `AUDIO\MUSIC\THEME.VB`.
 The game's stream volumes (0x00C00, left << 16 | right): an ambient bed fades up to 0x0B00, a radio station plays

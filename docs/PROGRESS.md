@@ -1121,6 +1121,16 @@ dropped on uploads (lazy render-target patching).
     commands - 3 - 4 sites lit at night from afar, 0 at noon, the game's object taking over up close. `VCS_EMPIRE_LIGHTS=0`.
   - **Distant lights softer** (the player's wish, 2026-12-02: crowds of far lights looked heavy): less growth with
     distance, a haze, and crowded glows dimmed (game-internals.md 7c). 85 -> 95 us a frame.
+  - **Longer loading screen, seamless** (2026-12-09, the player's report: the game loaded as before and only then
+    the artworks came, and with them the "Welcome to Vice City" postcard, no loading screen of the game's). With a
+    save on the card the start-up load's screen is up under a second; the card's messages over black and the
+    save's load followed, and the hold only began after them - with the postcard, the card screens' TXD `splash1`
+    left in the splash slot (LoadingScreen called again with no name). Now the screen is held from "Starting Game"
+    (`ps2HoldPicture`: the runtime shows a copy of the picture on screen) through the card and the load, the hold
+    goes on with the artwork that was shown, and the copy goes once two of the hold's own frames have ended.
+    Checked (hidden boots, a shot every 0.3 s): user1202 at 10 s - loadsc2 from the load to +7 s, loadsc4,
+    loadsc7, the game; no black frame, no card message, no postcard; an empty card - the same into the opening;
+    Off - nothing held, the card's messages as before.
   - **Longer loading screen** (the player's wish, 2026-12-02, after GTA IV's IV Longer Loading Screen): Game >
     Start-up > Loading screen: extra seconds (Off, 3 - 60 s); Enter / Space / Escape / Cross / Start end it. The
     start-up loading screen only, its artworks changing every 5 s (the player's wish: "to see the artworks"): a
@@ -1420,7 +1430,7 @@ Python scripts still usable on their own. docs/LAUNCHER.md has the whole of it; 
 | `VCS_SECTOR_DIFF=1` | analysis: logs the world sector records whose draw changed since the frame before (`[sectordiff] shown / gone`, keyed by id and gid; game-internals.md 6u) |
 | `VCS_SECTOR_PROBE=<file>` | analysis: the file's command, re-read every 200 ms - `list` logs the sector entries drawn (model index, position), a number skips that model index, `a-b` a range, commas several (game-internals.md 6o: which piece of the world a model is) |
 | `VCS_EMPIRE_LIGHTS=0` | gang business lights only at the site the player stands at, the game's way (always on otherwise); `empirelights` on the control channel: on, wanted, ours, made, deleted, requests, scripts (game-internals.md 12j) |
-| `VCS_LOADING_HOLD=<s>` | Game > Start-up > Loading screen: extra seconds for one run (0, 3, 5, 10, 15, 30, 60); `loadinghold` on the control channel: seconds, holding, holds, skips, the last hold's ms, artworks changed, themes played |
+| `VCS_LOADING_HOLD=<s>` | Game > Start-up > Loading screen: extra seconds for one run (0, 3, 5, 10, 15, 30, 60); `loadinghold` on the control channel: seconds, holding, holds, skips, the last hold's ms, artworks changed, themes played, pictures held, held now |
 | `VCS_PLANE_TRAILS=0\|1` | World > Details > Plane trails for one run (CPlaneTrail::Render skipped when 0) - game-internals.md 6k |
 | `VCS_WATER=0\|1`, `VCS_WATER_SHADE=0.70`, `VCS_WATER_ALPHA=240` | World > Details > Water for one run (1 Deep); the colour's factor and the least alpha for tuning; `worlddetail`: water=<setting>/<frames changed> - game-internals.md 6ab |
 | `VCS_THROWN_TRAILS=0\|1` | World > Details > Thrown weapon trails for one run; `worlddetail` on the control channel: thrown, thrownskipped (streaks not registered) - game-internals.md 4 |

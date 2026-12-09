@@ -34,3 +34,13 @@ void ps2SetHostPacedFrames(bool on);
 // Any thread (copies the picture).
 void ps2ShowMovieFrame(const uint8_t *rgba, int width, int height, float aspect);
 void ps2EndMovieFrames();
+
+// [gta-recomp] A held picture (a game's longer loading screen - VCS's vcs_loading_hold.cpp): the window keeps showing the
+// game picture that was on screen when the hold was taken, while the game goes on drawing behind it, until released.
+// Game thread: ps2HoldPicture asks the main loop to take the picture now on screen and waits for it, up to timeoutMs;
+// true when it is held (false: nothing to hold, or the main loop did not come round in time - nothing is held then).
+// The main loop lets it go by itself after maxMs (whatever the game does behind it, it is not hidden for ever).
+// Any thread: ps2ReleasePicture shows the game's pictures again; ps2PictureHeld says whether one is held.
+bool ps2HoldPicture(int timeoutMs, int maxMs);
+void ps2ReleasePicture();
+bool ps2PictureHeld();

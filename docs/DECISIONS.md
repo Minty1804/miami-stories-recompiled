@@ -2432,3 +2432,14 @@ player chose bright, the look the game has most of the time. Always on, as a fix
   stays: the README's and the docs' descriptions of what the port is, the legal line in Help (Grand Theft Auto is
   Rockstar Games' / Take-Two's), Vice City as the city's name, and `*Vice City Stories*.iso`, the pattern that finds a
   player's disc image by its file name.
+
+## 2026-12-09 - the longer loading screen without a seam
+
+- **The loading screen is held from the start-up load to the game** when *Loading screen: extra seconds* is on (the
+  player's report: the artworks came only after the game had loaded, and with the card screens' postcard). The memory
+  card's messages ("Do not remove...", "Load Successful.") are not shown then: they belong to the PS2's certification
+  rules, and between a loading screen and its continuation they were the seam. Off keeps them, as the game has them.
+- **How**: the runtime holds a copy of the picture on screen (`ps2HoldPicture`) rather than the game skipping or
+  redrawing its card frames: the game's code runs as it does, only its pictures are not shown, and the copy goes by
+  itself after a minute should anything behind it wait for the player. The hold then goes on with the artwork on screen,
+  named again, never the splash slot's leftover.

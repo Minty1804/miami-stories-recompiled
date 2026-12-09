@@ -672,6 +672,55 @@ void ps2EndMovieFrames()
     std::vector<uint8_t>().swap(g_movieFrame.rgba);
 }
 
+namespace
+{
+    // [gta-recomp] the held picture (ps2_present.h): asked by the game thread, taken by the main loop
+    enum : int
+    {
+        kPictureFree,
+        kPictureAsked,
+        kPictureHeld,
+        kPictureFailed
+    };
+    std::atomic<int> g_heldPicture{kPictureFree};
+    std::atomic<int> g_heldPictureMaxMs{0};
+}
+
+bool ps2HoldPicture(int timeoutMs, int maxMs)
+{
+    g_heldPictureMaxMs.store(maxMs, std::memory_order_relaxed);
+    g_heldPicture.store(kPictureAsked, std::memory_order_release);
+    const auto until = std::chrono::steady_clock::now() + std::chrono::milliseconds(timeoutMs);
+    for (;;)
+    {
+        const int state = g_heldPicture.load(std::memory_order_acquire);
+        if (state != kPictureAsked)
+        {
+            if (state == kPictureFailed)
+                g_heldPicture.store(kPictureFree, std::memory_order_release);
+            return state == kPictureHeld;
+        }
+        if (std::chrono::steady_clock::now() >= until)
+        {
+            int asked = kPictureAsked; // not taken in time: withdrawn, unless the main loop took it just now
+            if (g_heldPicture.compare_exchange_strong(asked, kPictureFree, std::memory_order_acq_rel))
+                return false;
+            continue;
+        }
+        std::this_thread::sleep_for(std::chrono::milliseconds(1));
+    }
+}
+
+void ps2ReleasePicture()
+{
+    g_heldPicture.store(kPictureFree, std::memory_order_release);
+}
+
+bool ps2PictureHeld()
+{
+    return g_heldPicture.load(std::memory_order_acquire) == kPictureHeld;
+}
+
 void PS2Runtime::presentGpuVBlank(uint64_t vsyncTick)
 {
     ps2perf::markVBlank(); // [gta-recomp]
@@ -3254,6 +3303,58 @@ void PS2Runtime::run()
         float aspect = present::displayAspect(!hwRenderer() || hwRenderer()->presenter().showing3d());
         // [gta-recomp] the game's frame (the 3D frames' shape): 4:3 frames (menus, loading screens) are placed inside it
         float frameAspect = present::displayAspect(true);
+        { // [gta-recomp] a held picture (ps2_present.h ps2HoldPicture): a copy of the one on screen when it was taken, at
+          // its shape then, while the game draws on behind it
+            static present::Picture held;
+            static float heldAspect = 0.0f, heldFrameAspect = 0.0f;
+            static auto heldSince = std::chrono::steady_clock::now();
+            const int state = g_heldPicture.load(std::memory_order_acquire);
+            if (state == kPictureAsked)
+            {
+                held = {};
+                rhi::Device *device = present::device();
+                if (device && shownTex.texture && shownTex.texture->desc().samples == 1u)
+                {
+                    rhi::TextureDesc desc = shownTex.texture->desc();
+                    desc.usage = rhi::UsageSampled | rhi::UsageRenderTarget;
+                    desc.mipLevels = 1;
+                    desc.name = "held picture";
+                    std::shared_ptr<rhi::Texture> copy(device->createTexture(desc));
+                    if (copy)
+                    {
+                        device->copyTexture(*copy, 0, 0, *shownTex.texture, 0, 0, desc.width, desc.height);
+                        held = shownTex;
+                        heldSince = std::chrono::steady_clock::now();
+                        held.texture = std::move(copy);
+                        heldAspect = aspect;
+                        heldFrameAspect = frameAspect;
+                    }
+                }
+                std::fprintf(stderr, "[present] picture %s\n", held.texture ? "held" : "not held (none to copy)");
+                int asked = kPictureAsked;
+                g_heldPicture.compare_exchange_strong(asked, held.texture ? kPictureHeld : kPictureFailed, std::memory_order_acq_rel);
+            }
+            if (held.texture && g_heldPicture.load(std::memory_order_acquire) == kPictureHeld &&
+                std::chrono::steady_clock::now() - heldSince > std::chrono::milliseconds(g_heldPictureMaxMs.load(std::memory_order_relaxed)))
+            {
+                int was = kPictureHeld;
+                g_heldPicture.compare_exchange_strong(was, kPictureFree, std::memory_order_acq_rel);
+                std::fprintf(stderr, "[present] the held picture let go (time limit)\n");
+            }
+            if (g_heldPicture.load(std::memory_order_acquire) == kPictureHeld && held.texture)
+            {
+                shownTex = held;
+                presentWidth = static_cast<uint32_t>(held.width);
+                presentHeight = static_cast<uint32_t>(held.height);
+                aspect = heldAspect;
+                frameAspect = heldFrameAspect;
+            }
+            else if (held.texture && state == kPictureFree)
+            {
+                held = {};
+                std::fprintf(stderr, "[present] picture released\n");
+            }
+        }
         { // [gta-recomp] a movie playing (ps2_present.h): its picture instead of the game's
             static present::Picture moviePicture;
             static uint64_t movieSequence = 0;
