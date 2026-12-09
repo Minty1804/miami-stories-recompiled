@@ -591,7 +591,7 @@ namespace vcs::wheel
             {
                 const bool has = s.type[k] >= 0;
                 const bool sel = k == selected, cur = k == s.current;
-                const ImU32 fill = sel ? ui::palette::u32(ui::palette::kPink, 0.88f)
+                const ImU32 fill = sel ? ui::palette::u32(ui::palette::kAccent, 0.88f)
                                        : IM_COL32(12, 18, 24, has ? 175 : 110);
                 // the sector as one polygon (an annulus' sector is not convex: no seams between pieces)
                 const float a0 = -1.57079633f + (k - 0.5f) * step + gap, a1 = a0 + step - 2.0f * gap;
@@ -601,7 +601,7 @@ namespace vcs::wheel
                 if (cur)
                 {
                     dl->PathArcTo(c, R - 3.0f, a0, a1, 24);
-                    dl->PathStroke(ui::palette::u32(ui::palette::kPinkSoft, 0.95f), 0, 4.0f);
+                    dl->PathStroke(ui::palette::u32(ui::palette::kAccentHi, 0.95f), 0, 4.0f);
                 }
                 // the label in the middle of the sector
                 const float am = (a0 + a1) * 0.5f, rm = (R + r) * 0.5f;
@@ -669,7 +669,7 @@ namespace vcs::wheel
             dl->AddCircleFilled(c, r * 0.94f, IM_COL32(8, 12, 16, 190), 64);
             const float big = textSize * 1.35f, small = textSize * 0.9f;
             ImVec2 w = font->CalcTextSizeA(small, FLT_MAX, 0.0f, title.c_str());
-            dl->AddText(font, small, ImVec2(c.x - w.x * 0.5f, c.y - big * 1.2f), ui::palette::u32(ui::palette::kPinkSoft), title.c_str());
+            dl->AddText(font, small, ImVec2(c.x - w.x * 0.5f, c.y - big * 1.2f), ui::palette::u32(ui::palette::kAccentHi), title.c_str());
             w = font->CalcTextSizeA(big, FLT_MAX, 0.0f, name.c_str());
             if (w.x > r * 1.8f)
             {
@@ -707,8 +707,8 @@ namespace vcs::wheel
 
         s = {};
         s.key = "controls.weapon_switch";
-        s.page = "Keyboard";
-        s.section = "Shortcuts";
+        s.page = "Game";
+        s.section = "Weapon wheel";
         s.label = "Weapon and radio switching";
         s.help = "Original: the game's way - next / previous weapon and next station by their keys and the mouse wheel, no "
                  "wheel. Wheel: only the weapon / radio wheel; those keys and the mouse wheel no longer switch (a gamepad "
@@ -722,8 +722,8 @@ namespace vcs::wheel
 
         s = {};
         s.key = "controls.wheel_slow";
-        s.page = "Keyboard";
-        s.section = "Shortcuts";
+        s.page = "Game";
+        s.section = "Weapon wheel";
         s.label = "Wheel slows the game";
         s.help = "While the weapon / radio wheel is open the game runs at a quarter speed. Off: it runs on.";
         s.type = settings::Type::Toggle;

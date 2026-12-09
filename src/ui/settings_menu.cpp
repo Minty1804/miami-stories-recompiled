@@ -1,10 +1,11 @@
 // See settings_menu.h.
 //
-// Layout (issue #80, the launcher's Vice City / Miami Vice look): frosted icy-sky to turquoise backdrop, crisp
-// header bar with pink underline, left side page rail (active page in Flamingo Pink, matching launcher vcSubTab),
-// zebra-striped Vice City rows (drawVcRowStripe) with squared-beveled toggles (vcToggleSwitch), double-ring pink
-// sliders with < > chevrons (vcSliderTrack), < Value > cycle rows (vcCycleRow), and a white footer help card with
-// a pink left accent bar and top-right badge. Fixed layout heights so nothing ever shifts under the mouse.
+// The look (the player's wish, 2026-12-09): black and Rockstar orange, laid out like a launcher's settings - the
+// Rockstar Games Launcher and zro's Ignition launcher as the references (colours and arrangement only). A black sidebar
+// with the fork's mark and the pages in groups (Video, Game, Controls, Extras), the page's title and a line on what it
+// holds, each section a card of rows (label left, control right: switches, segmented choices, sliders, key fields),
+// a fixed help panel for the selected row and the keys as key caps. Fixed heights so nothing shifts under the mouse
+// (docs/SETTINGS_MENU_WIDESCREEN.md, Menu v2).
 #include "ui/settings_menu.h"
 
 #include "platform/platform.h"
@@ -19,6 +20,9 @@
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
+#include <initializer_list>
+#include <cctype>
+#include <iterator>
 #include <string>
 #include <vector>
 
@@ -226,97 +230,111 @@ namespace ui
         // A page's sections: the layout's order (settings::setLayout, main.cpp), then registration order.
         std::vector<std::string> sections(const std::string &page) { return settings::sections(page); }
 
-        // ---- Vice City / Miami Vice Controls (matching launcher/ui/widgets.cpp) -----------------------------------
+        // ---- Pages: their names in the menu, their groups in the page list, a line on what each holds ------------------
+        // (the menu's own words: the registry's page names - in vcs.ini nowhere, in the tools and docs as Page > Section -
+        // stay as they are)
+        struct PageInfo
+        {
+            const char *page, *label, *group, *blurb;
+        };
+        constexpr PageInfo kPages[] = {
+            {"Display", "Display", "VIDEO", "Presets, window, aspect ratio, HUD, cutscenes and frame rate."},
+            {"Graphics", "Graphics", "VIDEO", "Resolution, anti-aliasing, effects, fog, texture packs and the renderer."},
+            {"World", "World Detail", "VIDEO", "Draw distance, traffic and people, details and streaming memory."},
+            {"Game", "Gameplay", "GAME", "Combat, the weapon wheel, map and saving, button prompts and subtitles."},
+            {"Audio", "Audio", "GAME", "Volume levels and speakers."},
+            {"Keyboard", "Keyboard & Mouse", "CONTROLS", "Keys for every situation, the mouse, the menus and shortcuts."},
+            {"Gamepad", "Gamepad", "CONTROLS", "Buttons for every situation, sticks, triggers and vibration."},
+            {"Mods", "Mods", "EXTRAS", "The mod loader and the mods it found."},
+            {"Advanced", "Advanced", "EXTRAS", "Diagnostics and resetting everything."},
+        };
 
-        // Squared-beveled toggle switch (launcher vcToggleSwitch): right-aligned when fullWidth > 0, inline when 0.
-        bool vcToggle(const char *id, bool &on, float fullWidth, float s)
+        const PageInfo *pageInfo(const std::string &page)
+        {
+            for (const PageInfo &p : kPages)
+                if (page == p.page)
+                    return &p;
+            return nullptr;
+        }
+        std::string pageLabel(const std::string &page) { const PageInfo *p = pageInfo(page); return p ? p->label : page; }
+        const char *pageGroup(const std::string &page) { const PageInfo *p = pageInfo(page); return p ? p->group : "MORE"; }
+
+        // "Fighting (fists or melee, Target held)": the heading "FIGHTING", the caption "Fists or melee, Target held"
+        void splitSection(const std::string &section, std::string &title, std::string &caption)
+        {
+            const size_t open = section.find(" (");
+            title = open == std::string::npos ? section : section.substr(0, open);
+            caption.clear();
+            if (open != std::string::npos && section.back() == ')')
+            {
+                caption = section.substr(open + 2, section.size() - open - 3);
+                if (!caption.empty())
+                    caption[0] = static_cast<char>(std::toupper(static_cast<unsigned char>(caption[0])));
+            }
+            for (char &c : title)
+                c = static_cast<char>(std::toupper(static_cast<unsigned char>(c)));
+        }
+
+        // ---- Controls: black and Rockstar orange ------------------------------------------------------------------------
+        // Every control draws itself into its item's rectangle; keyboard / gamepad focus is ImGui's nav cursor (orange).
+
+        // A switch: right-aligned with "On" / "Off" beside it when fullWidth > 0, inline when 0.
+        bool toggleSwitch(const char *id, bool &on, float fullWidth, float s)
         {
             using namespace palette;
             const float frameH = ImGui::GetFrameHeight();
-            const float togW = 46.0f * s;
-            const float togH = 24.0f * s;
+            const float w = 40.0f * s, h = 22.0f * s;
             const float stateSize = 13.0f * s;
-            const char *stateLabel = on ? "On" : "Off";
             ImFont *semi = fontSemibold();
-            const float labelW = semi->CalcTextSizeA(stateSize, FLT_MAX, 0.0f, "Off").x;
-            const float gap = 9.0f * s;
-            const float hitW = fullWidth > 0.0f ? fullWidth : (togW + gap + labelW);
+            const float gap = 12.0f * s;
+            const float hitW = fullWidth > 0.0f ? fullWidth : w;
 
             const bool clicked = ImGui::InvisibleButton(id, ImVec2(hitW, frameH));
             if (clicked)
                 on = !on;
-
             const bool hovered = ImGui::IsItemHovered();
-            const bool focused = ImGui::IsItemFocused();
-            const ImVec2 rMin = ImGui::GetItemRectMin();
-            const ImVec2 rMax = ImGui::GetItemRectMax();
+            const ImVec2 rMin = ImGui::GetItemRectMin(), rMax = ImGui::GetItemRectMax();
             const float cy = (rMin.y + rMax.y) * 0.5f;
-            const float px0 = fullWidth > 0.0f ? (rMax.x - togW) : rMin.x;
-            const ImVec2 p0(px0, cy - togH * 0.5f);
-            const ImVec2 p1(px0 + togW, cy + togH * 0.5f);
-
+            const float x0 = fullWidth > 0.0f ? rMax.x - w : rMin.x;
+            const ImVec2 p0(x0, cy - h * 0.5f), p1(x0 + w, cy + h * 0.5f);
             ImDrawList *dl = ImGui::GetWindowDrawList();
             const float alpha = ImGui::GetStyle().Alpha;
-            const float trackRad = 6.5f * s;
 
-            // Subtle drop shadow + recessed track
-            dl->AddRectFilled(ImVec2(p0.x, p0.y + 1.5f * s), ImVec2(p1.x, p1.y + 1.5f * s),
-                              IM_COL32(0, 34, 43, static_cast<int>(55 * alpha)), trackRad);
-            const ImU32 trackCol = on ? u32(hovered ? kPink : kPinkSoft, alpha)
-                                      : u32(hovered ? kToggleOffHi : kToggleOff, alpha);
-            const ImU32 trackBd = on ? u32(kPinkBorder, 0.85f * alpha) : u32(kToggleOffBd, 0.72f * alpha);
-            dl->AddRectFilled(p0, p1, trackCol, trackRad);
-            dl->AddRect(p0, p1, trackBd, trackRad, 0, std::max(1.0f, 1.2f * s));
-
-            // Sliding soft-beveled square white knob
-            const float knobPad = 2.5f * s;
-            const float knobSz = togH - knobPad * 2.0f;
-            const float kx = on ? (p1.x - knobPad - knobSz) : (p0.x + knobPad);
-            const float ky = p0.y + knobPad;
-            const float knobRad = 3.5f * s;
-            dl->AddRectFilled(ImVec2(kx, ky + 1.5f * s), ImVec2(kx + knobSz, ky + knobSz + 1.5f * s),
-                              IM_COL32(0, 27, 36, static_cast<int>(85 * alpha)), knobRad);
-            dl->AddRectFilled(ImVec2(kx, ky), ImVec2(kx + knobSz, ky + knobSz), u32(kOnPink, alpha), knobRad);
-            dl->AddRect(ImVec2(kx, ky), ImVec2(kx + knobSz, ky + knobSz), u32(0xD0CECEu, alpha), knobRad, 0, 1.0f);
-
-            if (focused)
-                dl->AddRect(ImVec2(p0.x - 2.0f * s, p0.y - 2.0f * s), ImVec2(p1.x + 2.0f * s, p1.y + 2.0f * s),
-                            u32(kPink, 0.9f * alpha), trackRad + 2.0f * s, 0, std::max(1.5f, 1.4f * s));
-
-            // "On" / "Off" teal text beside the switch (when right-aligned)
+            dl->AddRectFilled(p0, p1, u32(on ? (hovered ? kAccentHi : kAccent) : (hovered ? kTrackHi : kTrack), alpha), h * 0.5f);
+            const float kr = h * 0.5f - 3.0f * s;
+            const float kx = on ? p1.x - 3.0f * s - kr : p0.x + 3.0f * s + kr;
+            dl->AddCircleFilled(ImVec2(kx, cy), kr, u32(on ? kKnob : kKnobOff, alpha), 20);
             if (fullWidth > 0.0f)
             {
-                const ImVec2 ts = semi->CalcTextSizeA(stateSize, FLT_MAX, 0.0f, stateLabel);
+                const char *state = on ? "On" : "Off";
+                const ImVec2 ts = semi->CalcTextSizeA(stateSize, FLT_MAX, 0.0f, state);
                 dl->AddText(semi, stateSize, ImVec2(p0.x - gap - ts.x, cy - ts.y * 0.5f),
-                            u32(on ? kTealDark : kTealMuted, alpha), stateLabel);
+                            u32(on ? kText : kTextMuted, alpha), state);
             }
-
             return clicked;
         }
 
-        // Vice City double-ring pink slider with < > chevrons (launcher vcSliderTrack / vcSliderRow).
-        bool vcSlider(const char *id, int &val, int minVal, int maxVal, const std::string &fmt, float width, float s,
-                      bool &overItem, bool &focusedOut)
+        // A slider: < track > and the value on the right. ImGui's SliderInt underneath (drag, Left / Right when focused).
+        bool slider(const char *id, int &val, int minVal, int maxVal, const std::string &fmt, float width, float s,
+                    bool &overItem, bool &focusedOut)
         {
             using namespace palette;
             ImFont *semi = fontSemibold();
             const float frameH = ImGui::GetFrameHeight();
             const float valSize = 13.5f * s;
             const std::string maxSample = formatInt(fmt, std::abs(minVal) > std::abs(maxVal) ? minVal : maxVal);
-            const float valW = std::max(50.0f * s, semi->CalcTextSizeA(valSize, FLT_MAX, 0.0f, maxSample.c_str()).x + 6.0f * s);
-            const float chevW = 24.0f * s;
-            const float trackHitW = std::max(48.0f * s, width - valW - chevW * 2.0f - 4.0f * s);
+            const float valW = std::max(46.0f * s, semi->CalcTextSizeA(valSize, FLT_MAX, 0.0f, maxSample.c_str()).x + 10.0f * s);
+            const float chevW = 22.0f * s;
+            const float trackHitW = std::max(48.0f * s, width - valW - chevW * 2.0f);
             const ImVec2 origin = ImGui::GetCursorScreenPos();
             const float cy = origin.y + frameH * 0.5f;
             const float alpha = ImGui::GetStyle().Alpha;
             ImDrawList *dl = ImGui::GetWindowDrawList();
-
             bool changed = false;
             const int step = std::max(1, (maxVal - minVal) >= 100 ? 5 : 1);
 
-            // Left '<' decrement button
-            ImGui::SetCursorScreenPos(origin);
             ImGui::PushID(id);
+            ImGui::SetCursorScreenPos(origin);
             ImGui::PushItemFlag(ImGuiItemFlags_NoNav, true);
             const bool decClick = ImGui::InvisibleButton("##dec", ImVec2(chevW, frameH));
             const bool decHover = ImGui::IsItemHovered();
@@ -327,63 +345,36 @@ namespace ui
                 val = std::max(minVal, val - step);
                 changed = true;
             }
-            drawChevron(dl, ImVec2(origin.x + chevW * 0.5f, cy), false, s * 0.85f,
-                        u32(decHover ? kPinkHover : kTeal, alpha));
+            drawChevron(dl, ImVec2(origin.x + chevW * 0.5f, cy), false, s * 0.7f, u32(decHover ? kText : kTextMuted, alpha));
 
-            // Center slider track backed by ImGui::SliderInt (gives native drag + keyboard/gamepad Left/Right)
             ImGui::SetCursorScreenPos(ImVec2(origin.x + chevW, origin.y));
-            ImGui::PushStyleColor(ImGuiCol_FrameBg, ImVec4(0, 0, 0, 0));
-            ImGui::PushStyleColor(ImGuiCol_FrameBgHovered, ImVec4(0, 0, 0, 0));
-            ImGui::PushStyleColor(ImGuiCol_FrameBgActive, ImVec4(0, 0, 0, 0));
-            ImGui::PushStyleColor(ImGuiCol_SliderGrab, ImVec4(0, 0, 0, 0));
-            ImGui::PushStyleColor(ImGuiCol_SliderGrabActive, ImVec4(0, 0, 0, 0));
-            ImGui::PushStyleColor(ImGuiCol_Border, ImVec4(0, 0, 0, 0));
+            for (ImGuiCol c : {ImGuiCol_FrameBg, ImGuiCol_FrameBgHovered, ImGuiCol_FrameBgActive, ImGuiCol_SliderGrab,
+                               ImGuiCol_SliderGrabActive, ImGuiCol_Border})
+                ImGui::PushStyleColor(c, ImVec4(0, 0, 0, 0));
             ImGui::SetNextItemWidth(trackHitW);
             if (ImGui::SliderInt("##track", &val, minVal, maxVal, "", ImGuiSliderFlags_AlwaysClamp | ImGuiSliderFlags_NoInput))
                 changed = true;
             ImGui::PopStyleColor(6);
-
             const bool hovered = ImGui::IsItemHovered();
             const bool active = ImGui::IsItemActive();
-            const bool focused = ImGui::IsItemFocused();
             overItem = overItem || ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled);
-            focusedOut = focusedOut || focused;
+            focusedOut = focusedOut || ImGui::IsItemFocused();
 
-            const ImVec2 rMin = ImGui::GetItemRectMin();
-            const ImVec2 rMax = ImGui::GetItemRectMax();
-            const float pad = 10.0f * s;
-            const float trackH = 7.5f * s;
-            const float tx0 = rMin.x + pad;
-            const float tx1 = std::max(tx0 + trackH, rMax.x - pad);
-            const float ty0 = cy - trackH * 0.5f;
-            const float ty1 = cy + trackH * 0.5f;
-            const float span = static_cast<float>(std::max(1, maxVal - minVal));
-            const float t = std::clamp(static_cast<float>(val - minVal) / span, 0.0f, 1.0f);
-
-            // Ice-blue empty track + teal hairline
-            dl->AddRectFilled(ImVec2(tx0, ty0), ImVec2(tx1, ty1), u32(kTrackOff, alpha), trackH * 0.5f);
-            dl->AddRect(ImVec2(tx0, ty0), ImVec2(tx1, ty1), u32(kTeal, 0.37f * alpha), trackH * 0.5f, 0, 1.0f);
-
-            // Flamingo pink active fill
+            const ImVec2 rMin = ImGui::GetItemRectMin(), rMax = ImGui::GetItemRectMax();
+            const float pad = 9.0f * s, trackH = 4.0f * s;
+            const float tx0 = rMin.x + pad, tx1 = std::max(tx0 + trackH, rMax.x - pad);
+            const float t = std::clamp(static_cast<float>(val - minVal) / static_cast<float>(std::max(1, maxVal - minVal)), 0.0f, 1.0f);
             const float knobX = tx0 + (tx1 - tx0) * t;
+            dl->AddRectFilled(ImVec2(tx0, cy - trackH * 0.5f), ImVec2(tx1, cy + trackH * 0.5f), u32(hovered ? kTrackHi : kTrack, alpha),
+                              trackH * 0.5f);
             if (t > 0.002f)
-            {
-                const float fillX1 = std::max(tx0 + trackH, knobX);
-                dl->AddRectFilled(ImVec2(tx0, ty0), ImVec2(fillX1, ty1), u32(kPink, alpha), trackH * 0.5f);
-            }
+                dl->AddRectFilled(ImVec2(tx0, cy - trackH * 0.5f), ImVec2(std::max(tx0 + trackH, knobX), cy + trackH * 0.5f),
+                                  u32(active ? kAccentLo : kAccent, alpha), trackH * 0.5f);
+            const float kr = (hovered || active) ? 8.0f * s : 7.0f * s;
+            dl->AddCircleFilled(ImVec2(knobX, cy), kr, u32(kKnob, alpha), 24);
+            if (active)
+                dl->AddCircle(ImVec2(knobX, cy), kr + 2.5f * s, u32(kAccent, 0.55f * alpha), 24, 2.0f * s);
 
-            // Double-ring target knob (◎) in Pink & White
-            const float outerR = (hovered || active) ? 10.0f * s : 9.0f * s;
-            dl->AddCircleFilled(ImVec2(knobX, cy + 1.2f * s), outerR, IM_COL32(128, 16, 69, static_cast<int>(70 * alpha)));
-            dl->AddCircleFilled(ImVec2(knobX, cy), outerR, u32(kOnPink, alpha));
-            dl->AddCircle(ImVec2(knobX, cy), outerR, u32(kPink, alpha), 0, std::max(1.8f, 2.1f * s));
-            dl->AddCircleFilled(ImVec2(knobX, cy), outerR * 0.48f, u32(active ? kPink : kPinkSoft, alpha));
-
-            if (focused)
-                dl->AddRect(ImVec2(origin.x, origin.y + 1.0f * s), ImVec2(origin.x + width, origin.y + frameH - 1.0f * s),
-                            u32(kPink, 0.85f * alpha), 3.0f * s, 0, std::max(1.5f, 1.3f * s));
-
-            // Right '>' increment button
             ImGui::SetCursorScreenPos(ImVec2(origin.x + chevW + trackHitW, origin.y));
             ImGui::PushItemFlag(ImGuiItemFlags_NoNav, true);
             const bool incClick = ImGui::InvisibleButton("##inc", ImVec2(chevW, frameH));
@@ -395,21 +386,19 @@ namespace ui
                 val = std::min(maxVal, val + step);
                 changed = true;
             }
-            drawChevron(dl, ImVec2(origin.x + chevW + trackHitW + chevW * 0.5f, cy), true, s * 0.85f,
-                        u32(incHover ? kPinkHover : kTeal, alpha));
-
+            drawChevron(dl, ImVec2(origin.x + chevW + trackHitW + chevW * 0.5f, cy), true, s * 0.7f,
+                        u32(incHover ? kText : kTextMuted, alpha));
             ImGui::PopID();
 
-            // Right-aligned formatted value in Vice City teal
             const std::string valText = formatInt(fmt, val);
             const ImVec2 ts = semi->CalcTextSizeA(valSize, FLT_MAX, 0.0f, valText.c_str());
-            dl->AddText(semi, valSize, ImVec2(origin.x + width - ts.x, cy - ts.y * 0.5f), u32(kTeal, alpha), valText.c_str());
-
+            dl->AddText(semi, valSize, ImVec2(origin.x + width - ts.x, cy - ts.y * 0.5f), u32(kText, alpha), valText.c_str());
             return changed;
         }
 
-        // Vice City < Value > cycle control (launcher vcCycleRow): click < / > or value, or Left/Right when focused.
-        bool vcCycle(const settings::Spec &s, int v, float width, float scale, bool &overItem, bool &focusedOut)
+        // A choice: segments side by side when they fit (Ignition's segmented control: the chosen one filled orange),
+        // else a < Value > selector. Either way one focusable item: Left / Right step, Enter / A the next.
+        bool choice(const settings::Spec &s, int v, float width, float scale, bool &overItem, bool &focusedOut)
         {
             using namespace palette;
             const int n = static_cast<int>(s.choices.size());
@@ -420,65 +409,100 @@ namespace ui
                 if (s.choices[static_cast<size_t>(i)].value == v)
                     idx = i;
 
-            const float frameH = ImGui::GetFrameHeight();
-            const float chevW = 32.0f * scale;
-            const float valW = std::max(40.0f * scale, width - chevW * 2.0f);
-            const ImVec2 origin = ImGui::GetCursorScreenPos();
-            const float cy = origin.y + frameH * 0.5f;
-            const float alpha = ImGui::GetStyle().Alpha;
-            ImDrawList *dl = ImGui::GetWindowDrawList();
-
-            // Left '<'
-            ImGui::SetCursorScreenPos(origin);
-            ImGui::PushItemFlag(ImGuiItemFlags_NoNav, true);
-            const bool prevClick = ImGui::InvisibleButton("##prev", ImVec2(chevW, frameH));
-            const bool prevHover = ImGui::IsItemHovered();
-            ImGui::PopItemFlag();
-            overItem = overItem || ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled);
-
-            // Center focusable value button (Enter/A/click cycles forward; Left/Right cycles both ways)
-            ImGui::SetCursorScreenPos(ImVec2(origin.x + chevW, origin.y));
-            const bool valClick = ImGui::InvisibleButton("##val", ImVec2(valW, frameH));
-            const bool valHover = ImGui::IsItemHovered();
-            const bool focused = ImGui::IsItemFocused();
-            overItem = overItem || ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled);
-            focusedOut = focusedOut || focused;
-
-            // Right '>'
-            ImGui::SetCursorScreenPos(ImVec2(origin.x + chevW + valW, origin.y));
-            ImGui::PushItemFlag(ImGuiItemFlags_NoNav, true);
-            const bool nextClick = ImGui::InvisibleButton("##next", ImVec2(chevW, frameH));
-            const bool nextHover = ImGui::IsItemHovered();
-            ImGui::PopItemFlag();
-            overItem = overItem || ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled);
-
-            int nextIdx = idx;
-            const bool keyLeft = focused && (ImGui::IsKeyPressed(ImGuiKey_LeftArrow, true) ||
-                                             ImGui::IsKeyPressed(ImGuiKey_GamepadDpadLeft, true));
-            const bool keyRight = focused && (ImGui::IsKeyPressed(ImGuiKey_RightArrow, true) ||
-                                              ImGui::IsKeyPressed(ImGuiKey_GamepadDpadRight, true));
-            if (prevClick || keyLeft)
-                nextIdx = (idx + n - 1) % n;
-            else if (nextClick || valClick || keyRight)
-                nextIdx = (idx + 1) % n;
-
-            drawChevron(dl, ImVec2(origin.x + chevW * 0.5f, cy), false, scale * 0.9f,
-                        u32(prevHover ? kPinkHover : kTeal, alpha));
-            drawChevron(dl, ImVec2(origin.x + chevW + valW + chevW * 0.5f, cy), true, scale * 0.9f,
-                        u32(nextHover ? kPinkHover : kTeal, alpha));
-
             ImFont *semi = fontSemibold();
-            const float fontSize = 14.0f * scale;
-            const std::string &label = s.choices[static_cast<size_t>(idx)].label;
-            const ImVec2 ts = semi->CalcTextSizeA(fontSize, FLT_MAX, 0.0f, label.c_str());
-            dl->PushClipRect(ImVec2(origin.x + chevW, origin.y), ImVec2(origin.x + chevW + valW, origin.y + frameH), true);
-            dl->AddText(semi, fontSize, ImVec2(origin.x + chevW + (valW - ts.x) * 0.5f, cy - ts.y * 0.5f),
-                        u32(valHover || focused ? kTealDark : kTeal, alpha), label.c_str());
-            dl->PopClipRect();
+            const float fontSize = 13.0f * scale;
+            const float frameH = ImGui::GetFrameHeight();
+            const float segW = width / static_cast<float>(n);
+            bool segmented = n <= 4;
+            for (int i = 0; segmented && i < n; ++i)
+                segmented = semi->CalcTextSizeA(fontSize, FLT_MAX, 0.0f, s.choices[static_cast<size_t>(i)].label.c_str()).x +
+                                14.0f * scale <= segW;
 
-            if (focused)
-                dl->AddRect(ImVec2(origin.x, origin.y + 1.0f * scale), ImVec2(origin.x + width, origin.y + frameH - 1.0f * scale),
-                            u32(kPink, 0.85f * alpha), 3.0f * scale, 0, std::max(1.5f, 1.3f * scale));
+            const ImVec2 origin = ImGui::GetCursorScreenPos();
+            const ImVec2 p1(origin.x + width, origin.y + frameH);
+            const float alpha = ImGui::GetStyle().Alpha;
+            const float round = 6.0f * scale;
+            ImDrawList *dl = ImGui::GetWindowDrawList();
+            const ImVec2 mouse = ImGui::GetMousePos();
+            int nextIdx = idx;
+
+            if (segmented)
+            {
+                const bool clicked = ImGui::InvisibleButton("##seg", ImVec2(width, frameH));
+                const bool hovered = ImGui::IsItemHovered();
+                const bool focused = ImGui::IsItemFocused();
+                overItem = overItem || ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled);
+                focusedOut = focusedOut || focused;
+                const int under = hovered ? std::clamp(static_cast<int>((mouse.x - origin.x) / segW), 0, n - 1) : -1;
+                if (clicked)
+                    nextIdx = ImGui::IsMouseReleased(ImGuiMouseButton_Left) && under >= 0 ? under : (idx + 1) % n;
+                if (focused && (ImGui::IsKeyPressed(ImGuiKey_LeftArrow, true) || ImGui::IsKeyPressed(ImGuiKey_GamepadDpadLeft, true)))
+                    nextIdx = std::max(0, idx - 1);
+                if (focused && (ImGui::IsKeyPressed(ImGuiKey_RightArrow, true) || ImGui::IsKeyPressed(ImGuiKey_GamepadDpadRight, true)))
+                    nextIdx = std::min(n - 1, idx + 1);
+
+                dl->AddRectFilled(origin, p1, u32(kField, alpha), round);
+                dl->AddRect(origin, p1, u32(hovered ? kBorderHi : kBorder, alpha), round, 0, 1.0f);
+                for (int i = 0; i < n; ++i)
+                {
+                    const float x0 = origin.x + segW * static_cast<float>(i);
+                    const ImVec2 a(x0 + 3.0f * scale, origin.y + 3.0f * scale), b(x0 + segW - 3.0f * scale, p1.y - 3.0f * scale);
+                    const bool sel = i == idx;
+                    if (sel)
+                        dl->AddRectFilled(a, b, u32(i == under ? kAccentHi : kAccent, alpha), round - 2.0f * scale);
+                    else if (i == under)
+                        dl->AddRectFilled(a, b, u32(kFieldHi, alpha), round - 2.0f * scale);
+                    const std::string &label = s.choices[static_cast<size_t>(i)].label;
+                    const ImVec2 ts = semi->CalcTextSizeA(fontSize, FLT_MAX, 0.0f, label.c_str());
+                    dl->AddText(semi, fontSize, ImVec2(x0 + (segW - ts.x) * 0.5f, origin.y + (frameH - ts.y) * 0.5f),
+                                u32(sel ? kOnAccent : (i == under ? kText : kTextMuted), alpha), label.c_str());
+                }
+            }
+            else
+            {
+                const float chevW = 30.0f * scale;
+                const float valW = std::max(40.0f * scale, width - chevW * 2.0f);
+                ImGui::PushItemFlag(ImGuiItemFlags_NoNav, true);
+                const bool prevClick = ImGui::InvisibleButton("##prev", ImVec2(chevW, frameH));
+                const bool prevHover = ImGui::IsItemHovered();
+                ImGui::PopItemFlag();
+                overItem = overItem || ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled);
+                ImGui::SetCursorScreenPos(ImVec2(origin.x + chevW, origin.y));
+                const bool valClick = ImGui::InvisibleButton("##val", ImVec2(valW, frameH));
+                const bool valHover = ImGui::IsItemHovered();
+                const bool focused = ImGui::IsItemFocused();
+                overItem = overItem || ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled);
+                focusedOut = focusedOut || focused;
+                ImGui::SetCursorScreenPos(ImVec2(origin.x + chevW + valW, origin.y));
+                ImGui::PushItemFlag(ImGuiItemFlags_NoNav, true);
+                const bool nextClick = ImGui::InvisibleButton("##next", ImVec2(chevW, frameH));
+                const bool nextHover = ImGui::IsItemHovered();
+                ImGui::PopItemFlag();
+                overItem = overItem || ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled);
+
+                const bool keyLeft = focused && (ImGui::IsKeyPressed(ImGuiKey_LeftArrow, true) ||
+                                                 ImGui::IsKeyPressed(ImGuiKey_GamepadDpadLeft, true));
+                const bool keyRight = focused && (ImGui::IsKeyPressed(ImGuiKey_RightArrow, true) ||
+                                                  ImGui::IsKeyPressed(ImGuiKey_GamepadDpadRight, true));
+                if (prevClick || keyLeft)
+                    nextIdx = (idx + n - 1) % n;
+                else if (nextClick || valClick || keyRight)
+                    nextIdx = (idx + 1) % n;
+
+                const bool any = prevHover || valHover || nextHover;
+                dl->AddRectFilled(origin, p1, u32(any ? kFieldHi : kField, alpha), round);
+                dl->AddRect(origin, p1, u32(any ? kBorderHi : kBorder, alpha), round, 0, 1.0f);
+                drawChevron(dl, ImVec2(origin.x + chevW * 0.5f, origin.y + frameH * 0.5f), false, scale * 0.7f,
+                            u32(prevHover ? kAccent : kTextMuted, alpha));
+                drawChevron(dl, ImVec2(origin.x + chevW + valW + chevW * 0.5f, origin.y + frameH * 0.5f), true, scale * 0.7f,
+                            u32(nextHover ? kAccent : kTextMuted, alpha));
+                const std::string &label = s.choices[static_cast<size_t>(idx)].label;
+                const ImVec2 ts = semi->CalcTextSizeA(fontSize, FLT_MAX, 0.0f, label.c_str());
+                dl->PushClipRect(ImVec2(origin.x + chevW, origin.y), ImVec2(origin.x + chevW + valW, p1.y), true);
+                dl->AddText(semi, fontSize, ImVec2(origin.x + chevW + (valW - ts.x) * 0.5f, origin.y + (frameH - ts.y) * 0.5f),
+                            u32(kText, alpha), label.c_str());
+                dl->PopClipRect();
+            }
 
             if (nextIdx != idx)
             {
@@ -486,6 +510,18 @@ namespace ui
                 return true;
             }
             return false;
+        }
+
+        // A field-like button (keys, actions): the style colours for one.
+        int pushFieldStyle(uint32_t bg, uint32_t bgHover, uint32_t border, uint32_t text)
+        {
+            using namespace palette;
+            ImGui::PushStyleColor(ImGuiCol_Button, rgba(bg));
+            ImGui::PushStyleColor(ImGuiCol_ButtonHovered, rgba(bgHover));
+            ImGui::PushStyleColor(ImGuiCol_ButtonActive, rgba(kSurfaceSel));
+            ImGui::PushStyleColor(ImGuiCol_Border, rgba(border));
+            ImGui::PushStyleColor(ImGuiCol_Text, rgba(text));
+            return 5;
         }
 
         // One key button: its key's name, or "Press a key..." while it waits for one. `note` runs right after the button.
@@ -497,16 +533,12 @@ namespace ui
             ImGui::PushFont(fontSemibold(), 13.0f * scale);
             if (capturing)
             {
-                ImGui::PushStyleColor(ImGuiCol_Button, rgba(kPinkSoft));
-                ImGui::PushStyleColor(ImGuiCol_ButtonHovered, rgba(kPink));
-                ImGui::PushStyleColor(ImGuiCol_ButtonActive, rgba(kPink));
-                ImGui::PushStyleColor(ImGuiCol_Border, rgba(kPinkBorder));
-                ImGui::PushStyleColor(ImGuiCol_Text, rgba(kOnPink));
-                ImGui::PushStyleVar(ImGuiStyleVar_FrameBorderSize, 1.5f);
+                const int pushed = pushFieldStyle(kFieldHi, kFieldHi, kAccent, kAccent);
+                ImGui::PushStyleVar(ImGuiStyleVar_FrameBorderSize, 1.5f * scale);
                 ImGui::Button(s.optional ? "Press a key or button... (Esc)###k" : "Press a key... (Esc: cancel)###k",
                               ImVec2(width, 0));
                 ImGui::PopStyleVar();
-                ImGui::PopStyleColor(5);
+                ImGui::PopStyleColor(pushed);
                 ImGui::PopFont();
                 note();
                 if (!g_captureArmed)
@@ -535,15 +567,11 @@ namespace ui
                 return;
             }
             const char *name = v == 0 ? "-" : keyName(v);
-            ImGui::PushStyleColor(ImGuiCol_Button, rgba(kRowEven, 0.95f));
-            ImGui::PushStyleColor(ImGuiCol_ButtonHovered, rgba(kRowHover));
-            ImGui::PushStyleColor(ImGuiCol_ButtonActive, rgba(kPinkSoft));
-            ImGui::PushStyleColor(ImGuiCol_Border, rgba(kTealLine, 0.35f));
-            ImGui::PushStyleColor(ImGuiCol_Text, rgba(kTealDark));
+            const int pushed = pushFieldStyle(kField, kFieldHi, kBorder, v == 0 ? kTextMuted : kText);
             ImGui::PushStyleVar(ImGuiStyleVar_FrameBorderSize, 1.0f);
             const bool pressed = ImGui::Button((std::string(name) + "###k").c_str(), ImVec2(width, 0));
             ImGui::PopStyleVar();
-            ImGui::PopStyleColor(5);
+            ImGui::PopStyleColor(pushed);
             ImGui::PopFont();
             note();
             if (pressed)
@@ -557,8 +585,11 @@ namespace ui
                 settings::set(s.key, 0);
         }
 
-        // One zebra-striped Vice City row: label on the left, Miami Vice control on the right.
-        void row(const settings::Spec &s, int rowIndex, float left, float right, float ctrlX, float ctrlW, float scale,
+        // The rows' measures: fixed, so a page's layout never changes under the mouse (Menu v2).
+        float rowHeight(float scale) { return ImGui::GetFrameHeight() + 17.0f * scale; }
+
+        // One row of a section's card: the label on the left, the control on the right.
+        void row(const settings::Spec &s, bool last, float left, float right, float ctrlX, float ctrlW, float scale,
                  std::string &focusedNow)
         {
             using namespace palette;
@@ -569,29 +600,31 @@ namespace ui
             const int v = bySetting ? s.lockedValue : settings::value(s.key);
 
             const float frameH = ImGui::GetFrameHeight();
-            const float padY = 5.5f * scale;
-            const float rowH = frameH + padY * 2.0f;
+            const float rowH = rowHeight(scale);
+            const float padY = (rowH - frameH) * 0.5f;
             const float rowTop = ImGui::GetCursorScreenPos().y;
             const float rowBot = rowTop + rowH;
 
             ImDrawList *dl = ImGui::GetWindowDrawList();
             const ImVec2 mouse = ImGui::GetMousePos();
-            const bool hoveredRow = ImGui::IsWindowHovered() && mouse.x >= left && mouse.x <= right &&
-                                    mouse.y >= rowTop && mouse.y < rowBot;
-            const bool activeRow = g_helpKey == s.key || hoveredRow;
+            const bool hoveredRow = ImGui::IsWindowHovered() && mouse.x >= left && mouse.x <= right && mouse.y >= rowTop &&
+                                    mouse.y < rowBot;
+            const bool selectedRow = g_helpKey == s.key;
+            const bool activeRow = selectedRow || hoveredRow;
 
-            // Zebra stripe (launcher drawVcRowStripe)
-            const ImU32 stripeBg = activeRow ? u32(kRowHover, 0.96f)
-                                             : (rowIndex % 2 == 0 ? u32(kRowEven, 0.94f) : u32(kRowOdd, 0.91f));
-            dl->AddRectFilled(ImVec2(left, rowTop), ImVec2(right, rowBot), stripeBg);
-            if (activeRow)
-                dl->AddRectFilled(ImVec2(left, rowTop), ImVec2(left + 4.5f * scale, rowBot), u32(kPinkSoft));
+            if (selectedRow || hoveredRow)
+                dl->AddRectFilled(ImVec2(left + 1.0f, rowTop), ImVec2(right - 1.0f, rowBot), u32(selectedRow ? kSurfaceSel : kSurfaceHi));
+            if (selectedRow)
+                dl->AddRectFilled(ImVec2(left + 1.0f, rowTop + 8.0f * scale), ImVec2(left + 1.0f + 3.0f * scale, rowBot - 8.0f * scale),
+                                  u32(kAccent), 1.5f * scale);
+            if (!last)
+                dl->AddLine(ImVec2(left + 18.0f * scale, rowBot - 0.5f), ImVec2(right - 18.0f * scale, rowBot - 0.5f), u32(kDivider));
 
-            // Check if this is a Mod toggle row (toggle + partner Integer slider): put toggle on the left like launcher vcModRow
+            // a mod's row: its switch on the left, its slider (the partner) as the control
             const settings::Spec *partner = s.partner.empty() ? nullptr : findSpec(s.partner);
             const bool isModRow = s.type == settings::Type::Toggle && partner && partner->type == settings::Type::Integer;
 
-            float labelX = left + 18.0f * scale;
+            float labelX = left + 20.0f * scale;
             bool overItem = false;
             bool itemFocused = false;
             auto noteItem = [&] {
@@ -601,56 +634,34 @@ namespace ui
             };
 
             ImGui::PushID(s.key.c_str());
-
             if (isModRow)
             {
                 ImGui::BeginDisabled(locked);
-                ImGui::SetCursorScreenPos(ImVec2(left + 14.0f * scale, rowTop + padY));
+                ImGui::SetCursorScreenPos(ImVec2(left + 18.0f * scale, rowTop + padY));
                 bool on = v != 0;
-                if (vcToggle("##v", on, 0.0f, scale))
+                if (toggleSwitch("##v", on, 0.0f, scale))
                     settings::set(s.key, on ? 1 : 0);
                 noteItem();
                 ImGui::EndDisabled();
-                labelX = left + 14.0f * scale + 46.0f * scale + 14.0f * scale;
+                labelX = left + 18.0f * scale + 40.0f * scale + 14.0f * scale;
             }
 
-            // Label (left column, clipped so a long label never collides with the control)
-            ImGui::PushFont(fontSemibold(), 14.0f * scale);
-            ImGui::PushClipRect(ImVec2(labelX - 2.0f * scale, rowTop), ImVec2(ctrlX - 8.0f * scale, rowBot), true);
-            ImGui::SetCursorScreenPos(ImVec2(labelX, rowTop + padY));
-            ImGui::AlignTextToFramePadding();
-            if (byEnv)
+            // the label, clipped so a long one never runs into the control
             {
-                ImGui::PushStyleColor(ImGuiCol_Text, rgba(kTealFaint));
-                ImGui::Text("%s (%s)", s.label.c_str(), s.env.c_str());
-                ImGui::PopStyleColor();
+                ImFont *semi = fontSemibold();
+                const float size = 14.5f * scale;
+                const std::string text = byEnv ? s.label + "  (" + s.env + ")" : s.label;
+                const ImVec2 ts = semi->CalcTextSizeA(size, FLT_MAX, 0.0f, text.c_str());
+                const float ty = rowTop + (rowH - ts.y) * 0.5f;
+                dl->PushClipRect(ImVec2(labelX - 2.0f * scale, rowTop), ImVec2(ctrlX - 10.0f * scale, rowBot), true);
+                dl->AddText(semi, size, ImVec2(labelX, ty), u32(locked ? kTextFaint : (activeRow ? kText : kTextBody)), text.c_str());
+                if (restartPending(s)) // applies at the next start: an orange dot after the label
+                    dl->AddCircleFilled(ImVec2(labelX + ts.x + 9.0f * scale, rowTop + rowH * 0.5f), 3.2f * scale, u32(kAccent), 12);
+                dl->PopClipRect();
             }
-            else if (bySetting)
-            {
-                ImGui::PushStyleColor(ImGuiCol_Text, rgba(kTealFaint));
-                ImGui::TextUnformatted(s.label.c_str());
-                ImGui::PopStyleColor();
-            }
-            else
-            {
-                ImGui::PushStyleColor(ImGuiCol_Text, rgba(activeRow ? kTealDark : kTeal));
-                ImGui::TextUnformatted(s.label.c_str());
-                ImGui::PopStyleColor();
-            }
-            if (restartPending(s))
-            {
-                ImGui::SameLine(0.0f, 5.0f * scale);
-                ImGui::PushStyleColor(ImGuiCol_Text, rgba(kPink));
-                ImGui::TextUnformatted("*");
-                ImGui::PopStyleColor();
-            }
-            ImGui::PopClipRect();
-            ImGui::PopFont();
 
-            // Control (right column)
             ImGui::SetCursorScreenPos(ImVec2(ctrlX, rowTop + padY));
             ImGui::BeginDisabled(locked);
-
             switch (s.type)
             {
             case settings::Type::Toggle:
@@ -659,29 +670,26 @@ namespace ui
                 {
                     ImGui::BeginDisabled(v == 0 || settings::overridden(partner->key));
                     int edited = settings::value(partner->key);
-                    if (vcSlider("##partner", edited, partner->min, partner->max, partner->format, ctrlW, scale, overItem,
-                                 itemFocused))
+                    if (slider("##partner", edited, partner->min, partner->max, partner->format, ctrlW, scale, overItem, itemFocused))
                         settings::set(partner->key, edited);
                     ImGui::EndDisabled();
                 }
                 else
                 {
                     bool on = v != 0;
-                    if (vcToggle("##v", on, ctrlW, scale))
+                    if (toggleSwitch("##v", on, ctrlW, scale))
                         settings::set(s.key, on ? 1 : 0);
                     noteItem();
                 }
                 break;
             }
             case settings::Type::Choice:
-            {
-                vcCycle(s, v, ctrlW, scale, overItem, itemFocused);
+                choice(s, v, ctrlW, scale, overItem, itemFocused);
                 break;
-            }
             case settings::Type::Integer:
             {
                 int edited = v;
-                if (vcSlider("##v", edited, s.min, s.max, s.format, ctrlW, scale, overItem, itemFocused))
+                if (slider("##v", edited, s.min, s.max, s.format, ctrlW, scale, overItem, itemFocused))
                     settings::set(s.key, edited);
                 break;
             }
@@ -703,29 +711,14 @@ namespace ui
             case settings::Type::Action:
             {
                 const bool confirming = g_confirming == s.key && ImGui::GetTime() < g_confirmUntil;
-                const std::string labelText = confirming ? "Click again to confirm" : (s.button.empty() ? s.label : s.button);
-                const std::string text = confirming ? labelText : ("<  " + labelText + "  >");
+                const std::string text = confirming ? "Click again to confirm" : (s.button.empty() ? s.label : s.button);
                 ImGui::PushFont(fontSemibold(), 13.0f * scale);
-                if (confirming)
-                {
-                    ImGui::PushStyleColor(ImGuiCol_Button, rgba(kDangerFill));
-                    ImGui::PushStyleColor(ImGuiCol_ButtonHovered, rgba(kDangerFillHi));
-                    ImGui::PushStyleColor(ImGuiCol_ButtonActive, rgba(kDangerFillHi));
-                    ImGui::PushStyleColor(ImGuiCol_Border, rgba(kRed));
-                    ImGui::PushStyleColor(ImGuiCol_Text, rgba(kDangerText));
-                }
-                else
-                {
-                    ImGui::PushStyleColor(ImGuiCol_Button, rgba(kRowEven, 0.92f));
-                    ImGui::PushStyleColor(ImGuiCol_ButtonHovered, rgba(kRowHover));
-                    ImGui::PushStyleColor(ImGuiCol_ButtonActive, rgba(kPinkSoft));
-                    ImGui::PushStyleColor(ImGuiCol_Border, rgba(kTealLine, 0.30f));
-                    ImGui::PushStyleColor(ImGuiCol_Text, rgba(kTeal));
-                }
+                const int pushed = confirming ? pushFieldStyle(0x2A1311u, 0x3A1714u, kDanger, kDangerText)
+                                              : pushFieldStyle(kSurfaceHi, kSurfaceSel, kBorderHi, kText);
                 ImGui::PushStyleVar(ImGuiStyleVar_FrameBorderSize, 1.0f);
                 const bool pressed = ImGui::Button((text + "###v").c_str(), ImVec2(ctrlW, 0));
                 ImGui::PopStyleVar();
-                ImGui::PopStyleColor(5);
+                ImGui::PopStyleColor(pushed);
                 ImGui::PopFont();
                 noteItem();
                 if (pressed)
@@ -750,7 +743,6 @@ namespace ui
 
             if (itemFocused)
                 focusedNow = s.key;
-
             ImGui::SetCursorScreenPos(ImVec2(left, rowBot));
 
             const ImGuiIO &io = ImGui::GetIO();
@@ -760,6 +752,73 @@ namespace ui
             if (hoveredRow && !overItem && !locked && s.type == settings::Type::Toggle && !g_popupWasOpen &&
                 ImGui::IsMouseClicked(ImGuiMouseButton_Left))
                 settings::set(s.key, v != 0 ? 0 : 1);
+        }
+
+        // One tile of a section of buttons alone (the presets): its label on it, the help when pointed at or focused.
+        void actionTile(const settings::Spec &s, ImVec2 pos, ImVec2 size, float scale, std::string &focusedNow)
+        {
+            using namespace palette;
+            const bool locked = settings::overridden(s.key) || (s.locked && s.locked());
+            const bool confirming = g_confirming == s.key && ImGui::GetTime() < g_confirmUntil;
+            const bool sel = g_helpKey == s.key;
+            ImGui::SetCursorScreenPos(pos);
+            ImGui::PushID(s.key.c_str());
+            ImGui::BeginDisabled(locked);
+            ImGui::PushFont(fontSemibold(), 13.5f * scale);
+            const int pushed = confirming ? pushFieldStyle(0x2A1311u, 0x3A1714u, kDanger, kDangerText)
+                                          : pushFieldStyle(kField, kFieldHi, sel ? kAccent : kBorder, sel ? kText : kTextBody);
+            ImGui::PushStyleVar(ImGuiStyleVar_FrameBorderSize, sel ? 1.5f * scale : 1.0f);
+            const bool pressed = ImGui::Button(((confirming ? std::string("Click again to confirm") : s.label) + "###t").c_str(), size);
+            ImGui::PopStyleVar();
+            ImGui::PopStyleColor(pushed);
+            ImGui::PopFont();
+            const bool hovered = ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled);
+            const bool focused = ImGui::IsItemFocused();
+            ImGui::EndDisabled();
+            ImGui::PopID();
+            if (pressed)
+            {
+                if (s.confirm && !confirming)
+                {
+                    g_confirming = s.key;
+                    g_confirmUntil = ImGui::GetTime() + 3.0;
+                }
+                else
+                {
+                    g_confirming.clear();
+                    if (s.onChange)
+                        s.onChange(0);
+                }
+            }
+            if (focused)
+                focusedNow = s.key;
+            const ImGuiIO &io = ImGui::GetIO();
+            if (hovered && (io.MouseDelta.x != 0.0f || io.MouseDelta.y != 0.0f || ImGui::IsMouseClicked(ImGuiMouseButton_Left) ||
+                            g_helpKey.empty()))
+                g_helpKey = s.key;
+        }
+
+        // A key cap ("Esc", "Q") and what it does, from the right edge leftwards; returns the new right edge.
+        float keyHint(ImDrawList *dl, float right, float cy, float s, std::initializer_list<const char *> caps, const char *what)
+        {
+            using namespace palette;
+            ImFont *semi = fontSemibold();
+            const float capSize = 11.5f * s, textSize = 12.5f * s;
+            const ImVec2 wts = semi->CalcTextSizeA(textSize, FLT_MAX, 0.0f, what);
+            float x = right - wts.x;
+            dl->AddText(semi, textSize, ImVec2(x, cy - wts.y * 0.5f), u32(kTextMuted), what);
+            x -= 8.0f * s;
+            for (auto it = std::rbegin(caps); it != std::rend(caps); ++it)
+            {
+                const ImVec2 cts = semi->CalcTextSizeA(capSize, FLT_MAX, 0.0f, *it);
+                const float w = std::max(cts.x + 12.0f * s, 22.0f * s), h = 20.0f * s;
+                const ImVec2 p0(x - w, cy - h * 0.5f), p1(x, cy + h * 0.5f);
+                dl->AddRectFilled(p0, p1, u32(kSurfaceHi), 4.0f * s);
+                dl->AddRect(p0, p1, u32(kBorderHi), 4.0f * s, 0, 1.0f);
+                dl->AddText(semi, capSize, ImVec2(p0.x + (w - cts.x) * 0.5f, cy - cts.y * 0.5f), u32(kText), *it);
+                x -= w + 4.0f * s;
+            }
+            return x - 18.0f * s;
         }
     }
 
@@ -828,27 +887,30 @@ namespace ui
         const float s = std::clamp((vp->Size.y / 720.0f) * 0.85f, 0.72f, 3.4f);
         const float bodySize = 14.0f * s;
 
-        ImGui::PushFont(fontRegular(), bodySize);
-        ImGui::PushStyleColor(ImGuiCol_WindowBg, ImVec4(0, 0, 0, 0)); // painted with Miami sky->turquoise gradient
-        ImGui::PushStyleColor(ImGuiCol_ChildBg, ImVec4(0, 0, 0, 0));
-        ImGui::PushStyleColor(ImGuiCol_Border, rgba(kTealLine, 0.35f));
-        ImGui::PushStyleColor(ImGuiCol_ScrollbarBg, rgba(kHeaderBg, 0.40f));
-        ImGui::PushStyleColor(ImGuiCol_ScrollbarGrab, rgba(kTeal, 0.45f));
-        ImGui::PushStyleColor(ImGuiCol_ScrollbarGrabHovered, rgba(kPinkSoft, 0.85f));
-        ImGui::PushStyleColor(ImGuiCol_ScrollbarGrabActive, rgba(kPink));
-        ImGui::PushStyleColor(ImGuiCol_NavCursor, rgba(kPink));
-        ImGui::PushStyleColor(ImGuiCol_Text, rgba(kTealDark));
+        // the game behind, dimmed (as a game's own pause / settings screens do)
+        ImGui::GetBackgroundDrawList()->AddRectFilled(vp->Pos, ImVec2(vp->Pos.x + vp->Size.x, vp->Pos.y + vp->Size.y), u32(kScrim, 0.62f));
 
-        ImGui::PushStyleVar(ImGuiStyleVar_WindowRounding, 0.0f);
+        ImGui::PushFont(fontRegular(), bodySize);
+        ImGui::PushStyleColor(ImGuiCol_WindowBg, ImVec4(0, 0, 0, 0)); // painted below (the sidebar and the body)
+        ImGui::PushStyleColor(ImGuiCol_ChildBg, ImVec4(0, 0, 0, 0));
+        ImGui::PushStyleColor(ImGuiCol_Border, ImVec4(0, 0, 0, 0));
+        ImGui::PushStyleColor(ImGuiCol_ScrollbarBg, ImVec4(0, 0, 0, 0));
+        ImGui::PushStyleColor(ImGuiCol_ScrollbarGrab, rgba(kTrack));
+        ImGui::PushStyleColor(ImGuiCol_ScrollbarGrabHovered, rgba(kTrackHi));
+        ImGui::PushStyleColor(ImGuiCol_ScrollbarGrabActive, rgba(kAccent));
+        ImGui::PushStyleColor(ImGuiCol_NavCursor, rgba(kAccent));
+        ImGui::PushStyleColor(ImGuiCol_Text, rgba(kText));
+
+        ImGui::PushStyleVar(ImGuiStyleVar_WindowRounding, 10.0f * s);
         ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(0.0f, 0.0f));
-        ImGui::PushStyleVar(ImGuiStyleVar_WindowBorderSize, 1.0f);
-        ImGui::PushStyleVar(ImGuiStyleVar_FrameRounding, 3.0f * s);
-        ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, ImVec2(10.0f * s, 5.5f * s));
-        ImGui::PushStyleVar(ImGuiStyleVar_ScrollbarRounding, 2.0f * s);
-        ImGui::PushStyleVar(ImGuiStyleVar_ScrollbarSize, 9.0f * s);
+        ImGui::PushStyleVar(ImGuiStyleVar_WindowBorderSize, 0.0f);
+        ImGui::PushStyleVar(ImGuiStyleVar_FrameRounding, 6.0f * s);
+        ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, ImVec2(10.0f * s, 6.0f * s));
+        ImGui::PushStyleVar(ImGuiStyleVar_ScrollbarRounding, 3.0f * s);
+        ImGui::PushStyleVar(ImGuiStyleVar_ScrollbarSize, 6.0f * s);
         ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, ImVec2(8.0f * s, 5.0f * s));
 
-        const ImVec2 winSize(std::min(vp->Size.x * 0.90f, 900.0f * s), std::min(vp->Size.y * 0.88f, 590.0f * s));
+        const ImVec2 winSize(std::min(vp->Size.x * 0.94f, 1080.0f * s), std::min(vp->Size.y * 0.90f, 650.0f * s));
         ImGui::SetNextWindowPos(ImVec2(vp->Pos.x + vp->Size.x * 0.5f, vp->Pos.y + vp->Size.y * 0.5f), ImGuiCond_Always,
                                 ImVec2(0.5f, 0.5f));
         ImGui::SetNextWindowSize(winSize, ImGuiCond_Always);
@@ -881,88 +943,67 @@ namespace ui
 
             const ImVec2 wPos = ImGui::GetWindowPos();
             const ImVec2 wSize = ImGui::GetWindowSize();
+            const ImVec2 wEnd(wPos.x + wSize.x, wPos.y + wSize.y);
             ImDrawList *wdl = ImGui::GetWindowDrawList();
             ImFont *semi = fontSemibold();
             ImFont *reg = fontRegular();
+            const float round = 10.0f * s;
 
-            // ---- Frosted Miami Vice backdrop (icy sky -> turquoise gradient) --------------------------------------
-            const float midY = wPos.y + wSize.y * 0.45f;
-            wdl->AddRectFilledMultiColor(wPos, ImVec2(wPos.x + wSize.x, midY), u32(kSkyTop, 0.93f), u32(kSkyTop, 0.93f),
-                                         u32(kSkyMid, 0.92f), u32(kSkyMid, 0.92f));
-            wdl->AddRectFilledMultiColor(ImVec2(wPos.x, midY), ImVec2(wPos.x + wSize.x, wPos.y + wSize.y),
-                                         u32(kSkyMid, 0.92f), u32(kSkyMid, 0.92f), u32(kSkyBot, 0.94f), u32(kSkyBot, 0.94f));
+            // ---- The frame: a black sidebar beside a near-black body ---------------------------------------------------
+            const float sideW = std::clamp(228.0f * s, 170.0f * s, wSize.x * 0.27f);
+            wdl->AddRectFilled(wPos, wEnd, u32(kWindow, 0.985f), round);
+            wdl->AddRectFilled(wPos, ImVec2(wPos.x + sideW, wEnd.y), u32(kSidebar), round, ImDrawFlags_RoundCornersLeft);
+            wdl->AddLine(ImVec2(wPos.x + sideW, wPos.y), ImVec2(wPos.x + sideW, wEnd.y), u32(kDivider), 1.0f);
+            wdl->AddRect(wPos, wEnd, u32(kBorder), round, 0, 1.0f);
 
-            // ---- Header bar (frosted sky with hot-pink underline under active page) -------------------------------
-            const float headerH = 48.0f * s;
-            wdl->AddRectFilled(wPos, ImVec2(wPos.x + wSize.x, wPos.y + headerH), u32(kHeaderBg, 0.88f));
-            wdl->AddLine(ImVec2(wPos.x, wPos.y + headerH), ImVec2(wPos.x + wSize.x, wPos.y + headerH), u32(kTealLine, 0.22f),
-                         1.0f);
+            // ---- The sidebar: the fork's mark and name, the pages in their groups, Reset page --------------------------
+            const float sidePad = 14.0f * s;
+            {
+                // the mark: an orange tile with the initials (the fork's own; no one's logo)
+                const float mark = 30.0f * s;
+                const ImVec2 m0(wPos.x + sidePad + 4.0f * s, wPos.y + 22.0f * s);
+                wdl->AddRectFilled(m0, ImVec2(m0.x + mark, m0.y + mark), u32(kAccent), 7.0f * s);
+                const ImVec2 its = semi->CalcTextSizeA(13.5f * s, FLT_MAX, 0.0f, "MS");
+                wdl->AddText(semi, 13.5f * s, ImVec2(m0.x + (mark - its.x) * 0.5f, m0.y + (mark - its.y) * 0.5f), u32(kOnAccent), "MS");
+                const float tx = m0.x + mark + 11.0f * s;
+                drawTracked(wdl, semi, 13.0f * s, ImVec2(tx, m0.y + 0.5f * s), u32(kText), "MIAMI STORIES", 1.1f * s);
+                drawTracked(wdl, semi, 9.5f * s, ImVec2(tx, m0.y + 17.5f * s), u32(kAccent), "RECOMPILED", 2.2f * s);
+            }
 
-            const float titleSize = 16.5f * s;
-            const char *titleStr = "SETTINGS";
-            const ImVec2 titleTs = semi->CalcTextSizeA(titleSize, FLT_MAX, 0.0f, titleStr);
-            const float titleX = wPos.x + 20.0f * s;
-            const float titleY = wPos.y + (headerH - titleTs.y) * 0.5f;
-            wdl->AddText(semi, titleSize, ImVec2(titleX, titleY), u32(kTealDark), titleStr);
-            // Hot-pink underline (matching launcher's top nav active underline)
-            wdl->AddRectFilled(ImVec2(titleX, wPos.y + headerH - 3.5f * s),
-                               ImVec2(titleX + titleTs.x, wPos.y + headerH), u32(kPink));
+            const float listTop = wPos.y + 76.0f * s;
+            const float resetH = 34.0f * s;
+            const float listH = std::max(60.0f * s, wEnd.y - listTop - resetH - sidePad * 2.0f);
+            // the pages fit the list without scrolling: shorter items in a low window
+            int groups = 0;
+            for (int i = 0; i < n; ++i)
+                groups += i == 0 || std::string(pageGroup(pages[static_cast<size_t>(i)])) != pageGroup(pages[static_cast<size_t>(i - 1)]);
+            const float groupsH = static_cast<float>(groups) * 24.0f * s + static_cast<float>(std::max(0, groups - 1)) * 12.0f * s;
+            const float itemH = std::clamp((listH - groupsH) / static_cast<float>(n) - 2.0f * s, 24.0f * s, 34.0f * s);
+            const float navFontSize = 14.0f * s;
 
-            const std::string &curPage = pages[static_cast<size_t>(g_page)];
-            const float subSize = 14.0f * s;
-            const std::string crumb = "/   " + curPage;
-            const ImVec2 crumbTs = semi->CalcTextSizeA(subSize, FLT_MAX, 0.0f, crumb.c_str());
-            wdl->AddText(semi, subSize,
-                         ImVec2(titleX + titleTs.x + 14.0f * s, wPos.y + (headerH - crumbTs.y) * 0.5f),
-                         u32(kTeal), crumb.c_str());
-
-            // Close button (top right)
-            const float closeSz = 30.0f * s;
-            const ImVec2 closePos(wPos.x + wSize.x - 14.0f * s - closeSz, wPos.y + (headerH - closeSz) * 0.5f);
-            ImGui::SetCursorScreenPos(closePos);
+            ImGui::SetCursorScreenPos(ImVec2(wPos.x, listTop));
             ImGui::PushItemFlag(ImGuiItemFlags_NoNav, true);
-            if (ImGui::InvisibleButton("##close", ImVec2(closeSz, closeSz)))
-                close();
-            ImGui::PopItemFlag();
-            const bool closeHover = ImGui::IsItemHovered();
-            if (closeHover)
-                wdl->AddRectFilled(closePos, ImVec2(closePos.x + closeSz, closePos.y + closeSz), u32(kPinkSoft, 0.85f));
-            const ImVec2 cc(closePos.x + closeSz * 0.5f, closePos.y + closeSz * 0.5f);
-            const float xr = 5.0f * s;
-            const ImU32 xCol = u32(closeHover ? kOnPink : kTealDark);
-            wdl->AddLine(ImVec2(cc.x - xr, cc.y - xr), ImVec2(cc.x + xr, cc.y + xr), xCol, std::max(1.4f, 1.5f * s));
-            wdl->AddLine(ImVec2(cc.x + xr, cc.y - xr), ImVec2(cc.x - xr, cc.y + xr), xCol, std::max(1.4f, 1.5f * s));
-
-            // ---- Body: left side page rail + right content pane ---------------------------------------------------
-            const float bodyTop = wPos.y + headerH;
-            const float bodyH = wSize.y - headerH;
-            const float sideW = std::clamp(192.0f * s, 150.0f * s, wSize.x * 0.27f);
-
-            wdl->AddRectFilled(ImVec2(wPos.x, bodyTop), ImVec2(wPos.x + sideW, wPos.y + wSize.y), u32(kRailBg, 0.72f));
-            wdl->AddLine(ImVec2(wPos.x + sideW, bodyTop), ImVec2(wPos.x + sideW, wPos.y + wSize.y), u32(kTealLine, 0.22f),
-                         1.0f);
-
-            const float sidePad = 10.0f * s;
-            const float resetH = 32.0f * s;
-            const float listH = std::max(60.0f * s, bodyH - resetH - sidePad * 2.0f - 8.0f * s);
-            const float itemH = 32.0f * s;
-            const float itemGap = 2.0f * s;
-            const float navFontSize = 13.5f * s;
-
-            ImGui::SetCursorScreenPos(ImVec2(wPos.x, bodyTop + 8.0f * s));
-            ImGui::PushItemFlag(ImGuiItemFlags_NoNav, true);
-            if (ImGui::BeginChild("pages", ImVec2(sideW - 1.0f, listH), ImGuiChildFlags_None, ImGuiWindowFlags_NoNav))
+            if (ImGui::BeginChild("pages", ImVec2(sideW - 1.0f, listH), ImGuiChildFlags_None,
+                                  ImGuiWindowFlags_NoNav | ImGuiWindowFlags_NoScrollbar))
             {
                 ImDrawList *sdl = ImGui::GetWindowDrawList();
                 const float availW = ImGui::GetContentRegionAvail().x;
-                float navY = ImGui::GetCursorScreenPos().y;
                 const float navX = ImGui::GetCursorScreenPos().x;
-
+                float navY = ImGui::GetCursorScreenPos().y;
+                std::string group;
                 for (int i = 0; i < n; ++i)
                 {
+                    const std::string &page = pages[static_cast<size_t>(i)];
+                    if (group != pageGroup(page))
+                    {
+                        group = pageGroup(page);
+                        navY += i == 0 ? 0.0f : 12.0f * s;
+                        drawTracked(sdl, semi, 10.5f * s, ImVec2(navX + sidePad + 8.0f * s, navY + 4.0f * s), u32(kTextMuted),
+                                    group.c_str(), 1.6f * s);
+                        navY += 24.0f * s;
+                    }
                     const bool sel = i == g_page;
-                    const ImVec2 p0(navX + sidePad, navY);
-                    const ImVec2 p1(navX + availW - sidePad, navY + itemH);
+                    const ImVec2 p0(navX + sidePad, navY), p1(navX + availW - sidePad, navY + itemH);
                     ImGui::SetCursorScreenPos(p0);
                     ImGui::PushID(i);
                     const bool clicked = ImGui::InvisibleButton("##page", ImVec2(p1.x - p0.x, itemH));
@@ -973,22 +1014,18 @@ namespace ui
                         g_page = i;
                         g_helpKey.clear();
                     }
-
-                    // Active tab = solid Flamingo Pink (#FE7FB4) with white text/icon (exact match to launcher vcSubTab)
+                    if (sel || hov)
+                        sdl->AddRectFilled(p0, p1, u32(sel ? kSurfaceSel : kSurfaceHi), 6.0f * s);
                     if (sel)
-                        sdl->AddRectFilled(p0, p1, u32(kPinkSoft));
-                    else
-                        sdl->AddRectFilled(p0, p1, u32(hov ? kTabHover : kTabIdle, hov ? 0.94f : 0.80f));
-
-                    const ImU32 iconCol = u32(sel ? kOnPink : (hov ? kPinkHover : kTeal));
-                    const ImU32 textCol = u32(sel ? kOnPink : (hov ? kTealDark : kTeal));
-                    drawPageIcon(sdl, pages[static_cast<size_t>(i)], ImVec2(p0.x + 17.0f * s, (p0.y + p1.y) * 0.5f), 14.5f * s,
-                                 iconCol);
-                    const ImVec2 pts = semi->CalcTextSizeA(navFontSize, FLT_MAX, 0.0f, pages[static_cast<size_t>(i)].c_str());
-                    sdl->AddText(semi, navFontSize, ImVec2(p0.x + 34.0f * s, (p0.y + p1.y - pts.y) * 0.5f), textCol,
-                                 pages[static_cast<size_t>(i)].c_str());
-
-                    navY += itemH + itemGap;
+                        sdl->AddRectFilled(ImVec2(p0.x, p0.y + 8.0f * s), ImVec2(p0.x + 3.0f * s, p1.y - 8.0f * s), u32(kAccent),
+                                           1.5f * s);
+                    const float cy = (p0.y + p1.y) * 0.5f;
+                    drawPageIcon(sdl, page, ImVec2(p0.x + 21.0f * s, cy), 15.0f * s, u32(sel ? kAccent : (hov ? kText : kTextMuted)));
+                    const std::string label = pageLabel(page);
+                    const ImVec2 pts = semi->CalcTextSizeA(navFontSize, FLT_MAX, 0.0f, label.c_str());
+                    sdl->AddText(sel ? semi : reg, navFontSize, ImVec2(p0.x + 40.0f * s, cy - pts.y * 0.5f),
+                                 u32(sel || hov ? kText : 0xACACB0u), label.c_str());
+                    navY += itemH + 2.0f * s;
                 }
                 ImGui::SetCursorScreenPos(ImVec2(navX, navY));
                 ImGui::Dummy(ImVec2(0.0f, 0.0f));
@@ -996,52 +1033,78 @@ namespace ui
             ImGui::EndChild();
             ImGui::PopItemFlag();
 
-            // Reset page button at bottom of side rail
-            const ImVec2 resetPos(wPos.x + sidePad, wPos.y + wSize.y - sidePad - resetH);
-            ImGui::SetCursorScreenPos(resetPos);
-            ImGui::PushFont(semi, 12.5f * s);
-            ImGui::PushStyleColor(ImGuiCol_Button, rgba(kRowEven, 0.92f));
-            ImGui::PushStyleColor(ImGuiCol_ButtonHovered, rgba(kRowHover));
-            ImGui::PushStyleColor(ImGuiCol_ButtonActive, rgba(kPinkSoft));
-            ImGui::PushStyleColor(ImGuiCol_Border, rgba(kTealLine, 0.30f));
-            ImGui::PushStyleColor(ImGuiCol_Text, rgba(kTeal));
-            ImGui::PushStyleVar(ImGuiStyleVar_FrameBorderSize, 1.0f);
-            if (ImGui::Button("Reset page to defaults", ImVec2(sideW - sidePad * 2.0f, resetH)))
-                for (const settings::Spec &sp : settings::all())
-                    if (sp.page == pages[static_cast<size_t>(g_page)] && sp.type != settings::Type::Action)
-                        settings::set(sp.key, sp.defaultValue);
-            ImGui::PopStyleVar();
-            ImGui::PopStyleColor(5);
-            ImGui::PopFont();
+            // Reset page: a quiet button at the foot of the sidebar
+            const std::string &shownPage = pages[static_cast<size_t>(g_page)];
+            {
+                const ImVec2 resetPos(wPos.x + sidePad, wEnd.y - sidePad - resetH);
+                ImGui::SetCursorScreenPos(resetPos);
+                ImGui::PushFont(semi, 12.5f * s);
+                const int pushed = pushFieldStyle(kSidebar, kSurfaceHi, kBorder, kTextBody);
+                ImGui::PushStyleVar(ImGuiStyleVar_FrameBorderSize, 1.0f);
+                ImGui::PushItemFlag(ImGuiItemFlags_NoNav, true);
+                if (ImGui::Button("Reset page to defaults", ImVec2(sideW - sidePad * 2.0f, resetH)))
+                    for (const settings::Spec &sp : settings::all())
+                        if (sp.page == shownPage && sp.type != settings::Type::Action)
+                            settings::set(sp.key, sp.defaultValue);
+                ImGui::PopItemFlag();
+                ImGui::PopStyleVar();
+                ImGui::PopStyleColor(pushed);
+                ImGui::PopFont();
+            }
 
-            // ---- Right pane: scrollable zebra rows + white Miami inspection/help card -----------------------------
-            const float panePadX = 16.0f * s;
-            const float panePadY = 12.0f * s;
-            const float paneX = wPos.x + sideW + panePadX;
-            const float paneW = wSize.x - sideW - panePadX * 2.0f;
+            // ---- The body: the page's title, its sections as cards, the help panel and the keys ------------------------
+            const float padX = 30.0f * s;
+            const float bodyX = wPos.x + sideW + padX;
+            const float bodyW = wSize.x - sideW - padX * 2.0f;
 
-            // Fixed-height footer help card (matching the bottom white card with pink left bar in the launcher)
-            const float helpPadX = 16.0f * s;
-            const float helpPadY = 10.0f * s;
-            const float helpTitleSize = 12.5f * s;
-            const float helpFontSize = 13.0f * s;
-            const float helpWrap = std::max(100.0f * s, paneW - helpPadX * 2.0f);
+            // header: the page's name and what it holds; the close button
+            const float headerH = 84.0f * s;
+            {
+                const std::string title = pageLabel(shownPage);
+                const float titleSize = 26.0f * s;
+                wdl->AddText(semi, titleSize, ImVec2(bodyX, wPos.y + 22.0f * s), u32(kText), title.c_str());
+                const PageInfo *info = pageInfo(shownPage);
+                if (info)
+                    wdl->AddText(reg, 13.0f * s, ImVec2(bodyX + 1.0f * s, wPos.y + 22.0f * s + titleSize + 4.0f * s), u32(kTextMuted),
+                                 info->blurb);
+                const float closeSz = 32.0f * s;
+                const ImVec2 closePos(wEnd.x - 16.0f * s - closeSz, wPos.y + 16.0f * s);
+                ImGui::SetCursorScreenPos(closePos);
+                ImGui::PushItemFlag(ImGuiItemFlags_NoNav, true);
+                if (ImGui::InvisibleButton("##close", ImVec2(closeSz, closeSz)))
+                    close();
+                ImGui::PopItemFlag();
+                const bool closeHover = ImGui::IsItemHovered();
+                if (closeHover)
+                    wdl->AddRectFilled(closePos, ImVec2(closePos.x + closeSz, closePos.y + closeSz), u32(kSurfaceSel), 6.0f * s);
+                const ImVec2 cc(closePos.x + closeSz * 0.5f, closePos.y + closeSz * 0.5f);
+                const float xr = 5.5f * s;
+                const ImU32 xCol = u32(closeHover ? kText : kTextMuted);
+                wdl->AddLine(ImVec2(cc.x - xr, cc.y - xr), ImVec2(cc.x + xr, cc.y + xr), xCol, std::max(1.4f, 1.6f * s));
+                wdl->AddLine(ImVec2(cc.x + xr, cc.y - xr), ImVec2(cc.x - xr, cc.y + xr), xCol, std::max(1.4f, 1.6f * s));
+                wdl->AddLine(ImVec2(bodyX, wPos.y + headerH), ImVec2(bodyX + bodyW, wPos.y + headerH), u32(kDivider), 1.0f);
+            }
+
+            // the help panel's height: the longest help text of any setting at this width (3 lines at most), so nothing
+            // moves with the selection or the page (Menu v2)
+            const float helpPadX = 18.0f * s, helpPadY = 12.0f * s;
+            const float helpTitleSize = 13.5f * s, helpFontSize = 13.0f * s;
+            const float helpWrap = std::max(100.0f * s, bodyW - helpPadX * 2.0f);
             const float helpLine = helpFontSize * 1.32f;
             float helpTextH = helpLine * 2.0f;
             for (const settings::Spec &sp : settings::all())
                 helpTextH = std::max(helpTextH, reg->CalcTextSizeA(helpFontSize, FLT_MAX, helpWrap, helpText(sp).c_str()).y);
             helpTextH = std::min(helpTextH, helpLine * 3.0f);
-            const float wellH = helpPadY + helpTitleSize + 5.0f * s + helpTextH + helpPadY;
-            const float metaH = 18.0f * s;
-            const float footerGap = 10.0f * s;
-            const float footerTotalH = footerGap + wellH + 6.0f * s + metaH + panePadY;
-            const float rowsH = std::max(80.0f * s, bodyH - panePadY - footerTotalH);
+            const float helpH = helpPadY + helpTitleSize + 6.0f * s + helpTextH + helpPadY;
+            const float hintsH = 40.0f * s;
+            const float rowsTop = wPos.y + headerH + 14.0f * s;
+            const float rowsH = std::max(80.0f * s, wEnd.y - rowsTop - 12.0f * s - helpH - hintsH);
 
-            const std::string &shownPage = pages[static_cast<size_t>(g_page)];
             std::string focusedNow;
-            ImGui::SetCursorScreenPos(ImVec2(paneX, bodyTop + panePadY));
+            ImGui::SetCursorScreenPos(ImVec2(bodyX - 6.0f * s, rowsTop));
             ImGui::PushID(shownPage.c_str());
-            if (ImGui::BeginChild("rows", ImVec2(paneW, rowsH), ImGuiChildFlags_NavFlattened))
+            ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(6.0f * s, 0.0f));
+            if (ImGui::BeginChild("rows", ImVec2(bodyW + 12.0f * s, rowsH), ImGuiChildFlags_NavFlattened | ImGuiChildFlags_AlwaysUseWindowPadding))
             {
                 if (g_scrollTo >= 0.0f && ImGui::GetScrollMaxY() > 0.0f)
                 {
@@ -1049,51 +1112,95 @@ namespace ui
                     g_scrollTo = -1.0f;
                 }
                 const float availW = ImGui::GetContentRegionAvail().x;
-                const float secFontSize = 12.5f * s;
-                const float secH = 26.0f * s;
+                const float rowH = rowHeight(s);
                 ImDrawList *cdl = ImGui::GetWindowDrawList();
-
+                bool first = true;
                 for (const std::string &section : sections(shownPage))
                 {
-                    const ImVec2 secStart = ImGui::GetCursorScreenPos();
-                    const float left = secStart.x;
-                    const float right = left + availW;
-                    const float ctrlW = std::min(310.0f * s, availW * 0.48f);
-                    const float ctrlX = right - 14.0f * s - ctrlW;
-
+                    std::vector<const settings::Spec *> rows;
+                    for (const settings::Spec &sp : settings::all())
+                        if (sp.page == shownPage && sp.section == section && !sp.hidden)
+                            rows.push_back(&sp);
+                    if (rows.empty())
+                        continue;
+                    ImVec2 at = ImGui::GetCursorScreenPos();
+                    const float left = at.x, right = left + availW;
+                    const float ctrlW = std::min(300.0f * s, availW * 0.46f);
+                    const float ctrlX = right - 18.0f * s - ctrlW;
+                    if (!first)
+                        at.y += 10.0f * s;
+                    first = false;
                     if (!section.empty())
                     {
-                        cdl->AddRectFilled(ImVec2(left, secStart.y), ImVec2(right, secStart.y + secH), u32(kSectionBg, 0.92f));
-                        cdl->AddRectFilled(ImVec2(left, secStart.y), ImVec2(left + 4.0f * s, secStart.y + secH), u32(kPink));
-                        const ImVec2 sts = semi->CalcTextSizeA(secFontSize, FLT_MAX, 0.0f, section.c_str());
-                        cdl->AddText(semi, secFontSize, ImVec2(left + 14.0f * s, secStart.y + (secH - sts.y) * 0.5f),
-                                     u32(kTealDark), section.c_str());
-                        ImGui::SetCursorScreenPos(ImVec2(left, secStart.y + secH));
-                    }
-
-                    int rowIdx = 0;
-                    for (const settings::Spec &sp : settings::all())
-                    {
-                        if (sp.page == shownPage && sp.section == section && !sp.hidden)
+                        std::string title, caption;
+                        splitSection(section, title, caption);
+                        const float w = drawTracked(cdl, semi, 11.0f * s, ImVec2(left + 2.0f * s, at.y + 6.0f * s), u32(kTextMuted),
+                                                    title.c_str(), 1.5f * s);
+                        if (!caption.empty())
+                            cdl->AddText(reg, 12.0f * s, ImVec2(left + 2.0f * s + w + 10.0f * s, at.y + 5.5f * s), u32(kTextFaint),
+                                         caption.c_str());
+                        // the keyboard's two key columns, named over them (as a PC game's controls screen)
+                        if (shownPage == "Keyboard" &&
+                            std::any_of(rows.begin(), rows.end(), [](const settings::Spec *r) {
+                                return r->type == settings::Type::Key && !r->partner.empty();
+                            }))
                         {
-                            row(sp, rowIdx++, left, right, ctrlX, ctrlW, s, focusedNow);
+                            const float colW = (ctrlW - ImGui::GetStyle().ItemSpacing.x) * 0.5f;
+                            const char *heads[2] = {"PRIMARY", "SECONDARY"};
+                            for (int c = 0; c < 2; ++c)
+                            {
+                                const float hw = trackedWidth(semi, 10.0f * s, heads[c], 1.4f * s);
+                                const float cx = ctrlX + (c == 0 ? 0.0f : colW + ImGui::GetStyle().ItemSpacing.x) + colW * 0.5f;
+                                drawTracked(cdl, semi, 10.0f * s, ImVec2(cx - hw * 0.5f, at.y + 7.0f * s), u32(kTextFaint), heads[c],
+                                            1.4f * s);
+                            }
                         }
+                        at.y += 28.0f * s;
                     }
-
-                    const float secEndY = ImGui::GetCursorScreenPos().y;
-                    cdl->AddRect(ImVec2(left, secStart.y), ImVec2(right, secEndY), u32(kTealLine, 0.22f), 0.0f, 0, 1.0f);
-                    ImGui::SetCursorScreenPos(ImVec2(left, secEndY + 10.0f * s));
+                    const bool tiles = rows.size() >= 3 && std::all_of(rows.begin(), rows.end(), [](const settings::Spec *r) {
+                                           return r->type == settings::Type::Action;
+                                       });
+                    if (tiles)
+                    {
+                        // a section of buttons alone (the presets): a grid of tiles, as Ignition's preset row
+                        const float pad = 12.0f * s, gap = 8.0f * s, tileH = ImGui::GetFrameHeight() + 14.0f * s;
+                        const int count = static_cast<int>(rows.size());
+                        const int cols = std::clamp(static_cast<int>((availW - pad * 2.0f + gap) / (150.0f * s + gap)), 2, 4);
+                        const int lines = (count + cols - 1) / cols;
+                        const float cardH = pad * 2.0f + tileH * static_cast<float>(lines) + gap * static_cast<float>(lines - 1);
+                        const float tileW = (availW - pad * 2.0f - gap * static_cast<float>(cols - 1)) / static_cast<float>(cols);
+                        cdl->AddRectFilled(ImVec2(left, at.y), ImVec2(right, at.y + cardH), u32(kSurface), 8.0f * s);
+                        cdl->AddRect(ImVec2(left, at.y), ImVec2(right, at.y + cardH), u32(kBorder), 8.0f * s, 0, 1.0f);
+                        for (int i = 0; i < count; ++i)
+                            actionTile(*rows[static_cast<size_t>(i)],
+                                       ImVec2(left + pad + static_cast<float>(i % cols) * (tileW + gap),
+                                              at.y + pad + static_cast<float>(i / cols) * (tileH + gap)),
+                                       ImVec2(tileW, tileH), s, focusedNow);
+                        ImGui::SetCursorScreenPos(ImVec2(left, at.y + cardH + 8.0f * s));
+                        ImGui::Dummy(ImVec2(0.0f, 0.0f));
+                        continue;
+                    }
+                    const float cardH = rowH * static_cast<float>(rows.size());
+                    cdl->AddRectFilled(ImVec2(left, at.y), ImVec2(right, at.y + cardH), u32(kSurface), 8.0f * s);
+                    cdl->AddRect(ImVec2(left, at.y), ImVec2(right, at.y + cardH), u32(kBorder), 8.0f * s, 0, 1.0f);
+                    cdl->PushClipRect(ImVec2(left, at.y), ImVec2(right, at.y + cardH), true);
+                    ImGui::SetCursorScreenPos(ImVec2(left, at.y));
+                    for (size_t r = 0; r < rows.size(); ++r)
+                        row(*rows[r], r + 1 == rows.size(), left, right, ctrlX, ctrlW, s, focusedNow);
+                    cdl->PopClipRect();
+                    ImGui::SetCursorScreenPos(ImVec2(left, at.y + cardH + 8.0f * s));
                     ImGui::Dummy(ImVec2(0.0f, 0.0f));
                 }
             }
             ImGui::EndChild();
+            ImGui::PopStyleVar();
             ImGui::PopID();
 
             if (!focusedNow.empty() && focusedNow != g_navFocused)
                 g_helpKey = focusedNow;
             g_navFocused = focusedNow;
 
-            // ---- White Miami footer help card with pink left bar & top-right badge --------------------------------
+            // the help panel: the selected setting's name and what it does
             const settings::Spec *helpSpec = nullptr;
             bool anyRestart = false;
             for (const settings::Spec &sp : settings::all())
@@ -1102,62 +1209,53 @@ namespace ui
                     helpSpec = &sp;
                 anyRestart = anyRestart || restartPending(sp);
             }
-
-            const float wellY = bodyTop + panePadY + rowsH + footerGap;
-            wdl->AddRectFilled(ImVec2(paneX, wellY), ImVec2(paneX + paneW, wellY + wellH), u32(kRowEven, 0.96f));
-            wdl->AddRectFilled(ImVec2(paneX, wellY), ImVec2(paneX + 4.5f * s, wellY + wellH), u32(kPinkSoft));
-            wdl->AddRect(ImVec2(paneX, wellY), ImVec2(paneX + paneW, wellY + wellH), u32(kTealLine, 0.20f), 0.0f, 0, 1.0f);
-
-            // Card header: setting name on left, pink badge on right
-            const std::string cardTitle = !g_refusal.empty() ? "KEY ALREADY IN USE"
-                                                             : (helpSpec ? helpSpec->label : "SETTINGS");
-            wdl->AddText(semi, helpTitleSize, ImVec2(paneX + helpPadX, wellY + helpPadY),
-                         u32(!g_refusal.empty() ? kRed : kTealDark), cardTitle.c_str());
-
-            const char *badgeText = anyRestart ? "RESTART REQUIRED" : "DIRECT VCS.INI";
-            const float badgeFontSize = 10.5f * s;
-            const ImVec2 bts = semi->CalcTextSizeA(badgeFontSize, FLT_MAX, 0.0f, badgeText);
-            const float badgeW = bts.x + 18.0f * s;
-            const float badgeH = bts.y + 7.0f * s;
-            const ImVec2 bp0(paneX + paneW - 12.0f * s - badgeW, wellY + helpPadY - 2.0f * s);
-            const ImVec2 bp1(bp0.x + badgeW, bp0.y + badgeH);
-            wdl->AddRectFilled(bp0, bp1, u32(anyRestart ? kPink : kPinkSoft));
-            wdl->AddText(semi, badgeFontSize, ImVec2(bp0.x + (badgeW - bts.x) * 0.5f, bp0.y + (badgeH - bts.y) * 0.5f),
-                         u32(kOnPink), badgeText);
-
-            ImGui::SetCursorScreenPos(ImVec2(paneX + helpPadX, wellY + helpPadY + helpTitleSize + 5.0f * s));
-            if (ImGui::BeginChild("help", ImVec2(paneW - helpPadX * 2.0f, helpTextH), ImGuiChildFlags_None,
+            const float helpY = rowsTop + rowsH + 12.0f * s;
+            wdl->AddRectFilled(ImVec2(bodyX, helpY), ImVec2(bodyX + bodyW, helpY + helpH), u32(kSurface), 8.0f * s);
+            wdl->AddRect(ImVec2(bodyX, helpY), ImVec2(bodyX + bodyW, helpY + helpH), u32(kBorder), 8.0f * s, 0, 1.0f);
+            const bool refused = !g_refusal.empty();
+            const std::string cardTitle = refused ? "Key already in use" : (helpSpec ? helpSpec->label : pageLabel(shownPage));
+            wdl->AddText(semi, helpTitleSize, ImVec2(bodyX + helpPadX, helpY + helpPadY), u32(refused ? kBad : kText), cardTitle.c_str());
+            if (anyRestart)
+            {
+                const char *badge = "RESTART REQUIRED";
+                const float bs = 10.0f * s;
+                const float bw = trackedWidth(semi, bs, badge, 1.2f * s) + 16.0f * s, bh = 20.0f * s;
+                const ImVec2 b0(bodyX + bodyW - helpPadX - bw, helpY + helpPadY - 3.0f * s);
+                wdl->AddRect(b0, ImVec2(b0.x + bw, b0.y + bh), u32(kAccent), bh * 0.5f, 0, 1.0f);
+                const ImVec2 bts = semi->CalcTextSizeA(bs, FLT_MAX, 0.0f, badge);
+                drawTracked(wdl, semi, bs, ImVec2(b0.x + 8.0f * s, b0.y + (bh - bts.y) * 0.5f), u32(kAccent), badge, 1.2f * s);
+            }
+            ImGui::SetCursorScreenPos(ImVec2(bodyX + helpPadX, helpY + helpPadY + helpTitleSize + 6.0f * s));
+            if (ImGui::BeginChild("help", ImVec2(bodyW - helpPadX * 2.0f, helpTextH), ImGuiChildFlags_None,
                                   ImGuiWindowFlags_NoNav | ImGuiWindowFlags_NoScrollbar))
             {
                 ImGui::PushTextWrapPos(0.0f);
-                if (!g_refusal.empty())
+                if (refused)
                 {
                     ImGui::PushFont(semi, helpFontSize);
-                    ImGui::PushStyleColor(ImGuiCol_Text, rgba(kRed));
+                    ImGui::PushStyleColor(ImGuiCol_Text, rgba(kBad));
                     ImGui::Text("Not changed: %s", g_refusal.c_str());
                     ImGui::PopStyleColor();
                     ImGui::PopFont();
                 }
                 else if (!g_shared.empty())
-                    ImGui::TextColored(ImVec4(0.55f, 0.85f, 1.0f, 1.0f), "%s", g_shared.c_str());
-                else if (helpSpec)
                 {
-                    const std::string text = helpText(*helpSpec);
-                    float size = helpFontSize;
-                    while (size > helpFontSize * 0.6f &&
-                           reg->CalcTextSizeA(size, FLT_MAX, ImGui::GetContentRegionAvail().x, text.c_str()).y > helpTextH)
-                        size -= helpFontSize * 0.05f;
-                    ImGui::PushFont(reg, size);
-                    ImGui::PushStyleColor(ImGuiCol_Text, rgba(kTeal));
-                    ImGui::TextUnformatted(text.c_str());
+                    ImGui::PushFont(reg, helpFontSize);
+                    ImGui::PushStyleColor(ImGuiCol_Text, rgba(kAccent));
+                    ImGui::TextUnformatted(g_shared.c_str());
                     ImGui::PopStyleColor();
                     ImGui::PopFont();
                 }
                 else
                 {
-                    ImGui::PushFont(reg, helpFontSize);
-                    ImGui::PushStyleColor(ImGuiCol_Text, rgba(kTealMuted));
-                    ImGui::TextUnformatted("Point at or select a setting to see what it does.");
+                    const std::string text = helpSpec ? helpText(*helpSpec) : "Point at or select a setting to see what it does.";
+                    float size = helpFontSize;
+                    while (size > helpFontSize * 0.6f &&
+                           reg->CalcTextSizeA(size, FLT_MAX, ImGui::GetContentRegionAvail().x, text.c_str()).y > helpTextH)
+                        size -= helpFontSize * 0.05f;
+                    ImGui::PushFont(reg, size);
+                    ImGui::PushStyleColor(ImGuiCol_Text, rgba(helpSpec ? kTextBody : kTextMuted));
+                    ImGui::TextUnformatted(text.c_str());
                     ImGui::PopStyleColor();
                     ImGui::PopFont();
                 }
@@ -1165,18 +1263,29 @@ namespace ui
             }
             ImGui::EndChild();
 
-            // Bottom hint strip
-            const float metaY = wellY + wellH + 6.0f * s;
-            const float hintSize = 12.0f * s;
+            // the keys, as key caps (the gamepad's when one is connected)
+            const float hintsY = helpY + helpH + hintsH * 0.5f;
+            float hx = bodyX + bodyW;
+            if (platform::gamepadConnected())
+            {
+                hx = keyHint(wdl, hx, hintsY, s, {"LB", "RB"}, "Page");
+                hx = keyHint(wdl, hx, hintsY, s, {"A"}, "Change");
+                hx = keyHint(wdl, hx, hintsY, s, {"B"}, "Close");
+            }
+            else
+            {
+                const std::string menuKeyName = keyName(settings::value("controls.menu_key"));
+                hx = keyHint(wdl, hx, hintsY, s, {"Q", "E"}, "Page");
+                hx = keyHint(wdl, hx, hintsY, s, {"Enter"}, "Change");
+                hx = keyHint(wdl, hx, hintsY, s, {"Esc", menuKeyName.c_str()}, "Close");
+            }
             if (anyRestart)
-                wdl->AddText(semi, hintSize, ImVec2(paneX + 2.0f * s, metaY), u32(kTealDark),
-                             "* marked settings apply the next time the game starts");
-
-            char hint[96];
-            std::snprintf(hint, sizeof(hint), "%s / Back+Start: close   Q/E, LB/RB: page",
-                          keyName(settings::value("controls.menu_key")));
-            const ImVec2 hts = semi->CalcTextSizeA(hintSize, FLT_MAX, 0.0f, hint);
-            wdl->AddText(semi, hintSize, ImVec2(paneX + paneW - hts.x - 2.0f * s, metaY), u32(kTealDark, 0.85f), hint);
+            {
+                wdl->AddCircleFilled(ImVec2(bodyX + 4.0f * s, hintsY), 3.2f * s, u32(kAccent), 12);
+                const ImVec2 rts = reg->CalcTextSizeA(12.5f * s, FLT_MAX, 0.0f, "Applies the next time the game starts");
+                wdl->AddText(reg, 12.5f * s, ImVec2(bodyX + 14.0f * s, hintsY - rts.y * 0.5f), u32(kTextMuted),
+                             "Applies the next time the game starts");
+            }
         }
         g_wasFocused = ImGui::IsWindowFocused(ImGuiFocusedFlags_RootAndChildWindows);
         ImGui::End();

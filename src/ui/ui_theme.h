@@ -1,5 +1,7 @@
-// Shared visual theme for the in-game menus (F2 settings, F5 trainer): the launcher's Vice City / Miami Vice look
-// (launcher/ui/widgets.cpp vc* components), Inter / system UI typography in Regular + SemiBold weights, and vector icons.
+// Shared visual theme for the in-game menus (F2 settings, F5 trainer, the weapon / radio wheel): black and Rockstar
+// orange, a launcher's look (the player's wish, 2026-12-09: the Rockstar Games Launcher and zro's Ignition launcher as
+// the references - colours only, no logo or artwork of theirs), Inter / system UI typography in Regular + SemiBold
+// weights, and vector icons.
 #pragma once
 
 #include "imgui.h"
@@ -11,43 +13,38 @@ namespace ui
 {
     namespace palette
     {
-        // Launcher Vice City / Miami Vice palette (launcher/ui/widgets.cpp vcToggleSwitch / vcSliderTrack / vcCycleRow)
-        constexpr uint32_t kSkyTop = 0xC6EBF4u;     // backdrop gradient top (icy Miami sky)
-        constexpr uint32_t kSkyMid = 0x9BE0ECu;     // backdrop mid
-        constexpr uint32_t kSkyBot = 0x3AC2D0u;     // backdrop gradient bottom (Miami turquoise)
-        constexpr uint32_t kHeaderBg = 0xDAF3F9u;   // frosted header / rail background
-        constexpr uint32_t kRailBg = 0xCBEBF3u;     // side page rail
+        // Named by what they are for, not by their colour.
+        constexpr uint32_t kScrim = 0x000000u;      // over the game picture behind the settings window
+        constexpr uint32_t kWindow = 0x0C0C0Du;     // the window's body
+        constexpr uint32_t kSidebar = 0x000000u;    // the page list
+        constexpr uint32_t kSurface = 0x151517u;    // cards (a section's rows, the help panel, the trainer's rows)
+        constexpr uint32_t kSurfaceHi = 0x1D1D20u;  // a hovered row / button
+        constexpr uint32_t kSurfaceSel = 0x252528u; // the selected row / page
+        constexpr uint32_t kField = 0x0E0E10u;      // input fields: keys, choices
+        constexpr uint32_t kFieldHi = 0x1B1B1Eu;    // a hovered field
+        constexpr uint32_t kBorder = 0x2A2A2Eu;     // card and field borders
+        constexpr uint32_t kBorderHi = 0x46464Cu;   // a hovered field's border, key caps
+        constexpr uint32_t kDivider = 0x202023u;    // hairlines between rows
 
-        constexpr uint32_t kRowEven = 0xFBFDFEu;    // zebra stripe even (crisp white)
-        constexpr uint32_t kRowOdd = 0xE8F7FAu;     // zebra stripe odd (soft ice-cyan)
-        constexpr uint32_t kRowHover = 0xFFE3F1u;   // hovered / focused row blush pink
-        constexpr uint32_t kSectionBg = 0xD2EEF5u;  // section header band
-        constexpr uint32_t kTabIdle = 0xD4F0F6u;    // inactive side item
-        constexpr uint32_t kTabHover = 0xE6F8FCu;   // hovered side item
+        constexpr uint32_t kText = 0xFFFFFFu;       // headings, labels
+        constexpr uint32_t kTextBody = 0xC9C9CEu;   // values, help text
+        constexpr uint32_t kTextMuted = 0x8B8C92u;  // captions, idle pages, hints
+        constexpr uint32_t kTextFaint = 0x5C5D63u;  // disabled
 
-        constexpr uint32_t kPink = 0xFF2A85u;       // hot Miami pink (slider ring, accents, active fill)
-        constexpr uint32_t kPinkSoft = 0xFE7FB4u;   // flamingo pink (active tab, toggle ON, row accent bar)
-        constexpr uint32_t kPinkHover = 0xE03B8Bu;  // chevron / hover pink
-        constexpr uint32_t kPinkBorder = 0xC8145Eu; // toggle ON border
-        constexpr uint32_t kOnPink = 0xFFFFFFu;     // crisp white text/marks on pink
+        constexpr uint32_t kAccent = 0xFFAB00u;     // Rockstar orange (the logo's yellow-orange, Pantone 137 C)
+        constexpr uint32_t kAccentHi = 0xFFC03Fu;   // hovered
+        constexpr uint32_t kAccentLo = 0xD98F00u;   // pressed
+        constexpr uint32_t kOnAccent = 0x000000u;   // text and marks on the accent
 
-        constexpr uint32_t kTealDark = 0x00586Eu;   // headings, hovered labels
-        constexpr uint32_t kTeal = 0x007A96u;       // primary labels, values, chevrons
-        constexpr uint32_t kTealMuted = 0x4E8999u;  // secondary / hint text
-        constexpr uint32_t kTealFaint = 0x7BA9B5u;  // disabled text
-        constexpr uint32_t kTealLine = 0x0084A1u;   // hairlines / dividers
+        constexpr uint32_t kTrack = 0x38393Eu;      // a slider's empty track, a switch that is off
+        constexpr uint32_t kTrackHi = 0x4A4B51u;    // hovered
+        constexpr uint32_t kKnob = 0xFFFFFFu;       // a switch's / slider's knob
+        constexpr uint32_t kKnobOff = 0xA9AAB0u;    // a switch's knob when off
 
-        constexpr uint32_t kTrackOff = 0xBCE3EDu;   // slider empty track
-        constexpr uint32_t kToggleOff = 0x8EC1CEu;  // toggle OFF track
-        constexpr uint32_t kToggleOffHi = 0xA2D0DCu;// toggle OFF hover
-        constexpr uint32_t kToggleOffBd = 0x005E72u;// toggle OFF border
-
-        constexpr uint32_t kStateOn = 0x0B9C84u;    // trainer ON (deep Miami teal)
-        constexpr uint32_t kAmber = 0xB57700u;      // restart pending / warning
-        constexpr uint32_t kRed = 0xD6334Au;        // trainer OFF / danger border
-        constexpr uint32_t kDangerFill = 0xFFE4E8u;
-        constexpr uint32_t kDangerFillHi = 0xFFD4DBu;
-        constexpr uint32_t kDangerText = 0xB0243Au;
+        constexpr uint32_t kGood = 0x5FD982u;       // the trainer's ON
+        constexpr uint32_t kBad = 0xFF6A5Eu;        // the trainer's OFF, a refused key
+        constexpr uint32_t kDanger = 0xC8322Du;     // a destructive button waiting for its second click
+        constexpr uint32_t kDangerText = 0xFF8A7Fu;
 
         inline ImVec4 rgba(uint32_t hex, float a = 1.0f)
         {
@@ -61,17 +58,21 @@ namespace ui
         }
     }
 
-    // Loads Inter (or the system UI font fallback) in Regular and SemiBold weights and applies the launcher's Miami
-    // Vice palette to ImGui's base style. Call once after ImGui::CreateContext() and before the first ImGui::NewFrame().
+    // Loads Inter (or the system UI font fallback) in Regular and SemiBold weights. Call once after
+    // ImGui::CreateContext() and before the first ImGui::NewFrame().
     void initTheme();
 
     // Regular (400) and SemiBold (600) fonts; fall back to ImGui's default font if no TTF was found.
     ImFont *fontRegular();
     ImFont *fontSemibold();
 
-    // Crisp Vice City chevron (< or >), matching launcher/ui/widgets.cpp drawVcChevron.
+    // A thin chevron (< or >).
     void drawChevron(ImDrawList *dl, ImVec2 center, bool rightDir, float scale, ImU32 col);
 
-    // Vector icon for a settings page (Display, Graphics, Audio, Game, Keyboard, Gamepad, Enhancements, Mods, Debug, ...).
+    // Text with extra space between its letters (captions in capitals); returns its width.
+    float drawTracked(ImDrawList *dl, ImFont *font, float size, ImVec2 at, ImU32 col, const char *text, float tracking);
+    float trackedWidth(ImFont *font, float size, const char *text, float tracking);
+
+    // Vector icon for a settings page (Display, Graphics, World, Game, Audio, Keyboard, Gamepad, Mods, Advanced, ...).
     void drawPageIcon(ImDrawList *dl, const std::string &page, ImVec2 center, float size, ImU32 col);
 }

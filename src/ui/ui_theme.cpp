@@ -2,6 +2,7 @@
 #include "ui/ui_theme.h"
 
 #include <algorithm>
+#include <cfloat>
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
@@ -143,12 +144,63 @@ namespace ui
         dl->AddPolyline(pts, 3, col, 0, thick);
     }
 
+    float trackedWidth(ImFont *font, float size, const char *text, float tracking)
+    {
+        float w = 0.0f;
+        int n = 0;
+        for (const char *p = text; *p;)
+        {
+            const char *next = p + 1;
+            while (*next && (static_cast<unsigned char>(*next) & 0xC0u) == 0x80u) // a UTF-8 character's tail
+                ++next;
+            w += font->CalcTextSizeA(size, FLT_MAX, 0.0f, p, next).x;
+            ++n;
+            p = next;
+        }
+        return w + tracking * static_cast<float>(std::max(0, n - 1));
+    }
+
+    float drawTracked(ImDrawList *dl, ImFont *font, float size, ImVec2 at, ImU32 col, const char *text, float tracking)
+    {
+        float x = at.x;
+        for (const char *p = text; *p;)
+        {
+            const char *next = p + 1;
+            while (*next && (static_cast<unsigned char>(*next) & 0xC0u) == 0x80u)
+                ++next;
+            dl->AddText(font, size, ImVec2(x, at.y), col, p, next);
+            x += font->CalcTextSizeA(size, FLT_MAX, 0.0f, p, next).x + tracking;
+            p = next;
+        }
+        return x - at.x - (x > at.x ? tracking : 0.0f);
+    }
+
     void drawPageIcon(ImDrawList *dl, const std::string &page, ImVec2 c, float size, ImU32 col)
     {
         const float r = size * 0.5f;
         const float t = std::max(1.3f, size * 0.11f);
 
-        if (page == "Display")
+        if (page == "World")
+        {
+            // a globe: the outline, a meridian and the equator
+            dl->AddCircle(c, r * 0.82f, col, 24, t);
+            dl->AddEllipse(c, ImVec2(r * 0.36f, r * 0.82f), col, 0.0f, 20, t);
+            dl->AddLine(ImVec2(c.x - r * 0.82f, c.y), ImVec2(c.x + r * 0.82f, c.y), col, t);
+        }
+        else if (page == "Advanced")
+        {
+            // a gear: a ring and eight teeth
+            for (int i = 0; i < 8; ++i)
+            {
+                const float a = static_cast<float>(i) * 0.785398f;
+                const ImVec2 d(std::cos(a), std::sin(a));
+                dl->AddLine(ImVec2(c.x + d.x * r * 0.52f, c.y + d.y * r * 0.52f), ImVec2(c.x + d.x * r * 0.88f, c.y + d.y * r * 0.88f),
+                            col, t * 1.35f);
+            }
+            dl->AddCircle(c, r * 0.55f, col, 20, t);
+            dl->AddCircle(c, r * 0.20f, col, 12, t);
+        }
+        else if (page == "Display")
         {
             dl->AddRect(ImVec2(c.x - r * 0.85f, c.y - r * 0.65f), ImVec2(c.x + r * 0.85f, c.y + r * 0.35f), col,
                         size * 0.14f, 0, t);

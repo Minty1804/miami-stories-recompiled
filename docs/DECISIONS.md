@@ -2403,3 +2403,22 @@ player chose bright, the look the game has most of the time. Always on, as a fix
 - **Traffic while wanted** keeps a smaller vehicle-pool reserve while police cars are out (10 instead of 16): the pool
   (40) was what kept the traffic from coming back, and 10 is still above the 8 at which the game deletes the closest
   car. A larger vehicle pool would be the bigger change (the game allocates it at boot); not done.
+
+## 2026-12-09: the fork's name, the menus' look
+
+- **The fork is called Miami Stories Recompiled** (the user's choice). Only the name a player reads changed (README,
+  window titles, the launcher, the executables' version info, the release files' names); every identifier stayed -
+  `vcs.exe`, `VCSLauncher`, `vcs.ini`, `VCS_*`, the save folder `%LOCALAPPDATA%/VCSRecomp` - so no player's files move
+  and no tool breaks. Updates finds the release assets by their endings, so renaming them is safe for older installs.
+  The GitHub repository's name is the user's to change.
+- **The menus are black and Rockstar orange** (the user's wish: the Rockstar Games Launcher and zro's Ignition as the
+  references). The orange is #FFAB00, the value most often given for the Rockstar logo's yellow-orange (Pantone 137 C);
+  Rockstar publishes no guide, so it is an approximation. Only colours and arrangement are taken: no logo, no artwork,
+  no bundled font (the fork's mark is its initials on an orange tile).
+- **The palette is named by use** (`kSurface`, `kText`, `kAccent`...), not by colour: the old names (kPink, kTeal...)
+  would have lied after the change, and F5 and the wheel draw with the same constants, so they moved with F2.
+- **The pages' names in the menu are the menu's own** (Gameplay, World Detail, Keyboard & Mouse): the registry's page
+  names are what the tools, the docs (*Page > Section*) and the control channel use, so they stayed. A section named
+  "Name (detail)" shows as the heading NAME with the detail as a caption, for the same reason.
+- **The help stays in one fixed panel** rather than a line under every row (as Ignition has): the help texts run to
+  several sentences, and the fixed panel is what keeps rows from moving under the mouse (Menu v2).

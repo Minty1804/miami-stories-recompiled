@@ -415,10 +415,10 @@ namespace ui
                 const float w = ts.x + pad * 2.0f + 5.0f * s, h = ts.y + pad * 1.4f;
                 const ImVec2 p0(vp->Pos.x + vp->Size.x - 24.0f * s - w, y - h);
                 const ImVec2 p1(p0.x + w, p0.y + h);
-                dl->AddRectFilled(p0, p1, u32(kRowEven, 0.95f * a));
-                dl->AddRect(p0, p1, u32(kTealLine, 0.30f * a), 0.0f, 0, 1.0f);
-                dl->AddRectFilled(p0, ImVec2(p0.x + 4.5f * s, p1.y), u32(kPinkSoft, a));
-                text(dl, semi, size, ImVec2(p0.x + 4.5f * s + pad, p0.y + (h - ts.y) * 0.5f), u32(kTealDark, a), list[k].text);
+                dl->AddRectFilled(p0, p1, u32(kSurface, 0.96f * a), 6.0f * s);
+                dl->AddRect(p0, p1, u32(kBorder, a), 6.0f * s, 0, 1.0f);
+                dl->AddRectFilled(ImVec2(p0.x, p0.y + 6.0f * s), ImVec2(p0.x + 3.0f * s, p1.y - 6.0f * s), u32(kAccent, a), 1.5f * s);
+                text(dl, semi, size, ImVec2(p0.x + 4.5f * s + pad, p0.y + (h - ts.y) * 0.5f), u32(kText, a), list[k].text);
                 y -= h + 6.0f * s;
             }
         }
@@ -434,19 +434,21 @@ namespace ui
             const float yStart = vp->Pos.y + 48.0f * s;
             float y = yStart;
 
-            // header: Vice City flamingo pink gradient
+            // header: black, the title in tracked capitals over an orange rule (the settings menu's look)
             const float headerH = 60.0f * s;
-            dl->AddRectFilledMultiColor(ImVec2(x, y), ImVec2(x + w, y + headerH), u32(kPinkSoft, 0.97f), u32(kPink, 0.97f),
-                                        u32(kPink, 0.97f), u32(kPinkSoft, 0.97f));
-            const std::string title = "VCS TRAINER";
-            const float titleSize = 25.0f * s;
-            const ImVec2 ts = textSize(semi, titleSize, title.c_str());
-            text(dl, semi, titleSize, ImVec2(x + (w - ts.x) * 0.5f, y + (headerH - ts.y) * 0.5f), u32(kOnPink), title);
+            dl->AddRectFilled(ImVec2(x, y), ImVec2(x + w, y + headerH), u32(kSidebar, 0.97f));
+            dl->AddRectFilled(ImVec2(x, y + headerH - 3.0f * s), ImVec2(x + w, y + headerH), u32(kAccent));
+            const char *title = "TRAINER";
+            const float titleSize = 22.0f * s, tracking = 4.0f * s;
+            const float tw = trackedWidth(semi, titleSize, title, tracking);
+            const ImVec2 ts = textSize(semi, titleSize, title);
+            drawTracked(dl, semi, titleSize, ImVec2(x + (w - tw) * 0.5f, y + (headerH - ts.y) * 0.5f - 1.5f * s), u32(kText), title,
+                        tracking);
             y += headerH;
 
             // the path and the position in the list
             const float subH = 28.0f * s, rowSize = 15.0f * s;
-            dl->AddRectFilled(ImVec2(x, y), ImVec2(x + w, y + subH), u32(kSectionBg, 0.95f));
+            dl->AddRectFilled(ImVec2(x, y), ImVec2(x + w, y + subH), u32(kSurfaceHi, 0.97f));
             std::string path;
             for (const Level &l : g_stack)
                 path += (path.empty() ? "" : "  >  ") + std::string(kPageTitles[l.page]);
@@ -454,15 +456,15 @@ namespace ui
                 path = std::string(kPageTitles[g_stack[g_stack.size() - 2].page]) + "  >  " + kPageTitles[g_stack.back().page];
             const float subFont = 12.5f * s;
             const ImVec2 pts = textSize(semi, subFont, path.c_str());
-            text(dl, semi, subFont, ImVec2(x + 14.0f * s, y + (subH - pts.y) * 0.5f), u32(kTealDark), path);
+            text(dl, semi, subFont, ImVec2(x + 14.0f * s, y + (subH - pts.y) * 0.5f), u32(kTextBody), path);
             char count[32];
             std::snprintf(count, sizeof(count), "%d / %d", rows.empty() ? 0 : level.selected + 1, static_cast<int>(rows.size()));
             const ImVec2 cts = textSize(semi, subFont, count);
-            text(dl, semi, subFont, ImVec2(x + w - 14.0f * s - cts.x, y + (subH - cts.y) * 0.5f), u32(kTeal), count);
-            dl->AddLine(ImVec2(x, y + subH), ImVec2(x + w, y + subH), u32(kTealLine, 0.25f), 1.0f);
+            text(dl, semi, subFont, ImVec2(x + w - 14.0f * s - cts.x, y + (subH - cts.y) * 0.5f), u32(kTextMuted), count);
+            dl->AddLine(ImVec2(x, y + subH), ImVec2(x + w, y + subH), u32(kDivider), 1.0f);
             y += subH;
 
-            // the rows: zebra-striped Vice City rows (12 at most)
+            // the rows (12 at most)
             const float rowH = 32.0f * s, padX = 14.0f * s;
             const float hs = 13.5f * s, wrapW = w - 2.0f * padX, ks = 11.5f * s;
             const std::string &help = rows.empty() ? std::string() : rows[level.selected].help;
@@ -476,14 +478,14 @@ namespace ui
             {
                 const Row &r = rows[i];
                 const bool sel = i == level.selected;
-                const ImU32 bg = sel ? u32(kRowHover, 0.97f)
-                                     : ((i - level.top) % 2 == 0 ? u32(kRowEven, 0.94f) : u32(kRowOdd, 0.91f));
+                const ImU32 bg = sel ? u32(kSurfaceSel, 0.97f)
+                                     : ((i - level.top) % 2 == 0 ? u32(kSurface, 0.95f) : u32(kWindow, 0.95f));
                 dl->AddRectFilled(ImVec2(x, y), ImVec2(x + w, y + rowH), bg);
                 if (sel)
-                    dl->AddRectFilled(ImVec2(x, y), ImVec2(x + 4.5f * s, y + rowH), u32(kPink));
+                    dl->AddRectFilled(ImVec2(x, y), ImVec2(x + 3.0f * s, y + rowH), u32(kAccent));
 
                 ImFont *rf = semi;
-                const ImU32 col = !r.enabled ? u32(kTealFaint) : sel ? u32(kTealDark) : u32(kTeal);
+                const ImU32 col = !r.enabled ? u32(kTextFaint) : sel ? u32(kText) : u32(kTextBody);
                 const ImVec2 lts = textSize(rf, rowSize, r.label.c_str());
                 const float ty = y + (rowH - lts.y) * 0.5f;
                 text(dl, rf, rowSize, ImVec2(x + padX, ty), col, r.label);
@@ -491,10 +493,10 @@ namespace ui
                 ImU32 vcol = col;
                 switch (r.kind)
                 {
-                case Value::On: value = "ON", vcol = u32(kStateOn); break;
-                case Value::Off: value = "OFF", vcol = u32(kRed); break;
-                case Value::Choice: value = sel ? "<  " + r.value + "  >" : r.value, vcol = sel ? u32(kTealDark) : u32(kTeal); break;
-                case Value::Page: value = ">", vcol = sel ? u32(kPink) : u32(kTeal); break;
+                case Value::On: value = "ON", vcol = u32(kGood); break;
+                case Value::Off: value = "OFF", vcol = u32(kBad); break;
+                case Value::Choice: value = sel ? "<  " + r.value + "  >" : r.value, vcol = sel ? u32(kAccent) : u32(kTextBody); break;
+                case Value::Page: value = ">", vcol = sel ? u32(kAccent) : u32(kTextMuted); break;
                 case Value::None: break;
                 }
                 if (!value.empty())
@@ -508,9 +510,9 @@ namespace ui
             if (level.top > 0 || end < static_cast<int>(rows.size()))
             {
                 const float ah = 14.0f * s;
-                dl->AddRectFilled(ImVec2(x, y), ImVec2(x + w, y + ah + 6.0f * s), u32(kSectionBg, 0.95f));
+                dl->AddRectFilled(ImVec2(x, y), ImVec2(x + w, y + ah + 6.0f * s), u32(kSurfaceHi, 0.97f));
                 const float cx = x + w * 0.5f, cy = y + 3.0f * s;
-                const ImU32 on = u32(kTealDark), off = u32(kTealFaint, 0.55f);
+                const ImU32 on = u32(kText), off = u32(kTextFaint, 0.55f);
                 dl->AddTriangleFilled(ImVec2(cx - 18.0f * s, cy + ah * 0.5f), ImVec2(cx - 10.0f * s, cy),
                                       ImVec2(cx - 2.0f * s, cy + ah * 0.5f), level.top > 0 ? on : off);
                 dl->AddTriangleFilled(ImVec2(cx + 2.0f * s, cy + ah * 0.5f - 2.0f * s),
@@ -523,21 +525,21 @@ namespace ui
             if (!help.empty())
             {
                 const float h = helpH - 4.0f * s;
-                dl->AddRectFilled(ImVec2(x, y), ImVec2(x + w, y + h), u32(kRowEven, 0.96f));
-                dl->AddRectFilled(ImVec2(x, y), ImVec2(x + w, y + 2.5f * s), u32(kPinkSoft));
-                dl->AddText(reg, hs, ImVec2(x + padX, y + 8.0f * s), u32(kTeal), help.c_str(), nullptr, wrapW);
+                dl->AddRectFilled(ImVec2(x, y), ImVec2(x + w, y + h), u32(kSurface, 0.97f));
+                dl->AddLine(ImVec2(x, y), ImVec2(x + w, y), u32(kDivider), 1.0f);
+                dl->AddText(reg, hs, ImVec2(x + padX, y + 8.0f * s), u32(kTextBody), help.c_str(), nullptr, wrapW);
                 y += h;
             }
             const std::string keys = "Up/Down: select   Left/Right: change   Enter: apply   Backspace: back";
             const float keysH = ks + 12.0f * s;
-            dl->AddRectFilled(ImVec2(x, y), ImVec2(x + w, y + keysH), u32(kHeaderBg, 0.95f));
-            dl->AddLine(ImVec2(x, y), ImVec2(x + w, y), u32(kTealLine, 0.22f), 1.0f);
+            dl->AddRectFilled(ImVec2(x, y), ImVec2(x + w, y + keysH), u32(kSidebar, 0.97f));
+            dl->AddLine(ImVec2(x, y), ImVec2(x + w, y), u32(kDivider), 1.0f);
             const ImVec2 kts = textSize(semi, ks, keys.c_str());
-            text(dl, semi, ks, ImVec2(x + padX, y + (keysH - kts.y) * 0.5f), u32(kTealMuted), keys);
+            text(dl, semi, ks, ImVec2(x + padX, y + (keysH - kts.y) * 0.5f), u32(kTextMuted), keys);
             y += keysH;
 
-            // Outer teal hairline
-            dl->AddRect(ImVec2(x, yStart), ImVec2(x + w, y), u32(kTealLine, 0.35f), 0.0f, 0, 1.0f);
+            // the outline
+            dl->AddRect(ImVec2(x, yStart), ImVec2(x + w, y), u32(kBorder), 0.0f, 0, 1.0f);
         }
     }
 

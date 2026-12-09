@@ -121,7 +121,7 @@ Everything taken from another fork keeps its author on its commit; the commits a
 - **[willzmkv](https://github.com/willzmkv)** (dejot): detailed city distance and streaming memory, fog, exposure,
   parked cars and traffic at the Car distance, cutscene framing and the fade-in sky, the D3D11 state cache and joined
   draws, compressed DDS packs and their cache, the mod loader with PC car and weapon mods, Oswald subtitles and
-  Kenney's prompts, the menus' look, Direct3D 12, hardware presets, curl downloads, the 2026-11-24 fixes (taxi tip,
+  Kenney's prompts, the menus' earlier look, Direct3D 12, hardware presets, curl downloads, the 2026-11-24 fixes (taxi tip,
   sirens, radio name, car aim, BMX camera, mission titles, Fort Baxter, DIA_C3, RC cars, the stick's dead zone), the
   idea for cutscene characters (their HD Hands), and this README's layout.
 - **[olaftnt](https://github.com/olaftnt)**: GPS route and quick save (upstream PRs #183, #184).
@@ -137,6 +137,8 @@ Everything taken from another fork keeps its author on its commit; the commits a
 - **[aap](https://github.com/aap)**: [sharptrails](https://github.com/aap/sharptrails) (MIT), re-done for VCS.
 - **IV Longer Loading Screen** ([Nexus Mods, GTA IV mod 1394](https://www.nexusmods.com/gta4/mods/1394)): the idea of
   the longer loading screen (no code taken).
+- **[zro](https://github.com/zro-zro-zro-zro)**: [Ignition](https://github.com/zro-zro-zro-zro/Ignition) (MIT), the
+  reference for the F2 menu's layout with the Rockstar Games Launcher (no code or images taken).
 - **LSDCXX**: the Weapon Wheel for PC Vice City - the idea of the weapon / radio wheel (no code or images taken).
 - **ThirteenAG**: Project2DFX's light table, from [WidescreenFixesPack](https://github.com/ThirteenAG/WidescreenFixesPack) (MIT).
 - **Libraries and assets**: [PCSX2](https://github.com/PCSX2/pcsx2)'s texture names; [bcdec](https://github.com/iOrange/bcdec)

@@ -330,6 +330,37 @@ The *Enhancements* page is gone. *Smooth sky gradients* is no longer a setting: 
 shows the PS2's bands for one run). The control channel's `settings` command lists every setting with its page,
 section, default and value (one tab-separated line each), for checking the layout without screenshots.
 
+## The menu's look (2026-12-09, this fork)
+
+The user asked for the menu to look and feel like an official one: the Rockstar Games Launcher (black and Rockstar
+orange) crossed with zro's Ignition launcher. `src/ui/settings_menu.cpp` keeps all its behaviour (key capture, the
+two-click confirm, locked rows, the mod row, keyboard / gamepad navigation, Q / E, fixed heights) and draws:
+
+- **The frame**: the game dimmed behind (62% black), a rounded window of up to 1080 x 650 (times the menu scale),
+  a black sidebar beside a near-black body.
+- **The sidebar**: the fork's mark (its initials on an orange tile), *MIAMI STORIES / RECOMPILED*, the pages under
+  tracked capital group names - VIDEO (Display, Graphics, World Detail), GAME (Gameplay, Audio), CONTROLS (Keyboard &
+  Mouse, Gamepad), EXTRAS (Mods, Advanced) - with icons (World and Advanced got theirs); the page shown is filled with
+  an orange bar on its left. The items shrink to fit a low window instead of scrolling. *Reset page to defaults* at its
+  foot.
+- **The body**: the page's title and a line on what it holds (`kPages` in the menu: the names it shows; the
+  registry's names are unchanged), then each section as a heading in tracked capitals (a "(detail)" in its name shown
+  as a caption beside it) over a card of rows - label left, control right, hairlines between, the hovered row lighter,
+  the selected one with an orange bar. On Keyboard & Mouse, PRIMARY and SECONDARY name the two key columns.
+- **Controls**: switches (orange when on), choices of up to four that fit as a segmented control (the chosen segment
+  orange; one focusable item, Left / Right step, a click picks the segment under the mouse) and a < Value > field
+  otherwise, sliders with a thin orange fill and a white knob, keys as fields (orange while waiting for a key), buttons
+  as outlined fields (red while waiting for the second click). A section made only of buttons (the presets) is a grid
+  of tiles. A setting that applies at the next start has an orange dot after its label.
+- **The foot**: the help panel (its height still the longest help's, three lines at most) with RESTART REQUIRED when
+  anything waits for a restart, and the keys as key caps - Esc / F2 Close, Enter Change, Q E Page, or B, A, LB RB with
+  a gamepad connected.
+
+Moved: *Presets* first on Display; *When in the background* from Game > Window to Display > Screen; *Weapon and radio
+switching* and *Wheel slows the game* from Keyboard > Shortcuts to Game > Weapon wheel (their vcs.ini keys unchanged).
+F5's trainer and the weapon wheel use the same palette (`ui::palette`, named by use). Checked by screenshots of every
+page and of F5 in a hidden run (960 x 672).
+
 ## Part 1 - the settings menu
 
 ### What the player sees

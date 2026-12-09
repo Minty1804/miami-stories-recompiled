@@ -675,8 +675,8 @@ namespace
 
         s = {};
         s.key = "game.background";
-        s.page = "Game";
-        s.section = "Window";
+        s.page = "Display";
+        s.section = "Screen";
         s.label = "When in the background";
         s.help = "When another window is in front (Alt+Tab): the game keeps running and playing sound as on a console, runs "
                  "silently, or pauses until you come back.";
@@ -837,10 +837,10 @@ namespace
         // [gta-recomp] The menu's order (the user's request, 2026-11-23: the menu reorganised - DECISIONS.md): what
         // the screen shows, then how it is drawn, the world, the game itself, sound, the controls, and the tools.
         settings::setLayout({
-            {"Display", {"Screen", "Cutscenes", "Frame rate", "Presets"}},
+            {"Display", {"Presets", "Screen", "Cutscenes", "Frame rate"}},
             {"Graphics", {"Image quality", "Effects", "Fog", "Texture packs", "Renderer"}},
             {"World", {"Draw distance", "Traffic and people", "Details", "Memory"}},
-            {"Game", {"Combat", "Map and saving", "Button prompts", "Subtitles", "Start-up", "Window"}},
+            {"Game", {"Combat", "Weapon wheel", "Map and saving", "Button prompts", "Subtitles", "Start-up"}},
             {"Audio", {"Volume", "Output"}},
             {"Keyboard", {"On foot", "Fighting (fists or melee, Target held)", "Vehicle (cars, bikes, boats)",
                           "Aircraft (helicopters, planes)", "All situations", "Mouse", "Menus and pause", "Shortcuts"}},

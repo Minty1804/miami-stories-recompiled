@@ -4785,7 +4785,7 @@ What it reads and how it takes a pick (src/game/vcs_wheel.cpp; the player's wish
   `texpack::replacementRgba` reads and decodes the file (a worker thread; halved down to 256 x 256, alpha-weighted).
   Checked with the user's PCSX2 HD pack (6279 DDS): all 9 weapons and 9 stations found, 256 x 256 after halving - so the
   bytes match the renderer's key. The fists had none in that pack.
-- **Weapon and radio switching** (Keyboard > Shortcuts, `controls.weapon_switch`): Wheel (the default) - the keyboard's
+- **Weapon and radio switching** (Game > Weapon wheel, `controls.weapon_switch`): Wheel (the default) - the keyboard's
   next / previous weapon and next station (pc_next_weapon, pc_prev_weapon, pc_radio, pc_air_radio) and the mouse wheel's
   weapon / station steps do nothing (a gamepad still does; the drive-by's mouse wheel stays); Original - no wheel, the
   game's keys. (A third, Both, was the default for a day; the player had it removed.) controls_check / pc_scheme_check
