@@ -2378,3 +2378,25 @@ player chose bright, the look the game has most of the time. Always on, as a fix
   wheel, a quick press stays Pick up weapon (the PC games' Tab). A key shared with an action is a tap or a hold for every
   key, not only Tab, so a player who binds the wheel elsewhere gets the same rule. The cost: Tab held no longer keeps
   L1 down (the camera behind Vic while held); a tap still gives the game a press. 200 ms is the line, about GTA V's.
+
+## 2026-12-09 - the wheel's icons and modes, plane trails, water, Tab and the camera, traffic while wanted
+
+- **The wheel's pictures come from the game** (the player's wish): the weapons' HUD icons and the pause menu's station
+  logos, read from the game's own texture dictionaries at run time - never extracted to files, nothing of the game's in
+  git. The logos' dictionary is in memory only while a menu is, so they are taken the first time it is there; until
+  then the wheel shows the names (a player always passes the start menu; the rig does not).
+- **The grey picture while the wheel is open** is part of the wheel (GTA V's), so it has no setting of its own: done in
+  the display blit (one lerp toward the luminance), so the HUD and the wheel stay in colour.
+- **Weapon and radio switching** is a choice, Both by default: the wheel came on as an addition (Tab held), so the
+  game's keys keep working unless the player picks Wheel. Original turns the wheel off completely.
+- **Plane trails** is a World > Details toggle, on by default: the contrails are the game's (as the thrown weapon
+  trails), taking them away is the player's choice.
+- **Water** is a choice, Original by default: Deep changes the look of the whole sea. Done on the timecycle's water
+  colour right before the sea is drawn, so it still follows the hour and the weather; the factors (x 0.70, alpha 240)
+  were picked on pictures of the shore at noon and night.
+- **Camera behind Vic** got its own row instead of a setting: Tab held is the wheel and a tap is Pick up weapon, and
+  the camera turning on every pickup was the PS2's L1 sharing two actions - a PC scheme gives each its key. The gamepad
+  keeps the PS2's L1 (both).
+- **Traffic while wanted** keeps a smaller vehicle-pool reserve while police cars are out (10 instead of 16): the pool
+  (40) was what kept the traffic from coming back, and 10 is still above the 8 at which the game deletes the closest
+  car. A larger vehicle pool would be the bigger change (the game allocates it at boot); not done.

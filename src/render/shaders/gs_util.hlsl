@@ -7,7 +7,7 @@ cbuffer Quad : register(b0)
     float4 uvRect;   // blit: source texture coordinates (0..1) at the left/top and right/bottom edges
     float4 color;    // fill: colour 0..1
     float4 params;   // x: fill depth 0..1, y: blit writes alpha 1 (the displayed picture), z: exposure (gsHwSetExposure;
-                     // 0 or 1: none)
+                     // 0 or 1: none), w: desaturation 0..1 (gsHwSetDesaturate; 0: none)
 };
 
 struct VSOut
@@ -51,6 +51,8 @@ float4 ps_blit(VSOut i) : SV_Target0
     float4 t = source.Sample(sourceSampler, i.uv);
     if (params.z > 0.0 && params.z != 1.0) // the displayed picture only (gs_hw.cpp composeDisplay)
         t.rgb = exposed(t.rgb, params.z);
+    if (params.w > 0.0) // [gta-recomp] gsHwSetDesaturate: toward the luminance (Rec. 601, the picture's own gamma)
+        t.rgb = lerp(t.rgb, dot(t.rgb, float3(0.299, 0.587, 0.114)).xxx, params.w);
     return float4(t.rgb, params.y > 0.5 ? 1.0 : t.a);
 }
 

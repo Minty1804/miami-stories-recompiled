@@ -1790,6 +1790,10 @@ planes leave in the sky (seen outside the Little Havana Empire site, 08:28, 16:9
   every path (compiled / interpreted VU1, `PS2X_HLE=0`, the GS front end), so the game itself sent it; a trace of the
   kicks showed PATH2 and no ADC; `VCS_TRACE_IMMEDIATE=1` (callers of the Im2D / Im3D entries, `vcs_overrides.cpp`)
   named `0x245904` in the trail renderer.
+- **Plane trails as an option** (2026-12-09, this fork; the player's report of white lines across the evening sky, which
+  they took for the decorative planes' trails - they are: with the trails off the lines were gone, eight views at (575,
+  175) 19:18). World > Details > **Plane trails** (`enhance.plane_trails`, on = the game): off, `CPlaneTrail::Render`
+  (`FUN_00245768`) returns at once; FUN_00245A28 still sets its render states and the trails' points still update.
 
 ### 6l. Fire and explosions (2026-11-04, GitHub issue 4)
 
@@ -2605,6 +2609,22 @@ returning to 0x240FE4 or 0x241014 gets a host return address (a free guest addre
 and when that draw returns 1 it is run again with the same arguments as a guest tail call - the doubled draw on every
 path, as the caching branch does. Four poses: 790 / 726 / 722 / 993 with it, 170 / 726 / 122 / 316 without
 (`VCS_SECTOR_TWICE=0`). `worlddetail`'s `sectortwice=` counts the repeats.
+
+### 6ab. The sea's colour: the timecycle's water RGBA (2026-12-09, this fork)
+
+The player's wish: water less see-through and a little darker, as GTA San Andreas' (the empty sea floor showed through).
+- The timecycle's current values (`*0x486838`, interpolated every frame by `FUN_001CCF20`) hold the **water RGBA at
+  +0x3350 / 0x3354 / 0x3358 / 0x335C** (floats 0..255; read at (575, 175): noon 41.9, 130.8, 133.6, alpha 129.8; 20:00
+  17.4, 18.6, 31.0, 115.5). Around them: +0x3304 - 0x3308 the shadow strengths (shorts), +0x330C far clip, +0x3310 fog
+  start.
+- Five functions read the colour: **FUN_002705C8 draws the sea's surface** near the shores (skipped, the sand floor
+  shows where the water was: (880 - 980, 175) at noon); it makes two vertex colours from it, the RGB with alpha 255 and
+  the RGB with the alpha - **at least 200** (0x270848: below 0xC8 it is set to 0xC8). FUN_0026F550 (once a frame too),
+  FUN_00177C98 (~1 in 5 frames), FUN_00177900 (rarely) and FUN_0035A358 (not seen) read the RGB only; skipping them
+  changed nothing in view. The harbour at (-675, -75) looked the same with FUN_002705C8 skipped (not followed further).
+- World > Details > **Water** (`enhance.water`): Deep writes RGB x 0.70 and alpha at least 240 before FUN_002705C8 runs
+  (the values it wrote are remembered, so a frame without a new timecycle is not darkened twice; the other readers see
+  whatever is there when they run). `VCS_WATER_SHADE` / `VCS_WATER_ALPHA` tune the two for a run.
 
 ## 7. Textures: `.XTX`
 
@@ -3565,6 +3585,15 @@ timing at 60 fps; independent timing at 60 / 144 fps got through, by luck (below
   people > **Traffic while wanted**: the cap grows by NumLawEnforcerCars (writeCarCap), never past the pool reserve.
   Not shown in the rig yet: the trainer's wanted level 4 on foot or in an AI-driven car brought 0 - 1 police cars
   there (and the player was moved off 600 m within 3 s in the car), so the effect is for the player to judge.
+  **2026-12-09** (the report again): measured at (-850, -400) in an AI-driven car at 300% traffic, 6 stars: the
+  **vehicle pool (40) is what binds** - ~26 cars in it (random 13 - 14, parked 6 at +0x10, 0x48A978 4 - 7), 14 free,
+  and with the reserve of 16 free slots the cap could not grow, so the police still took the traffic's places (cap 22 =
+  the cars there). While police cars are out the reserve is 10 (still above the 8 below which the game deletes the
+  closest car): random cars 11 - 14 calm -> 18 - 21 at 6 stars plus 4 police, free slots never below 10. The zone's
+  allowance (CPlayerInfo +0x144 = the zone's density, 0x4303D4; x the CPlayerInfo +0x148 factor 1.0, CarDensity
+  0x48A968 1.0 and 0x48A680) does not change with the wanted level (16 -> 16 standing still); in the car it changed
+  with the zone. Cars within 150 m of the player vary too much from one AI route to another to show the difference
+  (6 - 16 either way). Roadblocks and the helicopter do not go through this cap.
 - **Frame functions** (found tracing ped removal, 2026-10-25): FUN_003ba8d8 = CGame::Process (scripts, then the world,
   population and cars); FUN_001933c0 = CWorld::Process (each entity's ProcessControl through its vtable; entities with
   bRemoveFromWorld go to FUN_00198408, which removes and deletes them); FUN_00210780 =
@@ -4723,6 +4752,38 @@ What it reads and how it takes a pick (src/game/vcs_wheel.cpp; the player's wish
   The key is read at the pad read itself, as the actions read theirs: read on the host frame, the press's first pad read
   went to the action (one L1 in a 0.6 s hold, measured). Checked in a hidden run: a 0.08 s press gave L1 and no wheel,
   a 0.6 s hold the wheel and no L1 (`pc_scheme_check.py`, `controls_check.py`: "Tab ... held the wheel").
+- **Tab no longer puts the camera behind Vic** (2026-12-09, the player's wish). On foot L1 is two things: Pick up weapon
+  and the follow camera's "camera behind him" - the camera asks `FUN_00286630` (ForceCameraBehindPlayer, CPad +0xA) at
+  0x29E764 (returns to 0x29E76C); the scripts' pad query `FUN_003A7C68` asks it too (0x3A7F9C). The keyboard's PC scheme
+  now has its own row, **Camera behind Vic** (`pc_camera_behind`, on foot, unbound by default): the hook on
+  FUN_00286630 answers 0 to the follow camera when the L1 of this pad read came only from Pick up weapon's keys (Tab, a
+  tap), and the game's answer otherwise (the gamepad's L1, the new row's key, any other caller). `VCS_L1_SPLIT=0`: as
+  before; `r3sites` on the control channel shows l1split / l1rows / l1hidden. Checked: Vic turned 90 degrees, Tab
+  tapped: the camera's heading stayed (it turned to Vic's, 4.70, with the switch off).
+- **The game's icons** (2026-12-09, the player's wish: the weapons' and the stations' own pictures). A weapon's icon is
+  the HUD's: the texture named as its model in the dictionary named as its model (`beretta` 346, `buddyshot` 351, `uzi`
+  354, `m249` 361 ...), found from the model (the trainer's table) through the model info (`*(0x486518)[model]`, +0x1E
+  the dictionary's slot) and the TXD store (`*(0x489ECC)` = {items, flags, size}, 0x1C an item: list, refs, name[20]);
+  the fists are `fist` in `hud` (slot 1, resident). A dictionary in memory is walked from its list (link at list+8; a
+  texture is link - 8, raster at +0, name at +16): raster {0, upload, texels, flags}, w = 1 << (flags & 63), h = 1 <<
+  ((flags >> 6) & 63), depth (flags >> 12) & 63 (4 or 8), the pixels linear, the palette after them (16 or 256 RGBA,
+  8-bit ones in CSM1 order: index bits 3 and 4 swapped), alpha 0x80 opaque. One not in memory is read from
+  GTA3PS2.IMG (the streaming owner `*(0x489FF8)`: +8 the TXD base index, +200 the streaming info, 0x18 an entry, +0x10
+  offset, +0x14 sectors; the file's list at 0x20). All 64 x 64.
+  **The stations' logos** are `radio_1` .. `radio_9` in `frontend1` (TXD slot 831; the pause menu's Audio page,
+  CUSTOM_ITEM_RADIO_ICONS in AUDPG.PSP). That dictionary has no GTA3PS2.IMG entry (its streaming record is empty),
+  no file was opened when the pause menu loaded it (`VCS_TRACE_FILES=1`), and none of the names (`btn_cross_psp`,
+  `radio_1`) is in clear anywhere on the disc, nor in any zlib file (GAME.DTZ, the LVZs) - **where it comes from is not
+  known**. It is in memory only while a menu is (none in play: list 0); the wheel takes the logos the first time it is
+  there (one pointer looked at each frame) and shows the names until then. The rig's starts skip the start menu, so
+  there the logos come with the first pause.
+- **Weapon and radio switching** (Keyboard > Shortcuts, `controls.weapon_switch`): Original - no wheel; Wheel - the
+  keyboard's next / previous weapon and next station (pc_next_weapon, pc_prev_weapon, pc_radio, pc_air_radio) and the
+  mouse wheel's weapon / station steps do nothing (a gamepad still does; the drive-by's mouse wheel stays); Both (the
+  default) - the two.
+- **The picture loses its colour while the wheel is open** (as GTA V's): the display blit's `params.w`
+  (`gsHwSetDesaturate`, gs_util.hlsl `ps_blit`: toward the Rec. 601 luminance, in the picture's own gamma), eased to 0.8
+  in ~0.25 s and back in ~0.15 s; the HUD and the wheel are drawn after it, in colour.
 ## 13. Open questions / next research targets
 
 - Main loop, frame limiter, CTimer (section 4) - milestone 4 (60 fps).

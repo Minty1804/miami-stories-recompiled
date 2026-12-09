@@ -85,6 +85,7 @@ namespace vcs::world
         constexpr int kCarCapMax = 28;       // FUN_00430148 stops at 30 random cars on its own
         constexpr int kPedCapMax = 45;
         constexpr int kVehicleReserve = 16;  // free slots kept: the game deletes the closest car below 8
+        constexpr int kVehicleReserveWanted = 10; // with police after the player (Traffic while wanted): still above 8
         constexpr int kPedReserve = 16;      // the same for peds (FUN_002B0C00)
         constexpr int kDriverSlots = 2;      // a random car's driver (and a passenger) come from the ped pool
         constexpr float kCarRadius = 6.0f;   // the in-view test's margin
@@ -282,12 +283,17 @@ namespace vcs::world
             const int room = std::min(vehicleFree - kVehicleReserve, pedFree - kPedReserve - kDriverSlots);
             int cap = poolCap(g_orig.carCap, scaledCap(g_orig.carCap, traffic, kCarCapMax), carCount(ram), room);
             // [Minty1804 fork] Traffic while wanted: the police cars (kLawCars) do not take the traffic's places - as far
-            // as the pools keep their reserve
+            // as the pools keep their reserve. The vehicle pool (40) is what binds: at 300% traffic ~26 cars are in it,
+            // so with the full reserve (16) there was no room left and the police still took the traffic's places (the
+            // user's report again, 2026-12-09). While the police are after the player the reserve is 10 - still above
+            // the 8 below which the game deletes the closest car - which makes room for the patrol cars (up to 4 at 6
+            // stars, measured).
             if (g_wantedTraffic.load(std::memory_order_relaxed))
             {
                 const int law = std::clamp(static_cast<int>(rd32(ram, kLawCars)), 0, 40);
+                const int roomWanted = std::min(vehicleFree - kVehicleReserveWanted, pedFree - kPedReserve - kDriverSlots);
                 if (law > 0)
-                    cap = std::max(cap, std::min(cap + law, carCount(ram) + std::max(room, 0)));
+                    cap = std::max(cap, std::min(cap + law, carCount(ram) + std::max(roomWanted, 0)));
                 g_stLawCars.store(law, std::memory_order_relaxed);
             }
             wr32(ram, kCarCap, static_cast<uint32_t>(cap));
@@ -984,6 +990,62 @@ namespace vcs::world
             g_origRegisterStreak(rdram, ctx, runtime);
         }
 
+        // [Minty1804 fork] Plane trails (the player's report, 2026-12-09: white lines across the evening sky). The
+        // ambient planes' contrails (CPlaneTrails, game-internals.md 6k): FUN_00245A28 sets the render states and draws
+        // the six trails at 0x50B5D0 through CPlaneTrail::Render FUN_00245768 (this, visibility). Off, each Render
+        // returns at once; the states are set as before, and the trails' points still update (the planes go on).
+        constexpr uint32_t kPlaneTrailRender = 0x00245768u;
+        std::atomic<int> g_planeTrails{1};
+        std::atomic<uint64_t> g_planeTrailsSkipped{0};
+        PS2Runtime::RecompiledFunction g_origPlaneTrailRender = nullptr;
+        PS2_GUEST_CC void planeTrailRender(uint8_t *rdram, R5900Context *ctx, PS2Runtime *runtime)
+        {
+            if (!g_planeTrails.load(std::memory_order_relaxed))
+            {
+                g_planeTrailsSkipped.fetch_add(1, std::memory_order_relaxed);
+                ctx->pc = GPR_U32(ctx, 31);
+                return;
+            }
+            g_origPlaneTrailRender(rdram, ctx, runtime);
+        }
+
+        // [Minty1804 fork] Water (the player's wish, 2026-12-09: less see-through and a little darker, as GTA San
+        // Andreas', the empty sea floor showing less). The sea's colour is the timecycle's water RGBA (current values
+        // at *0x486838 + 0x3350 / 0x3354 / 0x3358 / 0x335C, floats 0..255; noon ~42, 131, 134, alpha 130; night ~17,
+        // 19, 31, 116), read by the water renderer FUN_002705C8 into two vertex colours: the RGB with alpha 255, and
+        // the RGB with the alpha - at least 200 (0x270848). Deep: before the renderer runs, the RGB times kWaterShade
+        // and the alpha at least kWaterAlpha. The timecycle writes those values again every frame (FUN_001CCF20); the
+        // values written here are remembered, so a frame without a new timecycle does not darken them twice.
+        constexpr uint32_t kWaterRender = 0x002705C8u;
+        constexpr uint32_t kTimeCycle = 0x00486838u, kWaterRgba = 0x3350u;
+        std::atomic<int> g_water{0};
+        float g_waterShade = 0.70f, g_waterAlpha = 240.0f;
+        float g_waterWritten[4] = {-1.0f, -1.0f, -1.0f, -1.0f}, g_waterGame[4] = {}; // game thread
+        std::atomic<uint64_t> g_waterFrames{0};
+        PS2Runtime::RecompiledFunction g_origWaterRender = nullptr;
+        PS2_GUEST_CC void waterRender(uint8_t *rdram, R5900Context *ctx, PS2Runtime *runtime)
+        {
+            const uint32_t tc = rd32(rdram, kTimeCycle) & PS2_RAM_MASK;
+            if (tc && g_water.load(std::memory_order_relaxed))
+            {
+                const uint32_t at = tc + kWaterRgba;
+                float now[4];
+                for (int i = 0; i < 4; ++i)
+                    now[i] = rdf(rdram, at + 4u * i);
+                if (std::memcmp(now, g_waterWritten, sizeof(now)) != 0) // the timecycle's own: remember them
+                    std::memcpy(g_waterGame, now, sizeof(now));
+                float out[4];
+                for (int i = 0; i < 3; ++i)
+                    out[i] = g_waterGame[i] * g_waterShade;
+                out[3] = std::max(g_waterGame[3], g_waterAlpha);
+                for (int i = 0; i < 4; ++i)
+                    wrf(rdram, at + 4u * i, out[i]);
+                std::memcpy(g_waterWritten, out, sizeof(out));
+                g_waterFrames.fetch_add(1, std::memory_order_relaxed);
+            }
+            g_origWaterRender(rdram, ctx, runtime);
+        }
+
         bool skipPedShadow(const uint8_t *rdram, R5900Context *ctx, int texReg)
         {
             if (g_pedShadows.load(std::memory_order_relaxed))
@@ -1239,6 +1301,37 @@ namespace vcs::world
         tt.onChange = [](int v) { g_thrownTrails.store(v, std::memory_order_relaxed); };
         settings::add(tt);
 
+        settings::Spec pt;
+        pt.key = "enhance.plane_trails";
+        pt.page = "World";
+        pt.section = "Details";
+        pt.label = "Plane trails";
+        pt.help = "The white contrails the planes over Vice City leave across the sky. On is the original game.";
+        pt.type = settings::Type::Toggle;
+        pt.defaultValue = 1;
+        pt.env = "VCS_PLANE_TRAILS";
+        pt.onChange = [](int v) { g_planeTrails.store(v, std::memory_order_relaxed); };
+        settings::add(pt);
+
+        // [Minty1804 fork] (2026-12-09)
+        settings::Spec wa;
+        wa.key = "enhance.water";
+        wa.page = "World";
+        wa.section = "Details";
+        wa.label = "Water";
+        wa.help = "Original: the game's sea, clear enough to see the empty sea floor. Deep: less see-through and a little "
+                  "darker, as in GTA San Andreas. It still follows the hour and the weather.";
+        wa.type = settings::Type::Choice;
+        wa.choices = {{"Original", 0}, {"Deep", 1}};
+        wa.defaultValue = 0;
+        wa.env = "VCS_WATER";
+        wa.onChange = [](int v) { g_water.store(v, std::memory_order_relaxed); };
+        settings::add(wa);
+        if (const char *e = std::getenv("VCS_WATER_SHADE")) // tuning: the colour's factor (0.70)
+            g_waterShade = std::clamp(static_cast<float>(std::atof(e)), 0.1f, 1.0f);
+        if (const char *e = std::getenv("VCS_WATER_ALPHA")) // tuning: the least alpha, 0..255 (240)
+            g_waterAlpha = std::clamp(static_cast<float>(std::atof(e)), 0.0f, 255.0f);
+
         // [Minty1804 fork] (2026-11-27)
         settings::Spec vs = percentSpec("enhance.vehicle_shadow_distance", "Vehicle shadow distance",
                                         "How far away the shadow under cars and bikes still shows. 100% is the original "
@@ -1361,6 +1454,16 @@ namespace vcs::world
             runtime.replaceFunction(kRegisterStreak, &registerStreak);
         else
             std::fprintf(stderr, "[world] RegisterStreak not found: thrown weapon trails stay on\n");
+        // water: passes everything through while Water is Original
+        if ((g_origWaterRender = runtime.lookupFunction(kWaterRender)))
+            runtime.replaceFunction(kWaterRender, &waterRender);
+        else
+            std::fprintf(stderr, "[world] the water renderer not found: Water stays Original\n");
+        // plane trails: passes everything through unless the option is off
+        if ((g_origPlaneTrailRender = runtime.lookupFunction(kPlaneTrailRender)))
+            runtime.replaceFunction(kPlaneTrailRender, &planeTrailRender);
+        else
+            std::fprintf(stderr, "[world] CPlaneTrail::Render not found: plane trails stay on\n");
 
         // RwCameraSetFarClipPlane: the follow camera's indoor far (Far view from interiors) and VCS_FAR_CLIP; passes
         // everything through while both are off
@@ -1429,7 +1532,8 @@ namespace vcs::world
                           (unsigned long long)g_empireCalls.load(), (unsigned long long)g_scriptCarGenCalls.load());
             // sectortwice=<the lit sectors partly in view drawn a second time so far>
             const size_t st = std::strlen(text);
-            std::snprintf(text + st, sizeof(text) - st, " sectortwice=%llu", (unsigned long long)g_sectorRepeats.load());
+            std::snprintf(text + st, sizeof(text) - st, " sectortwice=%llu water=%d/%llu", (unsigned long long)g_sectorRepeats.load(),
+                          g_water.load(), (unsigned long long)g_waterFrames.load());
             // keepout=<people>/<cars> setting, keptout=<people>/<cars> IsVisible answers turned to yes so far,
             // wanted=<setting>/<police cars at the last cap>
             const size_t w = std::strlen(text);

@@ -135,6 +135,10 @@ void gsHwSetHudLayer(bool on);
 // linear light as it is copied to the output - before the native HUD layer, so the HUD keeps its colours - with a
 // highlight roll-off above 1 (gs_util.hlsl exposed). 1: none, the original bits. Any thread.
 void gsHwSetExposure(float exposure);
+// [gta-recomp] Desaturation of the displayed picture, 0 (none: the original bits) .. 1 (grey): the game's frame is mixed
+// toward its luminance as it is copied to the output, before the native HUD layer (the weapon / radio wheel, as GTA V's).
+// Any thread.
+void gsHwSetDesaturate(float amount);
 // [gta-recomp] Widescreen: how much wider than 4:3 the game's 640-wide frame is shown (display aspect / (4/3)); the
 // native post effects widen their buffers by it so blur and warp keep their 4:3 proportions on screen. Any thread.
 void gsHwSetAspectWidening(float widening);

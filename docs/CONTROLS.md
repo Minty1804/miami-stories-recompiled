@@ -34,7 +34,8 @@ Keypad Enter is Enter here). Every action has two slots on the Keyboard page.
 | Target / lock on | right mouse button, Delete | R1 |
 | Next / previous weapon | E / Q, mouse wheel (up / down) | R2 / L2 |
 | Next / previous target | ] / [ | R2 / L2 |
-| Pick up weapon (and the camera behind Vic) | Tab (a quick press; held, the weapon / radio wheel) | L1 |
+| Pick up weapon | Tab (a quick press; held, the weapon / radio wheel) | L1 |
+| Camera behind Vic (the PS2's L1 also does this) | (unbound) | L1 |
 | Look behind | middle mouse button, Keypad 1 | R3 |
 | Enter vehicle | F, Enter | Triangle |
 | Change camera view (also in the scopes) | V, Home | Select |
@@ -364,6 +365,14 @@ the settings menu waits for a key to bind. `VCS_SCREENSHOT_DIR=<dir>` saves them
 in a vehicle the radio stations; the mouse points, letting go takes it. On foot Tab is Pick up weapon too: a quick
 press (under 0.2 s) picks up or swaps the weapon, held it is the wheel's. Any key works this way when an action of the
 moment has it too; a key no action has opens the wheel at once. game-internals.md 12k.
+
+The weapons show their HUD icons and the stations their logos; the picture turns grey while the wheel is open.
+**Weapon and radio switching** (Keyboard > Shortcuts): Original - no wheel, the game's keys; Wheel - only the wheel:
+Next / Previous weapon, Next station and the mouse wheel no longer switch (a gamepad still does, and the mouse wheel still
+picks the drive-by gun); Both - the default.
+
+Tab (Pick up weapon) no longer puts the camera behind Vic: that is **Camera behind Vic**, a key of its own (unbound by
+default). The gamepad's L1 does both, as on the PS2.
 
 ## Radar zoom-out
 

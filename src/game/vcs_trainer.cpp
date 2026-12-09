@@ -1098,6 +1098,12 @@ namespace vcs::trainer
 
     // [Minty1804 fork] the weapon / radio wheel's pick (game/vcs_wheel.h): a weapon the player holds in hand, by the
     // game's own SET_CURRENT_CHAR_WEAPON (it swaps the model and the HUD's icon itself); no notice
+    int weaponModel(int type)
+    {
+        const WeaponDef *w = weaponDef(type);
+        return w ? w->model : 0;
+    }
+
     void selectWeapon(int type)
     {
         queue([type](uint8_t *, Scm &code, std::string &) {

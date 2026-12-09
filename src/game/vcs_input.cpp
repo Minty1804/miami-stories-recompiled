@@ -113,6 +113,10 @@ namespace vcs::input
             {"pc_next_target", "Next target", "On foot", Target::Button, kR2, 0, 0, KEY_RIGHT_BRACKET, 0, kPadOwn, kOnFoot},
             {"pc_prev_target", "Previous target", "On foot", Target::Button, kL2, 0, 0, KEY_LEFT_BRACKET, 0, kPadOwn, kOnFoot},
             {"pc_action", "Pick up weapon", "On foot", Target::Button, kL1, 0, 0, KEY_TAB, 0, kPadOwn, kOnFoot},
+            // [Minty1804 fork] L1 on foot is also the game's "camera behind him" (FUN_00286630): Pick up weapon's keys
+            // no longer turn the camera (the player's wish, 2026-12-09; g_l1Rows), this row's do. No key by default; a
+            // gamepad's L1 / LB stays both, as on the PS2.
+            {"pc_camera_behind", "Camera behind Vic", "On foot", Target::Button, kL1, 0, 0, 0, 0, kPadNone, kOnFoot},
             {"pc_look_behind", "Look behind", "On foot", Target::Button, kR3, 0, 0, KEY_MOUSE_MIDDLE, KEY_KP_1, kPadOwn, kOnFoot},
             // [Minty1804 fork] split by situation (2026-11-19): these were one row for on foot and vehicles; the vehicle
             // and aircraft sections have their own now, which take this row's keys until they are set (`alias`)
@@ -472,6 +476,16 @@ namespace vcs::input
         // R3 is both rows' button, so it stays the PS2's. VCS_R3_SPLIT=0: as before.
         constexpr uint8_t kR3Look = 1, kR3Activity = 2, kR3Other = 4;
         std::atomic<uint8_t> g_r3Rows{0};
+        // [Minty1804 fork] L1 on foot is Pick up weapon and the follow camera's "camera behind him" (FUN_00286630 from
+        // 0x29E764). Which rows pressed L1 in the last read: Pick up weapon's keys alone (kL1Pickup) leave the camera
+        // where it is (l1Hook); the Camera behind Vic row, a gamepad's L1 and any other row are kL1Other. The scripts'
+        // pad query (0x3A7F9C) still sees L1. VCS_L1_SPLIT=0: as before (Tab turned the camera).
+        constexpr uint8_t kL1Pickup = 1, kL1Other = 2;
+        constexpr uint32_t kCameraBehindGetter = 0x00286630u, kFollowCameraL1Return = 0x0029E76Cu;
+        std::atomic<uint8_t> g_l1Rows{0};
+        std::atomic<uint32_t> g_l1Hidden{0};
+        bool g_l1Split = true;
+        PS2Runtime::RecompiledFunction g_origCameraBehind = nullptr;
         std::atomic<uint32_t> g_reads{0};            // pad reads so far ("padstate")
         std::atomic<int> g_lastDevice{static_cast<int>(Device::Keyboard)}; // lastDevice()
 
@@ -793,6 +807,19 @@ namespace vcs::input
             (*Orig)(rdram, ctx, runtime);
         }
 
+        PS2_GUEST_CC void l1Hook(uint8_t *rdram, R5900Context *ctx, PS2Runtime *runtime)
+        {
+            if (g_l1Split && GPR_U32(ctx, 31) == kFollowCameraL1Return &&
+                g_l1Rows.load(std::memory_order_relaxed) == kL1Pickup)
+            {
+                g_l1Hidden.fetch_add(1, std::memory_order_relaxed);
+                SET_GPR_U64(ctx, 2, 0);
+                ctx->pc = GPR_U32(ctx, 31);
+                return;
+            }
+            g_origCameraBehind(rdram, ctx, runtime);
+        }
+
         // Starts a reload of the gun in hand when it can take one: ready (not firing or reloading already), and the clip
         // short of what the ammo can fill. Game thread, at the pad read (before the weapon's update of the frame).
         // In a vehicle: see below.
@@ -852,6 +879,11 @@ namespace vcs::input
             }
             uint16_t buttons = 0;
             uint8_t r3Rows = 0; // which rows pressed R3 (g_r3Rows)
+            uint8_t l1Rows = 0; // which rows pressed L1 (g_l1Rows)
+            auto l1Row = [&](const Control &c, bool key) {
+                if (c.mask & kL1)
+                    l1Rows |= key && std::strcmp(c.id, "pc_action") == 0 ? kL1Pickup : kL1Other;
+            };
             auto r3Row = [&](const Control &c) {
                 if (!(c.mask & kR3))
                     return;
@@ -895,6 +927,7 @@ namespace vcs::input
                               (m.keys[i][0] == wheelKey || m.keys[i][1] == wheelKey);
             wheel::gameFrame(g_rdram, !blocked && game.playerControl && !game.remote && rd32(kPlayerPed) != 0,
                              game.driving && !game.remote, wheelShared);
+            const bool wheelOnly = wheel::replacesOriginal();
             // -1: the key as any key; 0: not down for the actions; 1: down (a tap)
             auto wheelGate = [&](int key) {
                 if (key <= 0 || key != wheelKey)
@@ -1015,6 +1048,7 @@ namespace vcs::input
                         {
                             buttons |= c.mask;
                             r3Row(c);
+                            l1Row(c, false);
                             padR1 = padR1 || c.mask == kR1;
                         }
                     }
@@ -1037,6 +1071,11 @@ namespace vcs::input
                 const Control &c = kControls[i];
                 if (!(c.when & situation) || fightButton(c))
                     continue;
+                // [Minty1804 fork] Weapon and radio switching: Wheel - the keyboard's next / previous weapon and next station
+                // do nothing (the weapon / radio wheel instead; game/vcs_wheel.h)
+                if (wheelOnly && (std::strcmp(c.id, "pc_next_weapon") == 0 || std::strcmp(c.id, "pc_prev_weapon") == 0 ||
+                                  std::strcmp(c.id, "pc_radio") == 0 || std::strcmp(c.id, "pc_air_radio") == 0))
+                    continue;
                 auto active = [&](int key) {
                     if (const int gate = wheelGate(key); gate >= 0)
                         return gate == 1 && !(fighting && c.when != kInFight && fightKey(key));
@@ -1053,6 +1092,7 @@ namespace vcs::input
                 {
                     buttons |= c.mask;
                     r3Row(c);
+                    l1Row(c, true);
                     keyR1 = keyR1 || (c.mask == kR1 && (c.when & (kOnFoot | kInScope))); // not a vehicle's or aircraft's R1
                     if (c.mask == kR1 && vehicleOnly(c))
                         (std::strstr(c.id, "handbrake") ? keyHandbrake : keyDriverAim) = true;
@@ -1460,8 +1500,8 @@ namespace vcs::input
                         aim::driverWheel(static_cast<int>(notch[0]) - static_cast<int>(notch[1]));
                     g_mouse.wheelSteps = 0;
                 }
-                else if (!m.mouseWheel || wheelBound || g_mouse.aim.camera || aim::aiming() || game.remote)
-                    g_mouse.wheelSteps = 0;
+                else if (!m.mouseWheel || wheelBound || g_mouse.aim.camera || aim::aiming() || game.remote || wheelOnly)
+                    g_mouse.wheelSteps = 0; // (wheelOnly: Weapon and radio switching = Wheel - no weapon or station by it)
                 else if (game.driving)
                 {
                     // the radio (GitHub issue 90): a notch up is the next station - the game's own L1 - and a notch down
@@ -1567,6 +1607,7 @@ namespace vcs::input
 
             // the menus' gamepad buttons (above) are the PS2's own: R3 there is no row's
             g_r3Rows.store((buttons & kR3) ? (r3Rows ? r3Rows : kR3Other) : 0, std::memory_order_relaxed);
+            g_l1Rows.store((buttons & kL1) ? (l1Rows ? l1Rows : kL1Other) : 0, std::memory_order_relaxed);
             const uint16_t word = static_cast<uint16_t>(~buttons);
             data[2] = static_cast<uint8_t>(word & 0xFF);
             data[3] = static_cast<uint8_t>(word >> 8);
@@ -2077,19 +2118,26 @@ namespace vcs::input
             runtime.replaceFunction(0x00286DE8u, &r3Hook<&g_origR3Script>);
             std::fprintf(stderr, "[input] R3: look behind and activities apart%s\n", g_r3Split ? "" : " - off (VCS_R3_SPLIT=0)");
         }
+        // L1's two actions apart (g_l1Rows, l1Hook)
+        if (const char *e = std::getenv("VCS_L1_SPLIT"); e && e[0] == '0')
+            g_l1Split = false;
+        if (g_enabled && (g_origCameraBehind = runtime.lookupFunction(kCameraBehindGetter)))
+            runtime.replaceFunction(kCameraBehindGetter, &l1Hook);
         // r3sites -> ok split=<0/1> rows=<g_r3Rows> <ra>=<seen>/<hidden> ... unknown=<count>@<last ra> (the R3 readers)
         ps2control::addCommand("r3sites", [](const std::string &, ps2control::Reply reply) {
             std::string text = "ok split=" + std::to_string(g_r3Split ? 1 : 0) +
                                " rows=" + std::to_string(g_r3Rows.load(std::memory_order_relaxed));
-            char buf[64];
+            char buf[128];
             for (const R3Site &s : g_r3Sites)
             {
                 std::snprintf(buf, sizeof(buf), " %x=%u/%u", s.ra, s.seen.load(std::memory_order_relaxed),
                               s.hidden.load(std::memory_order_relaxed));
                 text += buf;
             }
-            std::snprintf(buf, sizeof(buf), " unknown=%u@%x", g_r3Unknown.load(std::memory_order_relaxed),
-                          g_r3UnknownRa.load(std::memory_order_relaxed));
+            std::snprintf(buf, sizeof(buf), " unknown=%u@%x l1split=%d l1rows=%u l1hidden=%u", g_r3Unknown.load(std::memory_order_relaxed),
+                          g_r3UnknownRa.load(std::memory_order_relaxed), g_l1Split ? 1 : 0,
+                          static_cast<unsigned>(g_l1Rows.load(std::memory_order_relaxed)),
+                          g_l1Hidden.load(std::memory_order_relaxed));
             reply(text + buf);
         });
         // padstate -> ok buttons=<pressed, hex> rx= ry= lx= ly= reads= (the last report the bindings made, the reads so

@@ -2,6 +2,8 @@
 #include "game/vcs_wheel.h"
 
 #include "game/vcs_trainer.h"
+#include "runtime/gs/gs_hw.h"
+#include "runtime/ps2_disc_image.h"
 #include "platform/platform.h"
 #include "ps2_runtime.h"
 #include "runtime/ps2_control.h"
@@ -9,9 +11,11 @@
 #include "ui/ui_theme.h"
 
 #include "imgui.h"
+#include "imgui_internal.h" // ImGui::RegisterUserTexture: the icons go through the renderer's own texture creation
 
 #include <algorithm>
 #include <array>
+#include <cctype>
 #include <cfloat>
 #include <chrono>
 #include <atomic>
@@ -19,7 +23,9 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <map>
 #include <mutex>
+#include <set>
 #include <string>
 #include <vector>
 
@@ -65,6 +71,9 @@ namespace vcs::wheel
         std::atomic<int> g_radioPick{-1};
         std::atomic<bool> g_slowMotion{true};
         std::atomic<uint64_t> g_opened{0}, g_picks{0};
+        std::atomic<int> g_switchMode{2}; // controls.weapon_switch: 0 Original, 1 Wheel, 2 Both
+        float g_desat = 0.0f;             // host: the picture's desaturation, eased toward kDesaturate while open
+        constexpr float kDesaturate = 0.8f, kDesatSpeed = 6.0f; // as GTA V's wheel: most of the colour gone, in ~0.2 s
 
         // game thread
         bool g_open = false;
@@ -140,6 +149,254 @@ namespace vcs::wheel
             g_scaled = false;
         }
 
+        // ---- the game's icons (the player's wish, 2026-12-09) ------------------------------------------------------
+        // Weapons: the HUD's icon, the texture named like the weapon's texture dictionary in that dictionary (model info
+        // +0x1E: the dictionary's slot in the TXD store; docs/MODS.md "The HUD icon stays VCS's"); the fists: "fist" in
+        // "hud". Stations: "radio_1" .. "radio_9" in "frontend1", the pause menu's audio page's (CUSTOM_ITEM_RADIO_ICONS).
+        // A dictionary in memory is read there; one that is not (frontend1 in play, the weapons not loaded) from its
+        // GTA3PS2.IMG entry on the disc - the same layout, its pointers file offsets (docs/game-internals.md 7, 12k).
+        constexpr uint32_t kTxdPool = 0x489ECCu, kTxdItem = 0x1Cu, kStreamingOwner = 0x489FF8u, kModelInfos = 0x486518u;
+
+        struct Icon
+        {
+            int w = 0, h = 0;
+            std::vector<uint8_t> rgba; // empty: not found (the wheel writes the name)
+        };
+
+        // a texture dictionary as bytes to walk: guest RAM (absolute pointers) or a disc entry (offsets from its start)
+        struct DictView
+        {
+            const uint8_t *ram = nullptr;
+            std::vector<uint8_t> file;
+            bool ok(uint32_t a, uint32_t n) const { return ram ? true : uint64_t(a) + n <= file.size(); }
+            const uint8_t *at(uint32_t a) const { return ram ? ram + (a & kRamMask) : file.data() + a; }
+            uint32_t u32(uint32_t a) const
+            {
+                uint32_t v = 0;
+                if (ok(a, 4))
+                    std::memcpy(&v, at(a), 4);
+                return v;
+            }
+        };
+
+        bool openDict(const uint8_t *ram, int slot, DictView &view)
+        {
+            const uint32_t pool = rd32(ram, kTxdPool);
+            if (!pool || slot < 0 || static_cast<uint32_t>(slot) >= rd32(ram, pool + 8))
+                return false;
+            const uint32_t list = rd32(ram, rd32(ram, pool) + slot * kTxdItem);
+            if (list)
+            {
+                view.ram = ram;
+                return true;
+            }
+            const uint32_t owner = rd32(ram, kStreamingOwner);
+            if (!owner)
+                return false;
+            const uint32_t index = rd32(ram, owner + 8) + static_cast<uint32_t>(slot);
+            const uint32_t info = rd32(ram, owner + 200) + index * 0x18u;
+            const uint32_t offset = rd32(ram, info + 0x10), sectors = rd32(ram, info + 0x14);
+            IPS2DiscImage *disc = ps2_disc::image();
+            uint32_t imgLsn = 0, imgBytes = 0;
+            bool dir = false;
+            if (offset == 0xFFFFFFFFu || !sectors || sectors > 4096u || !disc ||
+                !disc->findFile("GTA3PS2.IMG", imgLsn, imgBytes, dir) || dir)
+                return false;
+            view.file.resize(size_t(sectors) * 2048u);
+            return disc->readBytes((uint64_t(imgLsn) + offset) * 2048u, view.file.size(), view.file.data());
+        }
+
+        bool sameName(const char *a, const char *b)
+        {
+            for (; *a && *b; ++a, ++b)
+                if (std::tolower(static_cast<unsigned char>(*a)) != std::tolower(static_cast<unsigned char>(*b)))
+                    return false;
+            return *a == *b;
+        }
+
+        int slotOf(const uint8_t *ram, const char *name)
+        {
+            const uint32_t pool = rd32(ram, kTxdPool);
+            if (!pool)
+                return -1;
+            const uint32_t items = rd32(ram, pool), count = std::min(rd32(ram, pool + 8), 4096u);
+            for (uint32_t i = 0; i < count; ++i)
+            {
+                char text[21] = {};
+                std::memcpy(text, ram + ((items + i * kTxdItem + 8) & kRamMask), 20);
+                if (sameName(text, name))
+                    return static_cast<int>(i);
+            }
+            return -1;
+        }
+
+        std::string slotName(const uint8_t *ram, int slot)
+        {
+            const uint32_t pool = rd32(ram, kTxdPool);
+            if (!pool || slot < 0 || static_cast<uint32_t>(slot) >= rd32(ram, pool + 8))
+                return {};
+            char text[21] = {};
+            std::memcpy(text, ram + ((rd32(ram, pool) + slot * kTxdItem + 8) & kRamMask), 20);
+            return text;
+        }
+
+        // The texture `name` of a dictionary as RGBA (alpha 0..255; the PS2's 0x80 is opaque): 4-bit (16 colours) or
+        // 8-bit (256, stored in the GS's CSM1 order) indices, linear (game-internals.md 7; tools/txd2xtx.py read_xtx).
+        Icon textureOf(const uint8_t *ram, int slot, const char *name)
+        {
+            Icon icon;
+            DictView v;
+            if (!openDict(ram, slot, v))
+                return icon;
+            uint32_t list = 0x20u;
+            if (v.ram)
+            {
+                const uint32_t pool = rd32(ram, kTxdPool);
+                list = rd32(ram, rd32(ram, pool) + slot * kTxdItem);
+            }
+            const uint32_t head = list + 8u;
+            uint32_t link = v.u32(head);
+            for (int guard = 0; link && link != head && guard < 512; ++guard, link = v.u32(link))
+            {
+                const uint32_t tex = link - 8u;
+                if (!v.ok(tex + 16u, 32u))
+                    break;
+                char text[33] = {};
+                std::memcpy(text, v.at(tex + 16u), 32);
+                if (!sameName(text, name))
+                    continue;
+                const uint32_t ras = v.u32(tex), texels = v.u32(ras + 8u), flags = v.u32(ras + 12u);
+                const int w = 1 << (flags & 63u), h = 1 << ((flags >> 6) & 63u), d = static_cast<int>((flags >> 12) & 63u);
+                if ((d != 4 && d != 8) || w > 1024 || h > 1024)
+                    break;
+                const uint32_t pixelBytes = static_cast<uint32_t>(w * h * d / 8), colours = d == 4 ? 16u : 256u;
+                if (!v.ok(texels, pixelBytes + colours * 4u))
+                    break;
+                const uint8_t *px = v.at(texels), *pal = v.at(texels + pixelBytes);
+                icon.w = w;
+                icon.h = h;
+                icon.rgba.resize(size_t(w) * h * 4u);
+                for (int i = 0; i < w * h; ++i)
+                {
+                    uint32_t index = d == 4 ? ((px[i >> 1] >> ((i & 1) * 4)) & 15u) : px[i];
+                    if (d == 8) // CSM1: index bits 3 and 4 swapped
+                        index = (index & ~0x18u) | ((index & 0x08u) << 1) | ((index & 0x10u) >> 1);
+                    const uint8_t *c = pal + index * 4u;
+                    uint8_t *o = icon.rgba.data() + size_t(i) * 4u;
+                    o[0] = c[0];
+                    o[1] = c[1];
+                    o[2] = c[2];
+                    o[3] = static_cast<uint8_t>(std::min(255u, c[3] * 255u / 128u));
+                }
+                break;
+            }
+            return icon;
+        }
+
+        // icons by key: "w<type>" a weapon, "r<k>" a station; made on the game thread, turned into ImGui textures on the
+        // host's (iconTexture)
+        std::mutex g_iconMutex;
+        std::vector<std::pair<std::string, Icon>> g_iconsMade; // waiting for the host
+        std::set<std::string> g_iconsAsked;                    // game thread: made (found or not) once
+        std::map<std::string, ImTextureData *> g_iconTextures; // host thread
+
+        void makeIcons(const uint8_t *ram, const Snapshot &s)
+        {
+            for (int k = 0; k < kSlots; ++k)
+            {
+                if (s.type[k] < 0)
+                    continue;
+                std::string key = (s.mode == Mode::Radio ? "r" : "w") + std::to_string(s.type[k]);
+                if (!g_iconsAsked.insert(key).second)
+                    continue;
+                if (s.mode == Mode::Radio)
+                    continue; // the stations' logos: captureRadioIcons, while the menus' dictionary is there
+                Icon icon;
+                if (s.type[k] == 0)
+                    icon = textureOf(ram, slotOf(ram, "hud"), "fist");
+                else if (const int model = trainer::weaponModel(s.type[k]); model > 0)
+                {
+                    const uint32_t info = rd32(ram, rd32(ram, kModelInfos) + static_cast<uint32_t>(model) * 4u);
+                    int16_t slot = -1;
+                    if (info)
+                        std::memcpy(&slot, ram + ((info + 0x1Eu) & kRamMask), 2);
+                    const std::string dict = slotName(ram, slot);
+                    if (!dict.empty())
+                        icon = textureOf(ram, slot, dict.c_str());
+                }
+                if (icon.rgba.empty())
+                    std::fprintf(stderr, "[wheel] icon %s: not found (its name instead)\n", key.c_str());
+                std::lock_guard<std::mutex> lock(g_iconMutex);
+                g_iconsMade.emplace_back(std::move(key), std::move(icon));
+            }
+        }
+
+        // The stations' logos are the pause menu's (its Audio page): radio_1 .. radio_9 in the dictionary frontend1. It is
+        // on no disc file as such (the menus build it), and is in memory only while a menu is - the start menu, the pause
+        // menu: taken from there the first time it is (each frame a look at one pointer), the names until then.
+        bool g_radioIcons = false; // game thread: taken
+        int g_frontendSlot = -1;
+        uint32_t g_frontendLook = 0;
+
+        void captureRadioIcons(const uint8_t *ram)
+        {
+            if (g_radioIcons)
+                return;
+            const uint32_t pool = rd32(ram, kTxdPool);
+            if (!pool)
+                return;
+            if (g_frontendSlot < 0)
+            {
+                if (g_frontendLook++ % 64u) // the slot by name: a walk of the pool, not every frame
+                    return;
+                g_frontendSlot = slotOf(ram, "frontend1");
+                if (g_frontendSlot < 0)
+                    return;
+            }
+            if (!rd32(ram, rd32(ram, pool) + static_cast<uint32_t>(g_frontendSlot) * kTxdItem))
+                return; // not in memory now
+            std::vector<std::pair<std::string, Icon>> made;
+            for (int k = 0; k < 9; ++k) // 9: Radio Off has none
+            {
+                Icon icon = textureOf(ram, g_frontendSlot, ("radio_" + std::to_string(k + 1)).c_str());
+                if (icon.rgba.empty())
+                {
+                    std::fprintf(stderr, "[wheel] station logo radio_%d not in frontend1: the names stay\n", k + 1);
+                    g_radioIcons = true; // not this game's layout: don't look again
+                    return;
+                }
+                made.emplace_back("r" + std::to_string(k), std::move(icon));
+            }
+            std::fprintf(stderr, "[wheel] station logos taken from frontend1 (%dx%d)\n", made[0].second.w, made[0].second.h);
+            g_radioIcons = true;
+            std::lock_guard<std::mutex> lock(g_iconMutex);
+            for (auto &m : made)
+                g_iconsMade.push_back(std::move(m));
+        }
+
+        // host thread: the icon's texture (nullptr: none)
+        ImTextureData *iconTexture(const std::string &key)
+        {
+            {
+                std::lock_guard<std::mutex> lock(g_iconMutex);
+                for (auto &[k, icon] : g_iconsMade)
+                {
+                    ImTextureData *t = nullptr;
+                    if (!icon.rgba.empty())
+                    {
+                        t = IM_NEW(ImTextureData)();
+                        t->Create(ImTextureFormat_RGBA32, icon.w, icon.h);
+                        std::memcpy(t->GetPixels(), icon.rgba.data(), icon.rgba.size());
+                        ImGui::RegisterUserTexture(t);
+                    }
+                    g_iconTextures[k] = t;
+                }
+                g_iconsMade.clear();
+            }
+            const auto it = g_iconTextures.find(key);
+            return it == g_iconTextures.end() ? nullptr : it->second;
+        }
+
         // The wheel's names: the weapons' and the stations' as the game's text has them (vcs_trainer)
         std::string weaponName(int type)
         {
@@ -197,6 +454,29 @@ namespace vcs::wheel
                 // the label in the middle of the sector
                 const float am = (a0 + a1) * 0.5f, rm = (R + r) * 0.5f;
                 const ImVec2 at(c.x + std::cos(am) * rm, c.y + std::sin(am) * rm);
+                // the game's icon when there is one (the ammo under it), else the name
+                ImTextureData *icon = has ? iconTexture((s.mode == Mode::Radio ? "r" : "w") + std::to_string(s.type[k])) : nullptr;
+                if (icon)
+                {
+                    const float side = std::min((R - r) * 0.78f, rm * step * 0.80f);
+                    const float aspect = static_cast<float>(icon->Width) / static_cast<float>(icon->Height);
+                    const float iw = aspect >= 1.0f ? side : side * aspect, ih = aspect >= 1.0f ? side / aspect : side;
+                    const bool ammo = s.mode == Mode::Weapons && s.ammo[k] >= 0;
+                    const float lift = ammo ? textSize * 0.45f : 0.0f;
+                    const ImU32 tint = has ? IM_COL32(255, 255, 255, 255) : IM_COL32(255, 255, 255, 90);
+                    dl->AddImage(icon->GetTexRef(), ImVec2(at.x - iw * 0.5f, at.y - ih * 0.5f - lift),
+                                 ImVec2(at.x + iw * 0.5f, at.y + ih * 0.5f - lift), ImVec2(0, 0), ImVec2(1, 1), tint);
+                    if (ammo)
+                    {
+                        const std::string n = std::to_string(s.ammo[k]);
+                        const float sz = textSize * 0.85f;
+                        const ImVec2 w = font->CalcTextSizeA(sz, FLT_MAX, 0.0f, n.c_str());
+                        const float y = at.y + ih * 0.5f - lift + 1.0f;
+                        dl->AddText(font, sz, ImVec2(at.x - w.x * 0.5f + 1.5f, y + 1.5f), IM_COL32(0, 0, 0, 160), n.c_str());
+                        dl->AddText(font, sz, ImVec2(at.x - w.x * 0.5f, y), IM_COL32(255, 220, 120, 235), n.c_str());
+                    }
+                    continue;
+                }
                 std::string label = s.mode == Mode::Radio ? stationName(s.type[k]) : (has ? weaponName(s.type[k]) : "-");
                 const ImU32 col = has ? IM_COL32(255, 255, 255, 235) : IM_COL32(255, 255, 255, 90);
                 // two lines at most: split at the space nearest the middle when it is wider than the sector
@@ -274,6 +554,21 @@ namespace vcs::wheel
         settings::add(s);
 
         s = {};
+        s.key = "controls.weapon_switch";
+        s.page = "Keyboard";
+        s.section = "Shortcuts";
+        s.label = "Weapon and radio switching";
+        s.help = "Original: the game's way - next / previous weapon and next station by their keys and the mouse wheel, no "
+                 "wheel. Wheel: only the weapon / radio wheel; those keys and the mouse wheel no longer switch (a gamepad "
+                 "still does, and the mouse wheel still picks the drive-by gun). Both: the wheel and the game's way.";
+        s.type = settings::Type::Choice;
+        s.choices = {{"Original", 0}, {"Wheel", 1}, {"Both", 2}};
+        s.defaultValue = 2;
+        s.env = "VCS_WEAPON_SWITCH";
+        s.onChange = [](int v) { g_switchMode.store(v, std::memory_order_relaxed); };
+        settings::add(s);
+
+        s = {};
         s.key = "controls.wheel_slow";
         s.page = "Keyboard";
         s.section = "Shortcuts";
@@ -315,6 +610,14 @@ namespace vcs::wheel
         }
         if (s.open && !menus)
             draw(s, g_selected.load(std::memory_order_relaxed));
+        // the picture loses its colour while the wheel is open (as GTA V's), eased in and out
+        const float target = s.open && !menus ? kDesaturate : 0.0f;
+        const float dt = std::clamp(ImGui::GetIO().DeltaTime, 0.0f, 0.1f);
+        const float was = g_desat;
+        g_desat = target > g_desat ? std::min(target, g_desat + kDesatSpeed * kDesaturate * dt * 0.5f)
+                                   : std::max(target, g_desat - kDesatSpeed * kDesaturate * dt);
+        if (g_desat != was)
+            gsHwSetDesaturate(g_desat);
     }
 
     void gameFrame(uint8_t *rdram, bool controllable, bool driving, bool shared)
@@ -322,12 +625,13 @@ namespace vcs::wheel
         if (!rdram)
             return;
         const uint32_t ped = rd32(rdram, kPlayerPed);
+        captureRadioIcons(rdram);
         // The press: a key no action of the situation has is the wheel's at once (as before); a shared one (Tab, Pick
         // up weapon) waits kHoldMs - let go sooner, it is a tap the action gets; held on, the wheel's until let go.
         // read here, as the actions read their keys at this pad read (read on the host frame it was a frame late: the
         // press's first read would be the action's)
         const int key = g_key.load(std::memory_order_relaxed);
-        const bool held = key > 0 && !g_menus.load(std::memory_order_relaxed) && ps2control::keyDown(key);
+        const bool held = key > 0 && enabled() && !g_menus.load(std::memory_order_relaxed) && ps2control::keyDown(key);
         const auto now = ps2x::hostNow();
         if (held && !g_wasHeld)
         {
@@ -347,7 +651,7 @@ namespace vcs::wheel
             g_owned = controllable; // the game took control meanwhile: the key goes to the actions as it is
         }
         g_wasHeld = held;
-        const bool want = held && !g_pending && controllable && ped;
+        const bool want = held && !g_pending && controllable && ped && enabled();
         if (want)
             g_owned = true;
         if (g_tapReads > 0 || (now < g_tapUntil && !held))
@@ -383,6 +687,7 @@ namespace vcs::wheel
             Snapshot s;
             s.open = true;
             snapshot(rdram, ped, s);
+            makeIcons(rdram, s); // the game's icons of what it shows, once each
             {
                 std::lock_guard<std::mutex> lock(g_mutex);
                 g_shot = s;
@@ -432,7 +737,9 @@ namespace vcs::wheel
         return true;
     }
 
-    int key() { return g_key.load(std::memory_order_relaxed); }
+    int key() { return enabled() ? g_key.load(std::memory_order_relaxed) : 0; }
+    bool enabled() { return g_switchMode.load(std::memory_order_relaxed) != 0; }
+    bool replacesOriginal() { return g_switchMode.load(std::memory_order_relaxed) == 1; }
     KeyUse keyUse() { return g_use; }
 
     int takeRadioPick() { return g_radioPick.exchange(-1, std::memory_order_relaxed); }
