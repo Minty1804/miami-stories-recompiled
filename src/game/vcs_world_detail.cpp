@@ -1195,16 +1195,16 @@ namespace vcs::world
             t.onChange = [&target](int v) { target.store(v != 0 ? 1 : 0, std::memory_order_relaxed); };
             settings::add(t);
         };
-        toggle("enhance.keep_peds_out_of_view", "Keep people out of view",
-               "People you turn away from stay. In the original game anyone more than 20 m away is removed as soon as "
-               "they are off screen, so looking back shows other people or nobody. On: they go only when they are as "
-               "far away as people in view (about 50-65 m). Off is the original game.",
-               "VCS_KEEP_PEDS_OUT_OF_VIEW", g_keepPedsOutOfView);
-        toggle("enhance.keep_cars_out_of_view", "Keep cars out of view",
-               "Cars you turn away from stay. In the original game traffic more than 22 m away is removed soon after it "
-               "is off screen, and any car beyond 60 m. On: cars go only when they are as far away as cars in view "
-               "(160 m, more with Car distance). Wrecks are still cleared. Off is the original game.",
-               "VCS_KEEP_CARS_OUT_OF_VIEW", g_keepCarsOutOfView);
+        // [Minty1804 fork] People and cars out of view stay: always on, no setting (the player's choice, 2026-12-09).
+        // In the original game anyone more than 20 m away is removed as soon as they are off screen, traffic more than
+        // 22 m away soon after it is, and any car beyond 60 m; here they go only when as far away as those in view.
+        // VCS_KEEP_PEDS_OUT_OF_VIEW=0 / VCS_KEEP_CARS_OUT_OF_VIEW=0 give one run the game's way back.
+        auto onUnlessZero = [](const char *env) {
+            const char *e = std::getenv(env);
+            return e && e[0] == '0' ? 0 : 1;
+        };
+        g_keepPedsOutOfView.store(onUnlessZero("VCS_KEEP_PEDS_OUT_OF_VIEW"), std::memory_order_relaxed);
+        g_keepCarsOutOfView.store(onUnlessZero("VCS_KEEP_CARS_OUT_OF_VIEW"), std::memory_order_relaxed);
         toggle("enhance.wanted_traffic", "Traffic while wanted",
                "Traffic keeps coming while the police chase you. In the original game every police car takes the place "
                "of a car in traffic, so with a few patrol cars after you the streets empty. Off is the original game.",
@@ -1239,37 +1239,16 @@ namespace vcs::world
         c.max = kCarDistanceMax;
         settings::add(c);
 
-        // [Minty1804 fork] (2026-11-27, the player's report; game-internals.md 6z, vcs_vu_clipper.h setRoundFar)
-        {
-            settings::Spec r;
-            r.key = "world.round_far";
-            r.page = "World";
-            r.section = "Draw distance";
-            r.label = "Far limit";
-            r.help = "Where the far city ends. The original game stops drawing at a flat wall 2 km ahead of the camera, so "
-                     "buildings near it lose and regain parts as the camera turns. Round ends it at the same distance in "
-                     "every direction, and the fog follows the distance too, as in newer games; a little less shows at "
-                     "the screen's sides.";
-            r.type = settings::Type::Choice;
-            r.choices = {{"Original (flat)", 0}, {"Round", 1}};
-            r.defaultValue = 1;
-            r.env = "VCS_ROUND_FAR";
-            r.onChange = [](int v) { vcsclip::setRoundFar(v != 0); };
-            settings::add(r);
-        }
+        // [Minty1804 fork] (2026-11-27, the player's report; game-internals.md 6z, vcs_vu_clipper.h setRoundFar) The far
+        // limit round: the original game stops drawing at a flat wall 2 km ahead of the camera, so buildings near it lose
+        // and regain parts as the camera turns; round ends it at the same distance in every direction, the fog following
+        // the distance. Always on, no setting (the player's choice, 2026-12-09); VCS_ROUND_FAR=0 the flat wall for a run.
+        vcsclip::setRoundFar(onUnlessZero("VCS_ROUND_FAR") != 0);
 
-        settings::Spec f;
-        f.key = "enhance.solid_far_palms";
-        f.page = "World";
-        f.section = "Details";
-        f.label = "Solid far palms";
-        f.help = "Far-away palms and trees stay solid. In the original game they fade out with distance, so with a "
-                 "longer draw distance whole rows of them look like ghosts. Off is the original game.";
-        f.type = settings::Type::Toggle;
-        f.defaultValue = 0;
-        f.env = "VCS_SOLID_FAR_PALMS";
-        f.onChange = [](int v) { vcs::hleworld::setSolidFarFoliage(v != 0); };
-        settings::add(f);
+        // [Minty1804 fork] Solid far palms: far-away palms and trees do not fade out with distance (with a longer draw
+        // distance whole rows of them looked like ghosts). Always on, no setting (the player's choice, 2026-12-09);
+        // VCS_SOLID_FAR_PALMS=0 gives one run the game's fade.
+        vcs::hleworld::setSolidFarFoliage(onUnlessZero("VCS_SOLID_FAR_PALMS") != 0);
 
         // [Minty1804 fork] Far view from interiors: always on (the user's wish, 2026-11-20); VCS_INTERIOR_FAR_VIEW=0
         // gives the original game's 1000 m indoors back for a run.
@@ -1485,6 +1464,19 @@ namespace vcs::world
                 std::fprintf(stderr, "[world] VCS_FAR_CLIP=%s ignored (2000 < metres <= 20000)\n", far);
         }
 
+        // outofview <peds 0|1> <cars 0|1> -> ok: keeping people / cars out of view switched for this run (no setting
+        // since 2026-12-09; tools/outofview_check.py compares the game's way with it)
+        ps2control::addCommand("outofview", [](const std::string &args, ps2control::Reply reply) {
+            int peds = 1, cars = 1;
+            if (std::sscanf(args.c_str(), "%d %d", &peds, &cars) != 2)
+            {
+                reply("error: outofview <peds 0|1> <cars 0|1>");
+                return;
+            }
+            g_keepPedsOutOfView.store(peds != 0, std::memory_order_relaxed);
+            g_keepCarsOutOfView.store(cars != 0, std::memory_order_relaxed);
+            reply("ok");
+        });
         // worlddetail -> ok enabled valid traffic peds draw carcap pedcap=out/in lod pedfree vehfree pedsused vehused
         //   minpedfree minvehfree (since the last query) kept (cars kept in view, total) playerinview packets peak far
         //   carchance pedchance

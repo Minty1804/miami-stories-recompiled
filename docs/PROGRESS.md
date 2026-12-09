@@ -1121,6 +1121,10 @@ dropped on uploads (lazy render-target patching).
     commands - 3 - 4 sites lit at night from afar, 0 at noon, the game's object taking over up close. `VCS_EMPIRE_LIGHTS=0`.
   - **Distant lights softer** (the player's wish, 2026-12-02: crowds of far lights looked heavy): less growth with
     distance, a haze, and crowded glows dimmed (game-internals.md 7c). 85 -> 95 us a frame.
+  - **Eight options always on, station logos from the start, rain on moving cars** (2026-12-09, the player's wish;
+    DECISIONS.md): the options' env switches kept; the wheel's logos inflated from GAME.DTZ's copy of frontend1
+    (game-internals.md 12k), enlarged without a pack; rain splashes past 20 km/h (src/game/vcs_rain_splash.cpp):
+    0x143D94 3,150 -> 5,100 calls/s on a rainy drive at 30 fps.
   - **Longer loading screen, seamless** (2026-12-09, the player's report: the game loaded as before and only then
     the artworks came, and with them the "Welcome to Vice City" postcard, no loading screen of the game's). With a
     save on the card the start-up load's screen is up under a second; the card's messages over black and the
@@ -1318,8 +1322,8 @@ Python scripts still usable on their own. docs/LAUNCHER.md has the whole of it; 
 | `PS2X_HW_CULL_NOOP=0\|verify`, `PS2X_HW_CULL_MARGIN=<texels>` | The additive cull off (all drawn as before) / what it removed drawn too, a pixel that would have added colour painted magenta; the margin around the lit texels (2; negative: verify's positive control). `[gs-hw] cull:` in the log when a target's alpha turns out used (PerikiyoXD, PR #178; game-internals.md 6j) |
 | `VCS_RADAR_RANGE=100..300`, `VCS_RADAR_ZOOM_OUT=150..600`, `VCS_RADAR_ZOOM_SECONDS=1..20`, `VCS_RADAR_HOOKS=0`, `VCS_RADAR_TILES=0` | Game > Map and saving > Radar range / zoom-out for one run; no radar hook at all; the map at the game's 2x2 tiles only (game-internals.md 12h; `radar` command, `radar out` = the key) |
 | `VCS_GPS=0\|1\|2`, `VCS_GPS_HOOKS=0` | Game > Map and saving > GPS route (Off / In a vehicle / Always) for one run; no GPS hook at all (game-internals.md 12e; `gps` command) |
-| `VCS_AIM_SPEED=1\|2\|3` | Game > Combat > Aim speed (Original / Fast / Faster) for one run |
-| `VCS_KEEP_AIM=0\|1` | Game > Combat > Keep aiming when hit for one run; `aimstate`'s keepaim= counts the attack animations set running again - game-internals.md 12c "Hit while aiming" |
+| `VCS_AIM_SPEED=1\|2\|3` | Game > Combat > Aim speed (Fast / Faster) for one run; 1 the game's own (no choice in the menu since 2026-12-09) |
+| `VCS_KEEP_AIM=0` | keep aiming when hit off for one run (always on, no setting since 2026-12-09); `aimstate`'s keepaim= counts the attack animations set running again - game-internals.md 12c "Hit while aiming" |
 | `VCS_AIM_LOG=1` | free aim per frame: camera, IK flags / torso, the raise animation's time (`[aim-log]`) |
 | `PS2X_HW_CUTOUT_REF=<n>` | the far-fence split's alpha (0x60 = 96) for one run |
 | `VCS_CPU=AVX2\|AVX\|SSE4` | build tools: the CPU the build is for (default: this PC's, `toolchain.cpu_level`); an older one's build runs here (tests) |
@@ -1327,7 +1331,7 @@ Python scripts still usable on their own. docs/LAUNCHER.md has the whole of it; 
 | `VCS_LLVM_MINGW=<folder>` | build tools, Windows: an llvm-mingw to use instead of the one in `build/build-tools` (clang 19+) |
 | `-DVCS_DXBC_CHECK_FXC=<fxc.exe>` | CMake: every D3D11 shader from `tools/hlsl_dxbc.py` also compiled by that fxc, the build failing on any byte that differs |
 | `VCS_FPS_LOG=1` | VBlanks and flips per second (was `VCS_FPS=1`; `VCS_FPS` is the frame rate cap) |
-| `VCS_TIMING=0\|1`, `VCS_FPS=30\|60\|120\|144\|-1\|0` | game timing original / frame-rate independent; frame rate cap (-1 display refresh, 0 unlimited) |
+| `VCS_TIMING=0\|1`, `VCS_FPS=30\|60\|120\|144\|-1\|0` | game timing original / frame-rate independent (independent always since 2026-12-09, no setting; 0 the PS2's pacing for a run, what the test tools pin); frame rate cap (-1 display refresh, 0 unlimited) |
 | `VCS_TIMESTEP=N` | independent timing: exactly 1/N s per game frame, unpaced (frame-dependence tests) |
 | `VCS_SKIP_MOVIES=0\|1` | play / skip the intro movies (Display > Skip intro movies); test tools default to 1 |
 | `PS2X_MC_BACKUP=0` | no automatic card backup (`<data>/backups/auto-*.zip`) before the game deletes or overwrites a card file |
@@ -1435,7 +1439,7 @@ Python scripts still usable on their own. docs/LAUNCHER.md has the whole of it; 
 | `VCS_WATER=0\|1`, `VCS_WATER_SHADE=0.70`, `VCS_WATER_ALPHA=240` | World > Details > Water for one run (1 Deep); the colour's factor and the least alpha for tuning; `worlddetail`: water=<setting>/<frames changed> - game-internals.md 6ab |
 | `VCS_THROWN_TRAILS=0\|1` | World > Details > Thrown weapon trails for one run; `worlddetail` on the control channel: thrown, thrownskipped (streaks not registered) - game-internals.md 4 |
 | `VCS_FOOTCAM_PEDS=1` | the on-foot camera's pull-in tests people again with the keyboard / mouse (a ped between Vic and the camera pulls it in, as before 2026-12-07); `footcampeds` on the control channel: tests that left people out - game-internals.md 12b |
-| `VCS_REFLECTIONS_HD=0\|1` | Graphics > Image quality > Detailed car reflections for one run (gsHwSetTargetFullRead) - game-internals.md 6g |
+| `VCS_REFLECTIONS_HD=0` | detailed car reflections off for one run (always on, no setting since 2026-12-09; gsHwSetTargetFullRead) - game-internals.md 6g |
 | `VCS_WEAPON_SWITCH=0\|1` | Game > Weapon wheel > Weapon and radio switching for one run (0 Original: no wheel, the game's keys; 1 Wheel, the default) - game-internals.md 12k |
 | `VCS_L1_SPLIT=0` | Tab (Pick up weapon) puts the camera behind Vic again, as before 2026-12-09; `r3sites`: l1split, l1rows, l1hidden - game-internals.md 12k |
 | `VCS_WHEEL_SLOW=0\|1` | Game > Weapon wheel > Wheel slows the game for one run; `wheel` on the control channel: open, mode, selected, current, opened, picks - game-internals.md 12k |
@@ -1461,7 +1465,7 @@ Python scripts still usable on their own. docs/LAUNCHER.md has the whole of it; 
 | `PS2X_HLE_REDRAW=0` | 0x02c0's re-draws / shine passes and the float-image prelit packets on the VU1 |
 | `VCS_HUD_RW=0` | no HUD context at the RenderWare level (the 16:9 weapon icon goes back to the screen edge; no native HUD, no anchoring) |
 | `VCS_HUD=0/2/1` | HUD in widescreen: keep 4:3 in the middle / screen edges / stretch (the menu's Display > HUD) |
-| `VCS_ROUND_FAR=0\|1` | World > Draw distance > Far limit for this run: 0 the game's flat far plane and fog by depth, 1 round (game-internals.md 6z) |
+| `VCS_ROUND_FAR=0` | the round far limit off for one run (always on, no setting since 2026-12-09): the game's flat far plane and fog by depth (game-internals.md 6z) |
 | `VCS_VERT_CULL=0` | entities culled by the game's top / bottom camera planes (v = 0.7 x h, about an eighth inside the picture: objects at the top and bottom edges come and go with the camera's pitch, as before 2026-11-26) |
 | `VCS_WIDE_CULL=0` | widescreen: entities culled by the game's 4:3 camera planes (models vanish at the screen edges, as before 2026-10-27) |
 | `VCS_CUTSCENE_FRAMING=1/0` | cutscenes in the PS2's framing (the 4:3 width, Vert-, no bars) / the Hor+ view, for one run (Display > Cutscene framing) |
@@ -1531,12 +1535,13 @@ Python scripts still usable on their own. docs/LAUNCHER.md has the whole of it; 
 | `VCS_CAR_DISTANCE=100..200` | World > Draw distance > Car distance for this run (percent of GenerationDistMultiplier while the car spawner and RemoveDistantCars run; game-internals.md 12d) |
 | `VCS_PED_SHADOWS=0\|1` | World > Details > Character shadows for this run (0: no `shad_ped` shadow is stored; game-internals.md 12d) |
 | `VCS_VEHICLE_SHADOW_DISTANCE=100..500` | World > Details > Vehicle shadow distance for this run (% of the game's 18 m; game-internals.md 12d) |
-| `VCS_KEEP_PEDS_OUT_OF_VIEW=0\|1`, `VCS_KEEP_CARS_OUT_OF_VIEW=0\|1` | World > Traffic and people > Keep people / cars out of view for this run (CEntity::IsVisible answers yes to the two removals; game-internals.md 12d) |
+| `VCS_KEEP_PEDS_OUT_OF_VIEW=0`, `VCS_KEEP_CARS_OUT_OF_VIEW=0` | people / cars out of view removed as in the game for one run (both kept, no setting since 2026-12-09; the control channel's `outofview P C` switches them live; kept: CEntity::IsVisible answers yes to the two removals; game-internals.md 12d) |
 | `VCS_WANTED_TRAFFIC=0\|1` | World > Traffic and people > Traffic while wanted for this run (the car cap grows by NumLawEnforcerCars; game-internals.md 12d) |
 | `VCS_INTERIOR_FAR_VIEW=0` | the original game's 1000 m far plane indoors for this run (the far view from interiors is always on since 2026-11-20; game-internals.md 6o) |
 | `VCS_HEADSHOTS_KILL=0\|1` | Game > Combat > Headshots always kill for this run (game-internals.md 12c) |
 | `VCS_HEADSHOT_HOOKS=0` | CPed::InflictDamage left alone: headshots as in the original game (the setting then does nothing) |
-| `VCS_SOLID_FAR_PALMS=0\|1` | World > Details > Solid far palms for this run (the far vegetation's distance fade off, native draw only; game-internals.md 7b) |
+| `VCS_SOLID_FAR_PALMS=0` | solid far palms off for one run (always on, no setting since 2026-12-09): the far vegetation's distance fade back (on: off, native draw only; game-internals.md 7b) |
+| `VCS_RAIN_MOVING_CARS=0` | rain splashes on cars below 20 km/h only, as in the game, for one run (src/game/vcs_rain_splash.cpp; on: at any speed, moving with the car) |
 | `VCS_DISTANT_LIGHTS=0\|1` | World > Details > Distant lights for this run (Project2DFX's far street lights at night; game-internals.md 7c) |
 | `VCS_LODLIGHTS_FILE=<path>` | The light table to read (default `project2dfx/lodl.c` next to vcs.exe, fetched by the build) |
 | `VCS_LODLIGHTS_FARCLIP=m`, `VCS_LODLIGHTS_RADIUS=x`, `VCS_LODLIGHTS_INTENSITY=x` | The lights' range (1000 m), size factor (1.25; the mod's 1.5 until 2026-11-25) and strength (0.9; was 1) |

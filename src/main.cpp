@@ -357,9 +357,9 @@ namespace
 #endif
     // Balanced (until 2026-11-14 "Widescreen, light" at 1x; the user asked for the name and 2x).
     const Preset kBalanced[] = {{"display.aspect", 0}, {"display.hud", 2},    {"display.scale", 2},  {"display.msaa", 1},
-                                {"display.aniso", 4},  {"display.timing", 1}, {"display.fps", 60}, {"display.vsync", kVsyncDefault}};
+                                {"display.aniso", 4},  {"display.fps", 60}, {"display.vsync", kVsyncDefault}};
     const char *const kPresetKeys[] = {"display.aspect", "display.hud", "display.cutscene_bars", "display.cutscene_framing", "display.scale", "display.msaa",
-                                       "display.aniso",  "display.timing", "display.fps", "display.vsync"};
+                                       "display.aniso",  "display.fps", "display.vsync"};
 
     template <size_t N> void applyPreset(const char *name, const Preset (&values)[N])
     {
@@ -368,7 +368,7 @@ namespace
         std::fprintf(stderr, "[settings] preset %s\n", name);
     }
 
-    const Preset kAuthenticTiming[] = {{"display.timing", 0}, {"display.fps", 30}};
+    const Preset kAuthenticTiming[] = {{"display.fps", 30}}; // the timing stays frame-rate independent (no setting)
 
     void applyAuthentic()
     {
@@ -594,30 +594,21 @@ namespace
         s.onChange = [](int v) { ps2AudioSetOutputMode(v); };
         settings::add(s);
 
-        s = {};
-        s.key = "display.timing";
-        s.page = "Display";
-        s.section = "Frame rate";
-        s.label = "Game timing";
-        s.help = "Frame-rate independent (the default): paced by the PC's clock to the frame rate cap, game time follows "
-                 "real time. Original: the game paces itself on the PS2's 60 Hz VBlank (30 fps, or 60 with a cap of 60 or "
-                 "more) and slows down when the PC can't keep up. Behaviour at high frame rates is still being fixed.";
-        s.type = Type::Choice;
-        s.choices = {{"Original (PS2)", 0}, {"Frame-rate independent", 1}};
-        s.defaultValue = 1;
-        s.apply = Apply::Restart;
-        s.env = "VCS_TIMING";
-        s.onChange = [](int v) { vcs::setTiming(v == 1 ? vcs::Timing::Independent : vcs::Timing::Original); };
-        settings::add(s);
+        // [Minty1804 fork] Game timing: frame-rate independent always, no setting (the player's choice, 2026-12-09;
+        // DECISIONS.md) - paced by the PC's clock to the frame rate cap, game time following real time. VCS_TIMING=0
+        // gives one run the PS2's own pacing on its 60 Hz VBlank (the test tools' default, toolchain.test_window: their
+        // checks were made with it). An old vcs.ini's display.timing line is ignored.
+        {
+            const char *e = std::getenv("VCS_TIMING");
+            vcs::setTiming(e && e[0] == '0' ? vcs::Timing::Original : vcs::Timing::Independent);
+        }
 
         s = {};
         s.key = "display.fps";
         s.page = "Display";
         s.section = "Frame rate";
         s.label = "Frame rate cap";
-        s.help = "60 is the default, 30 the original. With original timing anything above 30 runs at 60 (the VBlank "
-                 "allows no more); "
-                 "with frame-rate independent timing the game runs up to the cap - at most 240 (above that the game's "
+        s.help = "60 is the default, 30 the original. The game runs up to the cap - at most 240 (above that the game's "
                  "shortest time step makes it run slightly fast).";
         s.type = Type::Choice;
         s.choices = {{"30 (original)", 30},
@@ -751,20 +742,13 @@ namespace
 
         // [Minty1804 fork] Car reflections in detail (the player's wish, 2026-12-07; docs/game-internals.md 6g): the
         // reflection map is drawn at the picture's scale above 1x already, but car paint read it once per PS2 texel
-        // (128x128). On, paint reads it at its own resolution and every pixel of the map is filtered over its own
-        // footprint (gs_hw.h gsHwSetTargetFullRead). At 1x it changes nothing.
-        s = {};
-        s.key = "graphics.reflections_hd";
-        s.page = "Graphics";
-        s.section = "Image quality";
-        s.label = "Detailed car reflections";
-        s.help = "Car paint reflects the picture at the game's resolution instead of the PS2's 128x128 map: finer, "
-                 "steadier reflections on curved panels. Off is the original. No change at 1x resolution.";
-        s.type = Type::Toggle;
-        s.defaultValue = 0;
-        s.env = "VCS_REFLECTIONS_HD";
-        s.onChange = [](int v) { gsHwSetTargetFullRead(420u, 2u, v != 0); };
-        settings::add(s);
+        // (128x128). Paint reads it at its own resolution and every pixel of the map is filtered over its own footprint
+        // (gs_hw.h gsHwSetTargetFullRead). At 1x it changes nothing. Always on, no setting (the player's choice,
+        // 2026-12-09); VCS_REFLECTIONS_HD=0 gives one run the PS2's 128x128 read back.
+        {
+            const char *e = std::getenv("VCS_REFLECTIONS_HD");
+            gsHwSetTargetFullRead(420u, 2u, !(e && e[0] == '0'));
+        }
 
         // [Minty1804 fork] Smooth gradients (docs/game-internals.md 6g, the user's report 2026-11-20): the sky's colour
         // gradient rounded through an ordered dither instead of in bands (gs_hw.h gsHwSetGradientDither). Always on, no

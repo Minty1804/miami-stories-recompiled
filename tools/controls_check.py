@@ -1245,7 +1245,7 @@ class Check:
         shutil.rmtree(os.path.join(self.out, "screenshot_key"), ignore_errors=True)
         g = self.g = rig.Game.start(save=rig.default_save(), name="controls_check",
                                     port=self.port, data_dir=os.path.join(ROOT, "build", "controls", "data"),
-                                    env={"VCS_FPS": "30", "VCS_TIMING": "",  # timing unlocked: the presets set it
+                                    env={"VCS_FPS": "30", "VCS_TIMING": "",  # the timing as players get it (frame-rate independent)
                                          "VCS_SCREENSHOT_DIR": os.path.join(self.out, "screenshot_key")})
         try:
             g.wait_ingame()
@@ -1316,12 +1316,12 @@ class Check:
             # settings: presets and reset
             self.setting("presets.balanced")
             # (not display.fps: test runs pin VCS_FPS=30, and the environment wins)
-            got = {k: self.setting(k) for k in ("display.aspect", "display.hud", "display.timing", "display.aniso", "display.scale")}
-            self.ok("Balanced preset", got == {"display.aspect": "0", "display.hud": "2", "display.timing": "1",
+            got = {k: self.setting(k) for k in ("display.aspect", "display.hud", "display.aniso", "display.scale")}
+            self.ok("Balanced preset", got == {"display.aspect": "0", "display.hud": "2",
                                                "display.aniso": "4", "display.scale": "2"}, str(got))
             self.setting("presets.authentic")
-            got = {k: self.setting(k) for k in ("display.aspect", "display.hud", "display.msaa", "display.timing", "display.fps")}
-            self.ok("Authentic preset", got == {"display.aspect": "43", "display.hud": "0", "display.msaa": "1", "display.timing": "0",
+            got = {k: self.setting(k) for k in ("display.aspect", "display.hud", "display.msaa", "display.fps")}
+            self.ok("Authentic preset", got == {"display.aspect": "43", "display.hud": "0", "display.msaa": "1",
                                                 "display.fps": "30"}, str(got))
             self.setting("keys.pc_sprint", KEY_G)
             self.setting("audio.volume", 40)

@@ -22,6 +22,7 @@
 #include "game/vcs_particle_timing.h"
 
 #include "game/vcs_framerate.h"
+#include "game/vcs_rain_splash.h"
 #include "ps2_runtime.h"
 #include "ps2_runtime_macros.h"
 
@@ -389,6 +390,7 @@ namespace vcs
                 ctx->pc = ra;
                 return;
             }
+            rainSplashBeforeAdd(rdram, ctx); // a rain splash on a car moves with it (vcs_rain_splash.h)
             (*Original)(rdram, ctx, runtime);
         }
 

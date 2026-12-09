@@ -2433,6 +2433,26 @@ player chose bright, the look the game has most of the time. Always on, as a fix
   Rockstar Games' / Take-Two's), Vice City as the city's name, and `*Vice City Stories*.iso`, the pattern that finds a
   player's disc image by its file name.
 
+## 2026-12-09 - eight options always on; the station logos from the start; rain on moving cars
+
+- **No setting any more** (the player's choice): Game timing (frame-rate independent), Detailed car reflections, Far
+  limit (round), Keep people / cars out of view, Solid far palms, Keep aiming when hit - always the improvement; Aim
+  speed keeps Fast / Faster, the game's own speed is no choice. Each keeps its environment switch back for one run
+  (`VCS_TIMING=0`, `VCS_REFLECTIONS_HD=0`, `VCS_ROUND_FAR=0`, `VCS_KEEP_PEDS_OUT_OF_VIEW=0`,
+  `VCS_KEEP_CARS_OUT_OF_VIEW=0`, `VCS_SOLID_FAR_PALMS=0`, `VCS_KEEP_AIM=0`, `VCS_AIM_SPEED=1`), as the always-on fixes
+  do (AGENTS.md). The test tools still pin `VCS_TIMING=0` (their checks were made with it); the presets no longer set the
+  timing (Authentic sets 30 fps only); an old vcs.ini's lines for the removed keys are ignored, an Aim speed of 1 reads
+  as Fast. tools/outofview_check.py compares the two ways through a control command (`outofview P C`) instead of the
+  settings.
+- **The wheel's station logos** are inflated on the host from the game's own compressed copy (in GAME.DTZ's image,
+  always in memory; game-internals.md 12k) instead of waited for until a menu loads them. Not shipped as files: the
+  game's images stay on the player's disc. Without a texture pack they are enlarged on the host (bicubic, clamped) -
+  the pack's images can't be shipped either (someone else's work over the game's), so "HD without the pack" is the
+  game's 64 x 64 made smooth at the wheel's size, not new art.
+- **Rain splashes on moving cars** (the player's wish, no setting): the game's 20 km/h gate lifted and the splashes given
+  the car's speed; without that they would hang in the air behind it (the likely reason for the gate). More particles
+  in the rain (~60 % more of that site on a drive); `VCS_RAIN_MOVING_CARS=0` the game's way.
+
 ## 2026-12-09 - the longer loading screen without a seam
 
 - **The loading screen is held from the start-up load to the game** when *Loading screen: extra seconds* is on (the

@@ -14,6 +14,11 @@
 
 #include "imgui.h"
 #include "imgui_internal.h" // ImGui::RegisterUserTexture: the icons go through the renderer's own texture creation
+#define STB_IMAGE_STATIC // this file's own copy, for its zlib inflate (the menus' dictionary: captureRadioIcons)
+#define STB_IMAGE_IMPLEMENTATION
+#define STBI_ONLY_PNG
+#define STBI_NO_STDIO
+#include "../../third_party/stb/stb_image.h"
 
 #include <algorithm>
 #include <array>
@@ -253,18 +258,24 @@ namespace vcs::wheel
 
         // The texture `name` of a dictionary as RGBA (alpha 0..255; the PS2's 0x80 is opaque): 4-bit (16 colours) or
         // 8-bit (256, stored in the GS's CSM1 order) indices, linear (game-internals.md 7; tools/txd2xtx.py read_xtx).
+        Icon textureIn(const DictView &v, uint32_t list, const char *name);
         Icon textureOf(const uint8_t *ram, int slot, const char *name)
         {
-            Icon icon;
             DictView v;
             if (!openDict(ram, slot, v))
-                return icon;
+                return {};
             uint32_t list = 0x20u;
             if (v.ram)
             {
                 const uint32_t pool = rd32(ram, kTxdPool);
                 list = rd32(ram, rd32(ram, pool) + slot * kTxdItem);
             }
+            return textureIn(v, list, name);
+        }
+        // the dictionary whose list head sits at `list` (a file's: 0x20, its pointers offsets from its start)
+        Icon textureIn(const DictView &v, uint32_t list, const char *name)
+        {
+            Icon icon;
             const uint32_t head = list + 8u;
             uint32_t link = v.u32(head);
             for (int guard = 0; link && link != head && guard < 512; ++guard, link = v.u32(link))
@@ -333,10 +344,95 @@ namespace vcs::wheel
         constexpr uint32_t kPsmT8 = 0x13u, kPsmT4 = 0x14u;
         constexpr int kIconMax = 256; // larger pack images are halved down to this (the wheel draws them ~100 px)
 
-        void hdIcon(const std::string &key, Icon &icon)
+        // Without a pack image an icon is the game's own (64x64 the stations' logos, 64 - 128 the weapons') drawn at
+        // ~100 px or more: enlarged here to kIconMax once (the player's wish, 2026-12-09: the logos sharp without the
+        // texture pack too; the pack's images can't ship - they are someone else's work over the game's), rather than
+        // stretched by the GPU's bilinear filter. Catmull-Rom (bicubic, a = -0.5) on premultiplied alpha, so clear
+        // texels lend no colour to the edges, each axis on its own; the result clamped to the range of its 4x4 source
+        // texels, which keeps the cubic's overshoot from ringing round the logos' hard outlines.
+        void upscaleIcon(const std::string &key, Icon &icon)
+        {
+            const int w = icon.w, h = icon.h;
+            if (icon.rgba.empty() || w <= 0 || h <= 0)
+                return;
+            int scale = 1;
+            while (w * scale * 2 <= kIconMax && h * scale * 2 <= kIconMax)
+                scale *= 2;
+            if (scale == 1)
+                return;
+            const int nw = w * scale, nh = h * scale;
+            std::vector<float> src(size_t(w) * h * 4u); // premultiplied, 0..1
+            for (size_t i = 0; i < size_t(w) * h; ++i)
+            {
+                const uint8_t *c = icon.rgba.data() + i * 4u;
+                const float a = c[3] / 255.0f;
+                src[i * 4u + 0] = c[0] / 255.0f * a;
+                src[i * 4u + 1] = c[1] / 255.0f * a;
+                src[i * 4u + 2] = c[2] / 255.0f * a;
+                src[i * 4u + 3] = a;
+            }
+            auto weights = [](float t, float (&k)[4]) { // Catmull-Rom at the offsets -1, 0, 1, 2 from the texel left of t
+                const float t2 = t * t, t3 = t2 * t;
+                k[0] = -0.5f * t3 + t2 - 0.5f * t;
+                k[1] = 1.5f * t3 - 2.5f * t2 + 1.0f;
+                k[2] = -1.5f * t3 + 2.0f * t2 + 0.5f * t;
+                k[3] = 0.5f * t3 - 0.5f * t2;
+            };
+            std::vector<uint8_t> out(size_t(nw) * nh * 4u);
+            for (int y = 0; y < nh; ++y)
+            {
+                const float fy = (y + 0.5f) / scale - 0.5f;
+                const int y0 = static_cast<int>(std::floor(fy));
+                float ky[4];
+                weights(fy - y0, ky);
+                for (int x = 0; x < nw; ++x)
+                {
+                    const float fx = (x + 0.5f) / scale - 0.5f;
+                    const int x0 = static_cast<int>(std::floor(fx));
+                    float kx[4];
+                    weights(fx - x0, kx);
+                    float sum[4] = {}, lo[4] = {1, 1, 1, 1}, hi[4] = {};
+                    for (int j = 0; j < 4; ++j)
+                    {
+                        const int sy = std::clamp(y0 - 1 + j, 0, h - 1);
+                        for (int i = 0; i < 4; ++i)
+                        {
+                            const int sx = std::clamp(x0 - 1 + i, 0, w - 1);
+                            const float *c = &src[(size_t(sy) * w + sx) * 4u];
+                            const float k = kx[i] * ky[j];
+                            for (int ch = 0; ch < 4; ++ch)
+                            {
+                                sum[ch] += c[ch] * k;
+                                if (i == 1 || i == 2) // the range: the 2x2 texels round the point
+                                    if (j == 1 || j == 2)
+                                    {
+                                        lo[ch] = std::min(lo[ch], c[ch]);
+                                        hi[ch] = std::max(hi[ch], c[ch]);
+                                    }
+                            }
+                        }
+                    }
+                    uint8_t *o = out.data() + (size_t(y) * nw + x) * 4u;
+                    const float a = std::clamp(sum[3], lo[3], hi[3]);
+                    for (int ch = 0; ch < 3; ++ch)
+                    {
+                        const float v = a > 0.0f ? std::clamp(sum[ch], lo[ch], hi[ch]) / a : 0.0f;
+                        o[ch] = static_cast<uint8_t>(std::lround(std::clamp(v, 0.0f, 1.0f) * 255.0f));
+                    }
+                    o[3] = static_cast<uint8_t>(std::lround(a * 255.0f));
+                }
+            }
+            icon.w = nw;
+            icon.h = nh;
+            icon.rgba = std::move(out);
+            std::fprintf(stderr, "[wheel] icon %s: the game's, enlarged to %dx%d\n", key.c_str(), nw, nh);
+        }
+
+        // the pack's image for the icon: true when there is one (icon replaced)
+        bool packIcon(const std::string &key, Icon &icon)
         {
             if (icon.rgba.empty() || !icon.depth || icon.indices.empty() || !texpack::enabled())
-                return;
+                return false;
             const uint32_t psm = icon.depth == 4 ? kPsmT4 : kPsmT8;
             const uint32_t w = static_cast<uint32_t>(icon.w), h = static_cast<uint32_t>(icon.h);
             const uint32_t bsx = psm == kPsmT4 ? 32u : 16u, bsy = 16u;
@@ -360,7 +456,7 @@ namespace vcs::wheel
                     {
                         uint32_t bit = 0, width = 0;
                         if (!GSMem::PixelBits(psm, 0u, bw, x, y, bit, width))
-                            return;
+                            return false;
                         const uint32_t block = (bit / 8u) & (uint32_t(vram.size()) - 1u) & ~255u;
                         data.insert(data.end(), vram.begin() + block, vram.begin() + block + 256u);
                     }
@@ -378,7 +474,7 @@ namespace vcs::wheel
             uint32_t pw = 0, ph = 0;
             std::vector<uint32_t> px;
             if (!texpack::replacementRgba(info, pw, ph, px))
-                return;
+                return false;
             // halved (alpha-weighted, so clear texels lend no colour) down to kIconMax
             while ((pw > uint32_t(kIconMax) || ph > uint32_t(kIconMax)) && pw >= 2u && ph >= 2u)
             {
@@ -415,6 +511,13 @@ namespace vcs::wheel
                 o[3] = static_cast<uint8_t>(std::min(255u, (px[i] >> 24) * 255u / 128u));
             }
             std::fprintf(stderr, "[wheel] icon %s: the texture pack's, %ux%u\n", key.c_str(), pw, ph);
+            return true;
+        }
+
+        void hdIcon(const std::string &key, Icon &icon)
+        {
+            if (!packIcon(key, icon))
+                upscaleIcon(key, icon);
         }
 
         // icons on their way to the host: through a worker thread that looks for the pack's image (file reads, decodes)
@@ -483,13 +586,37 @@ namespace vcs::wheel
             }
         }
 
-        // The stations' logos are the pause menu's (its Audio page): radio_1 .. radio_9 in the dictionary frontend1. Where
-        // the game loads it from is not known (no GTA3PS2.IMG entry, no file opened, the names nowhere in clear on the
-        // disc); it is in memory only while a menu is - the start menu, the pause menu: taken from there the first time
-        // it is (each frame a look at one pointer), the names until then.
+        // The stations' logos are the pause menu's (its Audio page): radio_1 .. radio_9 in the dictionary frontend1
+        // (64x64, 8 bits). The game keeps that dictionary zlib-compressed in GAME.DTZ's image, always in memory: the menu
+        // manager (0x729480, made once: flag 0x4CD7B0; FUN_00471400 returns it) has its address at +0x6C, and
+        // FUN_003B67C0 inflates it (FUN_0021FA38, uncompress) into a buffer only while a menu is open (FUN_003B6890 frees
+        // it). The wheel inflates the same bytes on the host once the game runs (the player's wish, 2026-12-09: the logos
+        // without opening a menu first); while a menu has it in memory, it is read there as before. The texture pack's
+        // image replaces each logo when there is one (hdIcon).
+        constexpr uint32_t kMenuManager = 0x729480u, kMenuManagerMade = 0x4CD7B0u, kMenuFrontendZ = 0x6Cu;
+        constexpr uint32_t kFrontendZMax = 0x100000u; // the game's own bound (FUN_003B67C0's a2)
         bool g_radioIcons = false; // game thread: taken
         int g_frontendSlot = -1;
         uint32_t g_frontendLook = 0;
+
+        // frontend1 inflated from the game's compressed copy (empty: not there yet / not this layout)
+        bool frontendFromImage(const uint8_t *ram, DictView &v)
+        {
+            if (!rd32(ram, kMenuManagerMade))
+                return false;
+            const uint32_t z = rd32(ram, kMenuManager + kMenuFrontendZ) & kRamMask;
+            if (!z || z + 2u > kRamMask || ram[z] != 0x78u)
+                return false; // a zlib stream starts with 0x78 (deflate, 32K window)
+            const uint32_t len = std::min(kFrontendZMax, kRamMask + 1u - z);
+            int outLen = 0;
+            char *out = stbi_zlib_decode_malloc_guesssize(reinterpret_cast<const char *>(ram + z), static_cast<int>(len),
+                                                          0xA0000, &outLen);
+            if (!out)
+                return false;
+            v.file.assign(reinterpret_cast<uint8_t *>(out), reinterpret_cast<uint8_t *>(out) + outLen);
+            STBI_FREE(out);
+            return v.u32(0) == 0x00746578u; // "xet": a VCS texture dictionary
+        }
 
         void captureRadioIcons(const uint8_t *ram)
         {
@@ -498,29 +625,38 @@ namespace vcs::wheel
             const uint32_t pool = rd32(ram, kTxdPool);
             if (!pool)
                 return;
+            if (g_frontendLook++ % 64u) // a look every 64 frames: a walk of the pool by name, or an inflate
+                return;
+            DictView v;
+            uint32_t list = 0x20u;
+            const char *from = "the game's compressed copy";
             if (g_frontendSlot < 0)
-            {
-                if (g_frontendLook++ % 64u) // the slot by name: a walk of the pool, not every frame
-                    return;
                 g_frontendSlot = slotOf(ram, "frontend1");
-                if (g_frontendSlot < 0)
-                    return;
+            if (g_frontendSlot >= 0)
+                list = rd32(ram, rd32(ram, pool) + static_cast<uint32_t>(g_frontendSlot) * kTxdItem);
+            if (g_frontendSlot >= 0 && list)
+            {
+                v.ram = ram; // a menu has it in memory now
+                from = "memory";
             }
-            if (!rd32(ram, rd32(ram, pool) + static_cast<uint32_t>(g_frontendSlot) * kTxdItem))
-                return; // not in memory now
+            else if (!frontendFromImage(ram, v))
+                return;
+            else
+                list = 0x20u;
             std::vector<std::pair<std::string, Icon>> made;
             for (int k = 0; k < 9; ++k) // 9: Radio Off has none
             {
-                Icon icon = textureOf(ram, g_frontendSlot, ("radio_" + std::to_string(k + 1)).c_str());
+                Icon icon = textureIn(v, list, ("radio_" + std::to_string(k + 1)).c_str());
                 if (icon.rgba.empty())
                 {
-                    std::fprintf(stderr, "[wheel] station logo radio_%d not in frontend1: the names stay\n", k + 1);
+                    std::fprintf(stderr, "[wheel] station logo radio_%d not in frontend1 (%s): the names stay\n", k + 1, from);
                     g_radioIcons = true; // not this game's layout: don't look again
                     return;
                 }
                 made.emplace_back("r" + std::to_string(k), std::move(icon));
             }
-            std::fprintf(stderr, "[wheel] station logos taken from frontend1 (%dx%d)\n", made[0].second.w, made[0].second.h);
+            std::fprintf(stderr, "[wheel] station logos taken from frontend1, %s (%dx%d)\n", from, made[0].second.w,
+                         made[0].second.h);
             g_radioIcons = true;
             for (auto &m : made)
                 queueIcon(std::move(m.first), std::move(m.second));

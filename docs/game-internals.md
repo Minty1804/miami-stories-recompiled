@@ -131,7 +131,7 @@ disassembly with names from `game/vcs/functions.csv`), `tools/vudis.py` (VU micr
   *0x488E88), reads CSR, writes PMODE, SMODE2, DISPLAY1/2, DISPFB1/2. The limiter's first loop waits VBlanks until
   the previous display list is done (+0xC of 0x520F90 back to -1; set by the DMA end); with our DMA completing at
   once it does not loop. In gameplay the limiter is the only caller of WaitVBlank (counted by return address).
-- **Independent timing** (`src/game/vcs_framerate.cpp`, Display > Game timing): FUN_00451C00 returns the host clock
+- **Independent timing** (`src/game/vcs_framerate.cpp`; always, no setting since 2026-12-09 - `VCS_TIMING=0` the PS2's pacing): FUN_00451C00 returns the host clock
   in whole milliseconds of bus ticks (`VCS_TIMESTEP=<fps>`: exactly 1/N s per frame, unpaced); the second
   FUN_002f47c0 call (ra 0x2F4C04) puts back a step the 0.5 minimum raised (floor 0.05); the limiter's WaitVBlank
   (ra 0x317A50) presents the frame, paces to the cap on the host clock, brings the EE clock up to real time on the
@@ -441,7 +441,14 @@ disassembly with names from `game/vcs/functions.csv`), `tools/vudis.py` (VU micr
     fade gives the same number on screen (measured: ~68 live at 30 and 144 fps next to a parked car) but trails and
     plumes 1/4.8 as long; **CFire::ProcessFire `FUN_002BDDC8` spawns on ms timers** (80 / 200 / 400 ms), so with the
     per-frame fade fires show ~1/4.8 as many flames. Shots, hits and crashes spawn per event: unchanged. Steam after
-    rain counts 800 frames (`0x48A120`): 26.7 s becomes 5.6 s. **Fixed 2026-11-14** (`src/game/vcs_particle_timing.cpp`;
+    rain counts 800 frames (`0x48A120`): 26.7 s becomes 5.6 s. **Rain on the body only below 20 km/h** (found
+    2026-12-09, the player's report: splashes on a parked car, none once it moves): PreRender's block at 0x1439AC runs
+    only with |f28| < 20.0 (f28 = move speed +0x140 . forward x 180, km/h; set at 0x14224C) and CWeather::Rain
+    `0x4CD144` > 0.02, then per collision triangle (`(int)(Rain x 4.5) + 1` splashes each) RAIN_SPLASHUP (38) at a point
+    of it with a zero speed. The port lifts the gate (src/game/vcs_rain_splash.cpp: f28 set to 0 before FUN_0040D490
+    from 0x1439A4, put back before FUN_00140B28 from 0x143DB4 - f28 is read again at 0x143DEC / 0x143EA4) and gives each
+    splash the car's move speed, so it rides along instead of hanging behind; `VCS_RAIN_MOVING_CARS=0` the game's gate.
+    Measured at 30 fps on a rainy drive: 0x143D94 3,150 calls/s with the gate, 5,100 without. **Fixed 2026-11-14** (`src/game/vcs_particle_timing.cpp`;
     PROGRESS.md has the numbers): before each Update the per-particle rates are scaled by step / (50/30), and the
     continuous emitters' calls pass at the PS2's rate. Measured with `VCS_PARTICLE_LOG=1` (calls per second by return
     address at 30 / 144 fps, then lifetimes by type), which also sorted the call sites: those that scaled with the frame
@@ -1360,7 +1367,7 @@ UV mapping per primitive fitted from the vertices, u = du/dx * x + offset in tex
   than 4 off from all-VU drawing (`PS2X_HLE_ENV=0`); now no hatching, 17.5% - the rest edges, where the car had
   settled a fraction of a pixel elsewhere in the other run (two shots of one run: 8.9%). It was there at every
   resolution and with either reflections setting.
-- **Detailed car reflections** (2026-12-07, the player's wish; Graphics > Image quality, off by default). The map is
+- **Detailed car reflections** (2026-12-07, the player's wish; always on, no setting since 2026-12-09, `VCS_REFLECTIONS_HD=0` off). The map is
   drawn at the picture's scale above 1x already (windowScale), but paint read it once per PS2 texel, 128x128.
   `gsHwSetTargetFullRead(420, 2)` (gs_hw.h): a texture that is that target is read 1:1 at the target's resolution
   (rtFull 1, sampleRtFull - bilinear over the target's pixels when TEX1 asks for it), and the filtered copy into it
@@ -2538,7 +2545,7 @@ changes, the same at every round, and the same with the game's fog (`VCS_FOG_DIS
   The camera's projection at `0x5208E0` is the plain one: x 1 / 0.9336 (view window x at 16:9), y 1 / 0.525, w = depth;
   viewport `0x520920`: x 320 / w + 2048, y -224 / w + 2048.
 - **Not by moving the far plane**: that brings back the dark far land of 6o.
-- **The port's fix: a round far limit** (World > Draw distance > **Far limit**: Round by default, Original (flat);
+- **The port's fix: a round far limit** (always, no setting since 2026-12-09 - World > Draw distance > Far limit was Round / Original (flat);
   `VCS_ROUND_FAR=0`). The fog goes by the distance to the camera instead of the depth, and nothing farther than the far
   distance is drawn: a sphere, the same for every heading. The flat plane stays where it is: a point beyond it is
   farther than the far distance anyway, so it only clips what the sphere already removes. Culling is untouched for the
@@ -2705,7 +2712,7 @@ PaletteKeyHash, TextureName) and another VCS port that loads PCSX2 packs (its gs
   (the same on the emulated path). Not RenderAtomicWithAlpha (FUN_0036DBF8: 1,200 calls in a run, nearly all alpha
   224-255, from 0x36EBBC / 0x36DCB4), not the m_alpha ramp (model info +0x39, +16 a frame in SetupEntityVisibility
   FUN_0035EFD8), and not the fading list (0x6F40D0 / 0x6F4118, rendered by FUN_0036EFA8 -> FUN_0035D610(ent, 1)).
-  World > Details > **Solid far palms** (`enhance.solid_far_palms`, off by default, `VCS_SOLID_FAR_PALMS`;
+  **Solid far palms** (always on, no setting since 2026-12-09; `VCS_SOLID_FAR_PALMS=0` the fade back;
   vcs_hle_world.cpp `solidFoliage`): before a world packet runs (native or on the VU1), a grey scale whose .w is below
   1.0 gets .w = 1.0 - the palms drawn solid at every distance they are drawn at (the first version raised them to
   0.502 only: more palms showed, all of them half transparent). Checked: at the airport the palms come out solid and
@@ -3578,7 +3585,7 @@ timing at 60 fps; independent timing at 60 / 144 fps got through, by luck (below
     camera conditions, `FUN_003774A8`, +0x288 passed) instead of 160 m x GenDist; the one returning to **0x433648**
     removes a car of status 2, or 3 with +0x214 = 0 / 4 (random traffic), beyond 22 m (`0x41B0`) when not visible,
     5 s after its +0x1FC. Status 5 (wrecks): 60 s after +0x290, beyond 6.5 m, not visible (0x4337B8).
-  - World > Traffic and people > **Keep people out of view** / **Keep cars out of view** (`vcs_world_detail.cpp`
+  - **Keep people out of view** / **Keep cars out of view** (always on, no setting since 2026-12-09; `vcs_world_detail.cpp`
     isVisible): IsVisible answers yes for those three return addresses only, so the in-view limits apply all round;
     the spawners' caps and the pool reserve still bound the numbers. Measured (tools/outofview_check.py, Little Havana
     at noon, the camera turned away 6 s and back, two rounds each): peds beyond 25 m still there afterwards 37 % off
@@ -4063,7 +4070,7 @@ hidden run (rig `peek` / `poke`, snapshots diffed).
   0.8 - 0.9 s per hit - the original game's. The police's on-foot fire is paced by their attack animation (above), the
   same at 30 and 60 fps. Anim 32 was also seen with the health unchanged (the armour taking the hit, presumably; not
   checked).
-  - **Game > Combat > Keep aiming when hit** (off by default, `VCS_KEEP_AIM`; src/game/vcs_aim.cpp `padTest`): the
+  - **Keep aiming when hit** (always on, no setting since 2026-12-09, `VCS_KEEP_AIM=0` off; src/game/vcs_aim.cpp `padTest`): the
     pad test just before that branch (FUN_00286580 called from 0x1D3884, on the player-only path; $s2 the ped, $s3 the
     weapon info, $s4 the attack association, $f22 the loop end) is hooked; for the player in state 0x10 with the weapon
     in state 2 and the attack animation stopped before its loop end, the running bit is set back before the test.
@@ -4295,7 +4302,7 @@ hidden run (rig `peek` / `poke`, snapshots diffed).
     - **The arm takes over from the torso**: once flag 4 is set the torso stops where it is. Set before the torso
       has turned (a jump at once with fast steps), the arm - its yaw only 5 / -120 deg - cannot reach and points aside
       of the circle for as long as he aims.
-    - Game > Combat > **Aim speed** (`enhance.aim_speed`, `VCS_AIM_SPEED`; Original by default): the player's
+    - Game > Combat > **Aim speed** (`enhance.aim_speed`, `VCS_AIM_SPEED`; Fast by default, Original only through `VCS_AIM_SPEED=1` since 2026-12-09): the player's
       limb steps twice as fast per second as at 30 fps (never slower than the original at the frame rate played), and
       the animation's time moved to the jump sooner (vcs_aim.cpp `getAssoc`, the lookup done on the host): Fast at half
       the wait, Faster as soon as the torso has turned (flag 1, or its yaw still for a frame; half the wait at the
@@ -4778,12 +4785,18 @@ What it reads and how it takes a pick (src/game/vcs_wheel.cpp; the player's wish
   GTA3PS2.IMG (the streaming owner `*(0x489FF8)`: +8 the TXD base index, +200 the streaming info, 0x18 an entry, +0x10
   offset, +0x14 sectors; the file's list at 0x20). All 64 x 64.
   **The stations' logos** are `radio_1` .. `radio_9` in `frontend1` (TXD slot 831; the pause menu's Audio page,
-  CUSTOM_ITEM_RADIO_ICONS in AUDPG.PSP). That dictionary has no GTA3PS2.IMG entry (its streaming record is empty),
-  no file was opened when the pause menu loaded it (`VCS_TRACE_FILES=1`), and none of the names (`btn_cross_psp`,
-  `radio_1`) is in clear anywhere on the disc, nor in any zlib file (GAME.DTZ, the LVZs) - **where it comes from is not
-  known**. It is in memory only while a menu is (none in play: list 0); the wheel takes the logos the first time it is
-  there (one pointer looked at each frame) and shows the names until then. The rig's starts skip the start menu, so
-  there the logos come with the first pause.
+  CUSTOM_ITEM_RADIO_ICONS in AUDPG.PSP). That dictionary has no GTA3PS2.IMG entry (its streaming record is empty) and
+  no file is opened when a menu loads it: **it is a zlib stream inside GAME.DTZ's image** (found 2026-12-09: the image
+  inflated, then every `78 xx` in it tried as a zlib stream - one at image offset 0x581330, 68,197 bytes, inflates to a
+  621,516-byte XTX holding `radio_1` .. `radio_9` and 24 more of the menus' textures; GAME.DTZ itself is one stream, so
+  the names were never in clear). The menu manager (`0x729480`, made once by `FUN_00471400`, flag `0x4CD7B0`) holds its
+  address at **+0x6C**; `FUN_003B67C0` (from the menus' openers) finds / adds the slot "frontend1" (`FUN_003A5830` /
+  `003A57C8`), inflates it with `FUN_0021FA38` (uncompress: dest, src = +0x6C, length bound 0x100000) into a buffer of
+  its own and sets +0x44; `FUN_003B6890` frees it when the menu goes. So the logos are in memory, compressed, the whole
+  game: the wheel inflates the same bytes on the host once the menu manager is made (src/game/vcs_wheel.cpp
+  `frontendFromImage`, stb_image's zlib) and has them before any menu was opened (2026-12-09; the log says `station logos
+  taken from frontend1, the game's compressed copy`). Without a texture pack they are enlarged 4x (64 -> 256, bicubic on
+  premultiplied alpha, clamped to the 2x2 texels round each point: no ringing round the outlines).
 - **A texture pack's icons** (the player's report, 2026-12-09: low resolution with an HD pack on). The renderer swaps a
   pack's image in when it makes a texture from VRAM; the wheel's icons never go through it. So the wheel makes PCSX2's
   key itself (7b): the indices written as the game uploads them (T4 / T8 unchanged, 7) into a scratch 4 MB GS memory

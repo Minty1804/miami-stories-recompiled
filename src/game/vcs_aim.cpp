@@ -842,27 +842,25 @@ namespace vcs::aim
         s.section = "Combat";
         s.label = "Aim speed";
         s.help = "How fast Vic raises his gun when he starts aiming, and turns his arms and body with the aim (other people "
-                 "as in the game). Original: the game's. Fast: the gun up in about two thirds of the time. Faster: at once.";
+                 "as in the game). Fast: the gun up in about two thirds of the game's time. Faster: at once.";
         s.type = settings::Type::Choice;
-        s.choices = {{"Original", 1}, {"Fast", 2}, {"Faster", 3}};
-        s.defaultValue = 1;
+        // [Minty1804 fork] the game's own speed (1) is no choice any more (the player's, 2026-12-09); VCS_AIM_SPEED=1
+        // still gives one run the original. An old vcs.ini's 1 reads as Fast.
+        s.choices = {{"Fast", 2}, {"Faster", 3}};
+        s.defaultValue = 2;
         s.env = "VCS_AIM_SPEED";
-        s.onChange = [](int v) { g_aimSpeed.store(std::clamp(v, 1, 3), std::memory_order_relaxed); };
+        s.onChange = [](int v) {
+            const char *e = std::getenv("VCS_AIM_SPEED");
+            g_aimSpeed.store(e && e[0] == '1' ? 1 : std::clamp(v, 2, 3), std::memory_order_relaxed);
+        };
         settings::add(s);
 
-        s = {};
-        s.key = "enhance.keep_aim_hit";
-        s.page = "Game";
-        s.section = "Combat";
-        s.label = "Keep aiming when hit";
-        s.help = "Off: as in the game - a hit just after a shotgun's shot (or any gun's while it reloads) plays the reload and "
-                 "takes the gun down until it ends. On: the gun stays up and the shot cycle goes on; a clip run dry still "
-                 "plays the reload.";
-        s.type = settings::Type::Toggle;
-        s.defaultValue = 0;
-        s.env = "VCS_KEEP_AIM";
-        s.onChange = [](int v) { g_keepAim.store(v ? 1 : 0, std::memory_order_relaxed); };
-        settings::add(s);
+        // [Minty1804 fork] Keep aiming when hit: always on, no setting (the player's choice, 2026-12-09); VCS_KEEP_AIM=0
+        // gives one run the game's way back (a hit just after a shot plays the reload and takes the gun down).
+        {
+            const char *e = std::getenv("VCS_KEEP_AIM");
+            g_keepAim.store(e && e[0] == '0' ? 0 : 1, std::memory_order_relaxed);
+        }
     }
 
     void install(PS2Runtime &runtime)

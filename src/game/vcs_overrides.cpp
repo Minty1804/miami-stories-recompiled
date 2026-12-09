@@ -29,6 +29,7 @@
 #include "game/vcs_script_timing.h"
 #include "game/vcs_effects_timing.h"
 #include "game/vcs_particle_timing.h"
+#include "game/vcs_rain_splash.h"
 #include "game/vcs_physics_timing.h"
 #include "game/vcs_music_timing.h"
 #include "game/vcs_siren_timing.h"
@@ -1523,6 +1524,7 @@ namespace
         vcs::installPhysicsTimingHooks(runtime); // per-frame vehicle pushes on the time step (game/vcs_physics_timing.h)
         vcs::installMusicTimingHooks(runtime);   // the radio off the air on the time step (game/vcs_music_timing.h)
         vcs::installParticleTimingHooks(runtime); // particle fades and emitters on the time step (game/vcs_particle_timing.h)
+        vcs::installRainSplashHooks(runtime);     // rain splashing on moving cars too (game/vcs_rain_splash.h)
         vcs::installEffectsTimingHooks(runtime);  // lightning, clouds, shake ... at 30 a second (game/vcs_effects_timing.h)
         vcs::installSirenTimingHooks(runtime);    // the horn tap that switches a siren, on real time (game/vcs_siren_timing.h)
         vcs::installCoronaStreakHooks(runtime);   // headlight streaks hidden behind walls / peds (game/vcs_corona_streaks.h)
