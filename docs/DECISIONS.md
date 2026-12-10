@@ -1284,6 +1284,16 @@ sweep and the small fixes with clear causes. No choice below was put to the user
   nothing at all. Letting it through on one frame per PS2 frame keeps each hit what it was and the rate what it was on
   the PS2; the sparks and the push off the wall stay every frame. Under `VCS_PHYSICS_TIMESTEP`, with the other
   per-frame vehicle physics.
+- **A ped's push on a vehicle is scaled by the frame's step, the vehicle's side only, the first frame of a contact
+  as the game has it** (2026-12-10, a user report: empty cars shoved along at high frame rates). The push is a
+  fresh impulse every frame from the ped's animation speed, so it acts like a force: scaling it by the step keeps the
+  push per second the PS2's. Not counted once per 1/30 s like the rotor blades: nothing here has a threshold, and a
+  push every 1/30 s would make the car judder at 144 fps. The first frame of a contact is left whole: it is the
+  impact (a ped running into a car, a car hitting a ped), the same at any frame rate. The ped's own side is not
+  touched: the game sets its speed again every frame, and a smaller correction would let him sink into the car. The
+  step is the frame's (ms_fTimeStepNonClipped), not ms_fTimeStep: ProcessCollision splits a fast ped's frame into
+  sub-steps and writes each there, while the push still comes once a frame. NPC peds are scaled too (the same per-frame
+  push, ten times smaller). Under `VCS_PHYSICS_TIMESTEP`, with the other per-frame vehicle physics.
 - **The haze (93) is a screen effect in every HUD mode**: stretched across the picture with the HUD at Keep 4:3 too,
   as fades and the scope's mask are. `VCS_HAZE_FILL=0` is the old behaviour.
 - **The radio on the mouse wheel (90) is part of Keyboard > Mouse wheel**, not a setting of its own: the wheel did

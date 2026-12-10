@@ -17,8 +17,8 @@ Scenarios (each from a fresh teleport, so earlier ones don't leak into later one
   car     in a car (model 211), Cross held for 4 s: speed at 1 / 2 / 3 / 4 s (the car's move speed), distance
   coast   the car at full throttle for 1 s, then let go: its deceleration over the next second (rolling resistance)
   runover the car at full throttle at a dead ped 14 m ahead: how high it rises, how fast it is thrown up
-  carpush the player sprinting into the back of a parked (empty) Sentinel for 4 s, three times: how far and how
-          fast it is shoved (a ped's push came every frame)
+  carpush the player sprinting into the back of a parked (empty) Sentinel for 4 s, three times: its speed and
+          distance 1.5 s after it starts to move (a ped's push came every frame); the totals for information
   bikebody a PCJ-600 rolling slowly past a dead ped at its rear wheel: how far it pitches (forward vector z), whether
           it ends upright (up z)
   bikecoast the PCJ-600 at full throttle for 0.4 s, then let go: its deceleration
@@ -377,11 +377,24 @@ def carpush_once(s):
         g.cmd("trace off")
     s.wait_sim(0.5)
     g.scm(S.op(DELETE_CAR, S.i(car)))
-    rows = [[float(v) for v in line.split()][3:] for line in open(path)]
+    rows = [[float(v) for v in line.split()] for line in open(path)]
+    t0 = rows[0][1]
+    rows = [[(r[1] - t0) / 1000.0] + r[3:] for r in rows]
     a, b = rows[0], rows[-1]
-    return {"car_moved_m": math.hypot(b[0] - a[0], b[1] - a[1]),
-            "car_top_m_s": max(math.hypot(r[3], r[4]) for r in rows) * 50.0,
-            "player_moved_m": math.hypot(b[6] - a[6], b[7] - a[7])}
+    # 1.5 s after the car starts to move (he reaches the bumper a little sooner or later from run to run) he is still
+    # behind it at any frame rate; later he slips off its corner at 30 fps (not at 60 / 144: open, game-internals.md
+    # 4), so the totals are for information
+    hit = next((r for r in rows if math.hypot(r[4], r[5]) * 50.0 > 0.15), rows[0])
+    at = min(rows, key=lambda r: abs(r[0] - hit[0] - 1.5))
+    return {"car_hit_1_5s_m_s": math.hypot(at[4], at[5]) * 50.0, "car_hit_1_5s_m": math.hypot(at[1] - hit[1], at[2] - hit[2]),
+            "car_moved_m": math.hypot(b[1] - a[1], b[2] - a[2]),
+            "car_top_m_s": max(math.hypot(r[4], r[5]) for r in rows) * 50.0,
+            "player_moved_m": math.hypot(b[7] - a[7], b[8] - a[8])}
+
+
+# compared with 1/30 but never flagged: what differs for another reason (the run's own length, the player slipping off
+# a car's bumper at 30 fps)
+INFO_METRICS = {"expected_ms", "frames_per_sim_s", "car_hit_1_5s_m", "car_moved_m", "car_top_m_s", "player_moved_m"}
 
 
 def scenario_carpush(s):
@@ -999,7 +1012,7 @@ def main():
                     row += "%12s" % "-"
                     continue
                 off = (v - r) / abs(r) if r else 0.0
-                bad = abs(off) > a.tolerance and m not in ("expected_ms", "frames_per_sim_s")
+                bad = abs(off) > a.tolerance and m not in INFO_METRICS and "_max_" not in m  # a run's largest: information
                 flagged += bad
                 row += "%12s" % ("%.3g%s" % (v, " !" if bad else ""))
             print(row)

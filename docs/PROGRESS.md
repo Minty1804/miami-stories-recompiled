@@ -480,8 +480,10 @@ dropped on uploads (lazy render-target patching).
       Sprinting into a parked Sentinel for 4 s shoved it 4 m at up to 3 m/s at 30 fps, 24 m at 7.5 m/s at 144. The
       vehicle's side of a ped-vehicle contact is now scaled by the frame's step, the first frame of a contact as the
       game has it (`src/game/vcs_physics_timing.cpp` 6., `VCS_PHYSICS_TIMESTEP=0` off): top speed 3.3 / 3.4 m/s at 60 /
-      144. `framerate_audit.py --only carpush` (new). On the way: the rig's `trace` took a path with spaces for
-      addresses (the game folder has them); the path is now what comes before the address / count pairs.
+      144. `framerate_audit.py --only carpush` (new; quickcheck's `physics` for vcs_physics_timing.cpp). **Open:** at
+      30 fps the player slips off the bumper after ~3 s, at 60 / 144 he stays behind it and can push the car on for good
+      (at the 30 fps speed) - the ped's side, not chased yet. On the way: the rig's `trace` took a path with spaces
+      for addresses (the game folder has them); the path is now what comes before the address / count pairs.
 - [x] **Hose the Hoes above 30 fps** (2026-11-14, GitHub issues 144 and 54; game-internals.md 4 and 11f): the fire
       truck's water cannon is a trail of 16 points that moved on one place every frame, so the water lived 16 frames
       and reached 26.8 m at 30 fps, 14.3 at 60 and 7.0 at 144 - the brothel's fires were out of reach, and the girls'
