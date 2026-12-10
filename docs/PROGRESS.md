@@ -474,6 +474,14 @@ dropped on uploads (lazy render-target patching).
       `framerate_audit.py --only rotor` (new: a Maverick in an alley narrower than its rotor): 375 / 391 / 377 / 389 /
       395 a second at 1/30 / 60 / 100 / 144 / 240. Seen on the way: the health that falls is the vehicle's +0x27C, not
       the +0x278 the trainer's vehicle invincibility / repair and the F3 panel use - to look at.
+- [x] **Empty cars pushed along by a running ped above 30 fps** (2026-12-10, a user report; game-internals.md 4 "A ped
+      pushing a vehicle"): ApplyCollision gives a vehicle a ped is against a fresh impulse every frame (the ped's speed
+      comes back from its animation each frame), and the player counts a parked car's plain mass, not ten times it.
+      Sprinting into a parked Sentinel for 4 s shoved it 4 m at up to 3 m/s at 30 fps, 24 m at 7.5 m/s at 144. The
+      vehicle's side of a ped-vehicle contact is now scaled by the frame's step, the first frame of a contact as the
+      game has it (`src/game/vcs_physics_timing.cpp` 6., `VCS_PHYSICS_TIMESTEP=0` off): top speed 3.3 / 3.4 m/s at 60 /
+      144. `framerate_audit.py --only carpush` (new). On the way: the rig's `trace` took a path with spaces for
+      addresses (the game folder has them); the path is now what comes before the address / count pairs.
 - [x] **Hose the Hoes above 30 fps** (2026-11-14, GitHub issues 144 and 54; game-internals.md 4 and 11f): the fire
       truck's water cannon is a trail of 16 points that moved on one place every frame, so the water lived 16 frames
       and reached 26.8 m at 30 fps, 14.3 at 60 and 7.0 at 144 - the brothel's fires were out of reach, and the girls'
@@ -1368,14 +1376,14 @@ Python scripts still usable on their own. docs/LAUNCHER.md has the whole of it; 
 | `VCS_REFLECTIONS=0\|1\|2` | Car reflections for one run: Original, Smooth, Auto (Smooth above 1x; always used otherwise, no setting) - game-internals.md 6g |
 | `VCS_SCRIPT_TIMESTEP=0` | mission meters that count per frame stay on the frame rate (game-internals.md 11f; the reference) |
 | `VCS_SCRIPT_FIXES=0` | the mission script fixes off: the wait for an audio line never ends when its slot is freed, Purple Haze's truck is not parked early (game-internals.md 11h; the reference: sticks on "Loading..." at 60 fps) |
-| `VCS_PHYSICS_TIMESTEP=0` | the push of a body under a wheel, the rolling resistance, a bike's brake wobble, rotor blades against walls and the water cannon's reach stay per frame (game-internals.md 4; the reference) |
+| `VCS_PHYSICS_TIMESTEP=0` | the push of a body under a wheel, the rolling resistance, a bike's brake wobble, rotor blades against walls, the water cannon's reach and a ped's push on a vehicle stay per frame (game-internals.md 4; the reference) |
 | `VCS_MUSIC_TIMESTEP=0` | radio stations off the air advance a frame's worth per frame, as on the PS2 (game-internals.md 9; the reference) |
 | `VCS_PARTICLE_TIMING=0` | particles fade, grow and spawn once a frame (before 2026-11-14: smoke 1/4.8 as long at 144 fps, fires thin) |
 | `VCS_REDUCE_POSTFX=1` | Graphics > Effects > Lighter effects above 30 fps for one run: the motion blur, particles and effects once a frame as before 2026-11-13 / 14 (live in the menu) |
 | `VCS_EFFECTS_TIMING=0` | lightning, sun glare, clouds, camera shake, the video overlay, the photo flash, the HUD bar flash, peds fading, streaks, rubbish, steam after rain, rain streaks starting, explosions (bursts, length, flicker), the banknote spray, the radio station's name, the breath / value-change flashes and the cutscene's fade-out step once a frame (before 2026-11-14 / 2026-11-24) |
 | `VCS_EFFECTS_LOG=1` | every 30 s of real time: frames and PS2 frames a second, lightning bursts (count, length), cloud turn / spin a second, and each effect's steps / rolls that took effect a second (with `VCS_EFFECTS_TIMING=0`: the per-frame counts) |
 | `VCS_PARTICLE_LOG=1` | every 10 s of game clock: AddParticle calls / passed per second by return address (`*` = throttled), and particles died per second and their mean lifetime by type |
-| `VCS_TURN_LOG=<model>` | every ApplyTurnForce on vehicles of that model (212 = PCJ-600): caller, its change to the yaw / pitch rate (sum by caller to find a per-frame push) |
+| `VCS_TURN_LOG=<model>` | every ApplyTurnForce on vehicles of that model (212 = PCJ-600): caller, its change to the yaw / pitch rate (sum by caller to find a per-frame push); and every ApplyMoveForce (`[move]`): caller, the speed change in m/s, the caller's $s1 / $s2 (ApplyCollision's B / A) |
 | `VCS_WHEEL_LOG=1` | each bike wheel's ProcessWheel inputs per frame: brake, grip, the contact's forward / sideways speed, wheel state |
 | `VCS_COLL_LOG=1` | each ApplyCollisionAlt (FUN_0034D670) of the player's vehicle: the other entity, contact point, normal, speeds |
 | `VCS_SCRIPT_TIMESTEP_LOG=1`, `VCS_SCRIPT_TIMESTEP_CHECK=1` | per scaled instruction every 2 s game time: runs, the game's amount vs applied; log each listed instruction found in a newly loaded mission |

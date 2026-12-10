@@ -122,6 +122,9 @@ PCSX2's region (`-r<w>x<h>-`) and mip-level (`-mip<n>`) file names (skipped and 
   the pixels on a triangle's edge read past the edge of the head texture any more.
 - Objects near the top and bottom of the picture (a dish on a roof, a lamp's head) no longer come and go as the camera
   tilts: the game's own vertical culling ended about an eighth inside the picture.
+- Parked cars no longer go light above 30 fps: running into an empty car shoved it along at nearly the player's speed
+  at 144 fps (a ped's push came once a frame); it is now pushed as hard per second as at 30 (`VCS_PHYSICS_TIMESTEP=0`
+  switches it back with the game's other per-frame vehicle physics).
 - Traffic at a raised Car distance: the car spawner no longer builds cars only to throw them away (86 - 88 % of them
   in Little Havana at 200 %).
 - From NicoWayne95's LCS Recomp v0.3.0: the pad's vibration stops when the window loses the focus, when the game quits

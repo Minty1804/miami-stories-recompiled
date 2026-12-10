@@ -17,6 +17,8 @@ Scenarios (each from a fresh teleport, so earlier ones don't leak into later one
   car     in a car (model 211), Cross held for 4 s: speed at 1 / 2 / 3 / 4 s (the car's move speed), distance
   coast   the car at full throttle for 1 s, then let go: its deceleration over the next second (rolling resistance)
   runover the car at full throttle at a dead ped 14 m ahead: how high it rises, how fast it is thrown up
+  carpush the player sprinting into the back of a parked (empty) Sentinel for 4 s, three times: how far and how
+          fast it is shoved (a ped's push came every frame)
   bikebody a PCJ-600 rolling slowly past a dead ped at its rear wheel: how far it pitches (forward vector z), whether
           it ends upright (up z)
   bikecoast the PCJ-600 at full throttle for 0.4 s, then let go: its deceleration
@@ -346,6 +348,50 @@ def scenario_runover(s):
     # rise: above the lowest point of the 0.6 s before (the road isn't level)
     rise = max(r[1 + 14] - min(q[1 + 14] for q in rows if r[0] - 0.6 <= q[0] <= r[0]) for r in rows)
     return {"rise_m": rise, "throw_m_s": max(r[1 + 21] for r in rows) * 50.0, "pitch_rate": max(abs(r[1 + 16]) for r in rows)}
+
+
+def carpush_once(s):
+    """The player sprinting into the back of an empty car for 4 s (a parked car pushed along at 60 fps and above, not at
+    30). The car - no driver: abandoned, the status the player's push treats as light (game-internals.md 4) - stands
+    3.5 m ahead of him (facing north, as a new car does). Returns how far it was shoved and its fastest speed, and how far he got."""
+    g, S = s.g, rig.Scm
+    leave_vehicle(s)
+    x, y, h = RUNWAY_SPOT
+    s.place(x, y, heading=h)
+    ped, (px, py, pz), _ = g.player()
+    fx, fy, _ = g.peekf(ped + 0x10, 3)  # his forward vector
+    ints, _ = g.scm_outputs(S.op(S.REQUEST_MODEL, S.i(211)) + S.op(S.LOAD_ALL_MODELS_NOW) +
+                            S.op(S.CREATE_CAR, S.i(211), S.f(px + fx * 3.5), S.f(py + fy * 3.5), S.f(pz + 0.5), S.LOCAL0), 1)
+    car = ints[0]
+    vehicle = g.u32(g.u32(0x487A98)) + (car >> 8) * 0x8C0
+    s.wait_sim(2.0)  # settles on its wheels
+    path = os.path.join(ROOT, "build", "audit", "trace_%d_carpush.txt" % s.step)
+    g.cmd("trace %s 0x%x 3 0x%x 3 0x%x 3" % (path, vehicle + 0x30, vehicle + MOVE_SPEED, ped + 0x30))
+    try:
+        s.key("W", True)
+        s.key("Shift", True)
+        s.wait_sim(4.0)
+    finally:
+        s.key("W", False)
+        s.key("Shift", False)
+        g.cmd("trace off")
+    s.wait_sim(0.5)
+    g.scm(S.op(DELETE_CAR, S.i(car)))
+    rows = [[float(v) for v in line.split()][3:] for line in open(path)]
+    a, b = rows[0], rows[-1]
+    return {"car_moved_m": math.hypot(b[0] - a[0], b[1] - a[1]),
+            "car_top_m_s": max(math.hypot(r[3], r[4]) for r in rows) * 50.0,
+            "player_moved_m": math.hypot(b[6] - a[6], b[7] - a[7])}
+
+
+def scenario_carpush(s):
+    """carpush_once three times (the shove depends on how he meets the bumper): the mean and the largest."""
+    runs = [carpush_once(s) for _ in range(3)]
+    out = {}
+    for k in runs[0]:
+        out[k] = sum(r[k] for r in runs) / len(runs)
+        out[k.replace("_m", "_max_m", 1)] = max(r[k] for r in runs)
+    return out
 
 
 def scenario_bikebody(s):
@@ -854,6 +900,7 @@ SCENARIOS = {
     "car": scenario_car,
     "coast": scenario_coast,
     "runover": scenario_runover,
+    "carpush": scenario_carpush,
     "bikebody": scenario_bikebody,
     "bikecoast": scenario_bikecoast,
     "bikelean": scenario_bikelean,

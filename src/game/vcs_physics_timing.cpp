@@ -43,8 +43,19 @@
 //    never went out. The hook lets the trail move on once per 1/30 s of game time (the steps summed per cannon, as the
 //    blades in 4.) by writing the set-up time (+8) as now on the frames in between, the real one otherwise; the rest
 //    (the points' motion, the fire, PushPeds every 4th frame) stays per frame, on the step.
+// 6. A ped pushing a vehicle. CPhysical::ApplyCollision (FUN_0034B128: a0 / $s2 body A, a1 / $s1 body B, the contact
+//    point a2) hands each body its share of the impulse through ApplyMoveForce / ApplyTurnForce. A ped's move speed
+//    is set again from its animation every frame, so a ped walking or running into a vehicle gives it a fresh impulse
+//    every frame: 0.065 m/s a frame to a Sentinel at 30 fps and at 144 alike, so 4.8 times the push a second. With the
+//    player against an abandoned or wrecked vehicle the game counts the vehicle's mass once instead of ten times
+//    (1 / (1 + max(mass - 2000, 0) * 0.0002), at 0x34B2C0), and sprinting into a parked Sentinel for 4 s shoved it
+//    4.8 m at 30 fps and 30.6 m at 144, at up to 9.2 m/s. The hooks scale the vehicle's side of a ped-vehicle contact
+//    (either body) by the frame's step (ms_fTimeStepNonClipped: ProcessCollision runs a fast ped's frame in sub-steps,
+//    two for the sprinting player at 30 fps, each in ms_fTimeStep, and the push still comes once a frame); the first
+//    frame of a contact - the impact itself, the same at any frame rate - keeps the game's amount. The ped's own side
+//    is left alone.
 //
-// VCS_PHYSICS_TIMESTEP=0 keeps all five at the game's per-frame amounts.
+// VCS_PHYSICS_TIMESTEP=0 keeps all six at the game's per-frame amounts.
 #include "game/vcs_physics_timing.h"
 
 #include "game/vcs_framerate.h"
@@ -61,6 +72,9 @@ namespace vcs
     namespace
     {
         constexpr uint32_t kApplyTurnForce = 0x00347E78u;  // CPhysical::ApplyTurnForce(f12-f14 force, f15-f17 point, a0)
+        constexpr uint32_t kApplyMoveForce = 0x00347D20u;  // CPhysical::ApplyMoveForce(f12-f14 force, a0): speed += F / mass
+        constexpr uint32_t kApplyCollision = 0x0034B128u, kApplyCollisionEnd = 0x0034D66Cu; // CPhysical::ApplyCollision (6.)
+        constexpr uint32_t kTypeVehicle = 4u, kTypePed = 6u; // CEntity flags (+0x48) & 0xE: the entity type * 2
         constexpr uint32_t kBodyPushReturn = 0x003F36D4u;  // FUN_003F34F0's call: the push from a body under a wheel
         constexpr uint32_t kBrakeWobbleReturn = 0x0033BE5Cu; // CBike::ProcessControl's call: the brake wobble (3.)
         constexpr uint32_t kBladeCollision = 0x003EE308u;  // CVehicle's rotor blade test (4.): f13 the damage multiplier
@@ -69,13 +83,14 @@ namespace vcs
         constexpr uint32_t kBrakeSlots = 0x0007FF00u;      // the patched ProcessWheels' rolling-resistance constants
         constexpr float kBrakeConstants[] = {0.54f, 0.09f, 0.9f, 0.18f}; // as the game loaded them (0x3F0A3D71 ...)
         constexpr uint32_t kTimeStep = 0x004CD110u;        // CTimer::ms_fTimeStep (1.0 = 1/50 s)
+        constexpr uint32_t kTimeStepNonClipped = 0x004CD300u; // the frame's step: ProcessCollision's sub-steps leave it
         constexpr uint32_t kFrameCounter = 0x004CD124u;    // CTimer::m_FrameCounter
         constexpr uint32_t kTimeMs = 0x004CD104u;          // CTimer::m_snTimeInMilliseconds
         constexpr uint32_t kCannonUpdate = 0x00186AA8u;    // CWaterCannon::Update_OncePerFrame(cannon a0, index a1) (5.)
         constexpr uint32_t kCannons = 0x004E3A60u, kCannonSize = 0x250u, kCannonCount = 3u;
         constexpr float kPs2Step = 50.0f / 30.0f;          // a 30 fps frame
 
-        PS2Runtime::RecompiledFunction g_origTurnForce = nullptr, g_origWheelCar = nullptr, g_origWheelBike = nullptr,
+        PS2Runtime::RecompiledFunction g_origMoveForce = nullptr, g_origTurnForce = nullptr, g_origWheelCar = nullptr, g_origWheelBike = nullptr,
                                        g_origBlade = nullptr, g_origCannon = nullptr;
 
         bool enabled()
@@ -89,13 +104,14 @@ namespace vcs
         // the frame isn't the PS2's 1/30 s: independent timing, or original timing at 60 (one VBlank a frame)
         bool active() { return enabled() && (timing() == Timing::Independent || frameCap() != 30); }
 
-        // the frame's step over the PS2's when it is shorter, else 1 (the game's own amount)
-        float frameScale(const uint8_t *rdram)
+        // the frame's step over the PS2's when it is shorter, else 1 (the game's own amount); `at` the step to read:
+        // ms_fTimeStep, or the whole frame's while ProcessCollision runs in sub-steps (6.)
+        float frameScale(const uint8_t *rdram, uint32_t at = kTimeStep)
         {
             if (!active())
                 return 1.0f;
             float step;
-            std::memcpy(&step, rdram + kTimeStep, 4);
+            std::memcpy(&step, rdram + at, 4);
             return step >= 0.0f && step < kPs2Step ? step / kPs2Step : 1.0f;
         }
 
@@ -145,14 +161,89 @@ namespace vcs
                          (tx * f(0x00) + ty * f(0x04) + tz * f(0x08)) / turnMass);
         }
 
+        // 6.: ped-vehicle pairs in contact, so the first frame of a contact can keep the game's amount. Game thread only.
+        struct PedContact
+        {
+            uint32_t vehicle = 0, ped = 0, firstFrame = 0, lastMs = 0;
+            bool used = false;
+        };
+        PedContact g_pedContacts[16];
+
+        // the factor for a force ApplyCollision gives a vehicle a ped is against; 1 for anything else
+        float pedPushScale(const uint8_t *rdram, R5900Context *ctx)
+        {
+            const uint32_t ra = GPR_U32(ctx, 31);
+            if (ra <= kApplyCollision || ra > kApplyCollisionEnd || !active())
+                return 1.0f;
+            // ApplyCollision keeps its two bodies in $s1 / $s2 from its prologue on; the callee hasn't saved over them yet
+            const uint32_t body = GPR_U32(ctx, 4), a = GPR_U32(ctx, 18), b = GPR_U32(ctx, 17);
+            const uint32_t other = body == a ? b : body == b ? a : 0u;
+            if (!other || (rdU(rdram, body + 0x48u) & 0xEu) != kTypeVehicle || (rdU(rdram, other + 0x48u) & 0xEu) != kTypePed)
+                return 1.0f;
+            const uint32_t frame = rdU(rdram, kFrameCounter), now = rdU(rdram, kTimeMs);
+            PedContact *slot = nullptr, *oldest = &g_pedContacts[0];
+            for (PedContact &c : g_pedContacts)
+            {
+                if (c.used && c.vehicle == body && c.ped == other)
+                    slot = &c;
+                if (!c.used || (oldest->used && now - c.lastMs > now - oldest->lastMs))
+                    oldest = &c;
+            }
+            // a contact that broke off for less than a PS2 frame and a half goes on (the vehicle rocks away and back);
+            // a longer gap makes the next touch a new impact
+            if (!slot || now - slot->lastMs > 50u)
+            {
+                if (!slot)
+                    slot = oldest;
+                *slot = {body, other, frame, now, true};
+            }
+            slot->lastMs = now;
+            // by the whole frame, not the sub-step: CPhysical::ProcessCollision (FUN_00348D40) splits a fast ped's frame
+            // into sub-steps (a sprinting player's into two at 30 fps, none at 144) and writes each into ms_fTimeStep,
+            // but the push comes once a frame - from the speed the animation gives the ped again - whatever their number
+            return frame == slot->firstFrame ? 1.0f : frameScale(rdram, kTimeStepNonClipped);
+        }
+
+        // VCS_TURN_LOG=<model> also logs every ApplyMoveForce on that model: its caller, the change to the speed
+        // (m/s), and the caller's $s1 / $s2 (in CPhysical::ApplyCollision FUN_0034B128 the two bodies, B and A)
+        void logMoveForce(const uint8_t *rdram, R5900Context *ctx)
+        {
+            static const int logModel = [] {
+                const char *v = std::getenv("VCS_TURN_LOG");
+                return v ? std::atoi(v) : 0;
+            }();
+            if (!logModel)
+                return;
+            const uint32_t veh = GPR_U32(ctx, 4);
+            int16_t model;
+            std::memcpy(&model, rdram + ((veh + 0x56u) & PS2_RAM_MASK), 2);
+            if (model != logModel)
+                return;
+            const float k = 50.0f / rdF(rdram, veh + 0xD0u);
+            std::fprintf(stderr, "[move] f %u veh %x step %.3f ra %x dv %.5f %.5f %.5f s1 %x s2 %x\n", rdU(rdram, kFrameCounter),
+                         veh, rdF(rdram, kTimeStep), GPR_U32(ctx, 31), ctx->f[12] * k, ctx->f[13] * k, ctx->f[14] * k,
+                         GPR_U32(ctx, 17), GPR_U32(ctx, 18));
+            // (logged after the hook's scaling: the speed change the vehicle gets)
+        }
+
+        PS2_GUEST_CC void applyMoveForce(uint8_t *rdram, R5900Context *ctx, PS2Runtime *runtime)
+        {
+            const float scale = pedPushScale(rdram, ctx);
+            ctx->f[12] *= scale;
+            ctx->f[13] *= scale;
+            ctx->f[14] *= scale;
+            logMoveForce(rdram, ctx);
+            g_origMoveForce(rdram, ctx, runtime);
+        }
+
         PS2_GUEST_CC void applyTurnForce(uint8_t *rdram, R5900Context *ctx, PS2Runtime *runtime)
         {
             const uint32_t ra = GPR_U32(ctx, 31);
             if (ra == kBodyPushReturn)
                 ctx->f[14] *= frameScale(rdram);
-            else if (ra == kBrakeWobbleReturn)
+            else if (ra == kBrakeWobbleReturn || (ra > kApplyCollision && ra <= kApplyCollisionEnd))
             {
-                const float scale = frameScale(rdram);
+                const float scale = ra == kBrakeWobbleReturn ? frameScale(rdram) : pedPushScale(rdram, ctx);
                 ctx->f[12] *= scale;
                 ctx->f[13] *= scale;
                 ctx->f[14] *= scale;
@@ -294,6 +385,9 @@ namespace vcs
     void installPhysicsTimingHooks(PS2Runtime &runtime)
     {
         g_origTurnForce = runtime.lookupFunction(kApplyTurnForce);
+        g_origMoveForce = runtime.lookupFunction(kApplyMoveForce);
+        if (g_origMoveForce)
+            runtime.replaceFunction(kApplyMoveForce, &applyMoveForce);
         g_origWheelCar = runtime.lookupFunction(kProcessWheelCar);
         g_origWheelBike = runtime.lookupFunction(kProcessWheelBike);
         if (g_origTurnForce)
@@ -301,6 +395,9 @@ namespace vcs
         else
             std::fprintf(stderr, "[physics-timing] ApplyTurnForce 0x%x not found: the push from bodies under wheels and the bike's brake wobble stay on the frame rate\n",
                          kApplyTurnForce);
+        if (!g_origMoveForce)
+            std::fprintf(stderr, "[physics-timing] ApplyMoveForce 0x%x not found: peds push vehicles harder at high frame rates\n",
+                         kApplyMoveForce);
         g_origBlade = runtime.lookupFunction(kBladeCollision);
         if (g_origBlade)
             runtime.replaceFunction(kBladeCollision, &bladeCollision);

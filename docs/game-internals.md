@@ -245,6 +245,39 @@ disassembly with names from `game/vcs/functions.csv`), `tools/vudis.py` (VU micr
     (at 30 fps and 16 m/s a frame moves the car 0.55 m into it). The per-frame part is what made them grow.
   - **Still per frame** (read in ProcessWheel, not measured or fixed): a burst tyre's wobble - a random sideways amount
     added every frame when the wheel status (last argument) is 1.
+  - **A ped pushing a vehicle** (found 2026-12-10 from a user report: empty cars light as a feather at 60 fps and
+    above, shoved along by running into them; not at 30). **CPhysical::ApplyCollision FUN_0034B128** (a0 body A, kept
+    in $s2; a1 body B in $s1, neither reassigned in the function; a2 the contact point; a3 / t0 the impulses out) gives
+    each body its share through ApplyMoveForce (FUN_00347D20: f12-f14 force, a0; speed += F / mass +0xD0) and
+    ApplyTurnForce (0x347E78). The mass factors as in reVC: B's is 10 when A has ped physics (flags +0x48 bit 44) -
+    except **the player against a vehicle whose status ((+0x48 >> 36) & 0x1F) is 4 or 5 (abandoned / wrecked), or A
+    with flag +0x48 bit 46: then `1 / (1 + max(mass - 2000, 0) * 0.0002)` (0x34B2C0..0x34B2F4)**, so a parked car counts
+    its plain mass against him (VC on PC used 2200 / mass). Entity type: `flags & 0xE` = 4 vehicle, 6 ped, 8 object.
+    A ped's move speed is set again from its animation every frame, so the contact hands the car a fresh impulse every
+    frame: logged per ApplyMoveForce on the car (`VCS_TURN_LOG=211`, the `[move]` lines), the player sprinting into a
+    parked Sentinel's back gave it 0.065 m/s per frame at 30 fps and at 144 alike - one contact a frame, ra 0x34D5E0
+    (B's ApplyMoveForce at 0x34D5D8, its ApplyTurnForce at 0x34D5FC), the ped as A. So 4.8 times the push a second.
+    **CPhysical::ProcessCollision FUN_00348D40 splits a fast ped's frame into sub-steps** and writes each into
+    ms_fTimeStep (0x4CD110; the frame's in f22, put back at the end; ms_fTimeStepNonClipped 0x4CD300 keeps the
+    frame's): for a ped moving d = |speed| * step m a frame with d >= 0.3 or the player, n = max(ceil(d / 0.3), s4) for
+    other peds, the player's d doubled first, at least 4 while he has a colliding entity (+0x514), doubled with flag
+    +0x48 bit 33; step / n each. The sprinting player at 30 fps runs two (step 0.825), at 144 one - but the car still
+    took one impulse a frame, not one per sub-step. Fixed in `src/game/vcs_physics_timing.cpp` 6.: the vehicle's
+    side of a ped-vehicle contact (either body) is scaled by the frame's step (NonClipped: by ms_fTimeStep it was
+    halved at 30 fps too) over 50/30; the first frame of a contact - the impact itself - keeps the game's amount. The
+    ped's own side is not touched. `framerate_audit.py --only carpush` (new; three runs each, mean / largest; before =
+    `VCS_PHYSICS_TIMESTEP=0`):
+
+    | | 1/30 | 1/60 | 1/144 | 1/144 before |
+    |---|---|---|---|---|
+    | car shoved in 4 s, m | 3.7 - 4.1 (max 4.9 - 5.5) | 8.6 | 8.7 | 24 |
+    | car's top speed, m/s | 2.8 - 3.0 (max 3.2 - 3.3) | 3.3 | 3.4 | 7.5 |
+
+    Per second the push is now the same: the car's speed builds to ~3 m/s at the same rate at 30 and 144 (4.1 / 4.4 m
+    after 2.75 s). The distance differs because at 30 fps he tends to slip off the bumper after ~3 s (the car yawed a
+    little, he slid past its corner), while at 60 / 144 he stayed centred behind it; how far he gets before slipping
+    off varies run to run at 30 too (3 - 5 m). `runover` unchanged (0.13 / 1.36 / 0.042 at 1/30, 0.08 / 0.79 / 0.041
+    at 1/144).
   - **CBike's brake wobble** (found 2026-11-04 from GitHub issue 64: at 240 fps a bike braked from speed threw its
     rider; the user saw it too). CBike::ProcessControl FUN_00337208 at 0x33BD18..0x33BE54: while `brake - gas > 0.9`
     (+0x260 / +0x25C), the speed along the bike is over 0.02 and a wheel touches (suspension +0x540 / +0x544 < 1), a

@@ -270,7 +270,7 @@ namespace vcs::rig
             // trace <path> <addr> <count> [<addr> <count> ...] | trace off -> every frame (at the kick) one line to
             // <path>: frame, game clock ms, time step, then the floats. Per-frame physics without missing frames.
             ps2control::addCommand("trace", [](const std::string &args, ps2control::Reply reply) {
-                const auto w = words(args);
+                auto w = words(args);
                 std::vector<std::pair<uint32_t, uint32_t>> spans;
                 if (w.size() == 1 && w[0] == "off")
                 {
@@ -280,16 +280,21 @@ namespace vcs::rig
                     });
                     return;
                 }
-                for (size_t i = 1; i + 1 < w.size(); i += 2)
+                // the path is what comes before the <addr> <count> pairs, spaces and all (a folder such as
+                // "GTA Vice City Stories")
+                while (w.size() >= 3)
                 {
                     uint32_t addr = 0, n = 0;
-                    if (!parseU32(w[i], addr) || !parseU32(w[i + 1], n) || n == 0 || n > 64)
-                        return reply("error usage: trace <path> <addr> <count<=64> [...] | trace off");
-                    spans.emplace_back(addr, n);
+                    if (!parseU32(w[w.size() - 2], addr) || !parseU32(w.back(), n) || n == 0 || n > 64)
+                        break;
+                    spans.emplace(spans.begin(), addr, n);
+                    w.resize(w.size() - 2);
                 }
-                if (spans.empty() || w.size() % 2 == 0)
+                if (spans.empty() || w.empty())
                     return reply("error usage: trace <path> <addr> <count<=64> [...] | trace off");
-                const std::string path = w[0];
+                std::string path = w[0];
+                for (size_t i = 1; i < w.size(); ++i)
+                    path += " " + w[i];
                 runOnGameThread([path, spans, reply](uint8_t *, R5900Context *, PS2Runtime *) {
                     stopTrace();
                     g_trace = std::fopen(path.c_str(), "w");
