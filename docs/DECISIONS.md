@@ -2499,7 +2499,9 @@ player chose bright, the look the game has most of the time. Always on, as a fix
 - **Drive-by aiming: Original / Manual, as the weapon wheel** (the player's wish): Manual (default, needs mouse free aim)
   aims with the right mouse button, fixed - not rebindable, so the Keyboard page's "Secondary fire / aim" became
   "Secondary fire" and stays R1; Look left / right do nothing in an automobile then and their rows are hidden (on a bike
-  the game's drive-by and those keys still work - the manual aim exists for automobiles only). Original shows the look
+  the game's drive-by and those keys still work - the manual aim exists for automobiles only; extended the same day to
+  bikes, the BMX, the quad and the jet ski at the player's word, so Look left / right are off there too; boats fire
+  nothing from the driver's seat in the game and stay out). Original shows the look
   keys under the choice, editable (mirror rows).
 - **The lean-out turned toward the aim by the game's IK, not new animation**: VCS has one drive-by clip a side; the
   torso's turn (up to 50 deg, the game's limit) on top of it is the most the game's own data allows. Checked by numbers

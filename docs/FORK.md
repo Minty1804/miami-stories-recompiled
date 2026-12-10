@@ -85,7 +85,7 @@ PCSX2's region (`-r<w>x<h>-`) and mip-level (`-mip<n>`) file names (skipped and 
 
 | | Upstream | This fork |
 |---|---|---|
-| **Shooting while driving** | The PS2's drive-by: SMGs only, to the side you look | *Game > Combat > Drive-by aiming*: Manual (the default, with free aim) - hold the right mouse button (fixed) to aim a pistol or SMG from the driver's seat, Vic turning from the window toward the aim, Look left / right off in a car; Original - the PS2's, with its look keys shown under the choice. The wheel switches guns (or the radio: *Keyboard > Mouse > Mouse wheel in a vehicle*) |
+| **Shooting while driving** | The PS2's drive-by: SMGs only, to the side you look | *Game > Combat > Drive-by aiming*: Manual (the default, with free aim) - hold the right mouse button (fixed) to aim a pistol or SMG from the driver's seat of a car, a motorcycle, the BMX, the quad or the jet ski (in a car Vic turns from the window toward the aim; on the others the game's clip ahead or to a side), Look left / right off there; Original - the PS2's, with its look keys shown under the choice. The wheel switches guns (or the radio: *Keyboard > Mouse > Mouse wheel in a vehicle*) |
 | **Headshots** | Most guns need several shots to the head | *Game > Combat > Headshots always kill* (on by default); other hits as before |
 | **Aim speed** | Vic raises the gun about 0.2 s after the button | *Game > Combat*: Fast (2/3 of the time, the default) or Faster (half); the game's own speed is no choice since 2026-12-09 (`VCS_AIM_SPEED=1` for a run) |
 | **Aiming circle** | The game's large circle | *Game > Combat*: Original, Small (a dot the guns hit), Spread (the shotgun's real spread) (Original by default) |

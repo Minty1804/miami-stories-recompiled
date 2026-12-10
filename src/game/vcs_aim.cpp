@@ -70,6 +70,7 @@ namespace vcs::aim
         // weapon gate, the game's slot selector (traced from SET_CURRENT_CHAR_WEAPON)
         constexpr uint32_t kDriverFire = 0x002CEBE0u, kDriverShotReturn = 0x002CC850u;
         constexpr uint32_t kGetWeaponInfo = 0x00407120u, kDriverInfoReturn = 0x002CEC90u;
+        constexpr uint32_t kBikeInfoReturn = 0x002CF538u, kJetSkiInfoReturn = 0x002CF0F0u;
         constexpr uint32_t kSelectWeapon = 0x00200168u;
         constexpr uint32_t kDriverReturn = 0x0013AE34u;
         constexpr uint32_t kRestoreWindows = 0x001000BCu; // unregistered padding between the first two ELF functions
@@ -120,8 +121,11 @@ namespace vcs::aim
         std::atomic<int> g_circle{CircleOriginal};
         std::atomic<uint32_t> g_pellets{0}; // shotgun pellets sent down the camera ray ("aimstate")
         std::atomic<uint32_t> g_meleeSkips{0};
-        PS2Runtime::RecompiledFunction g_origDriverFire = nullptr, g_origWeaponInfo = nullptr;
+        PS2Runtime::RecompiledFunction g_origDriverFire = nullptr, g_origWeaponInfo = nullptr, g_origBikeFire = nullptr;
+        constexpr uint32_t kBikeFire = 0x002CF4A8u;
         uint32_t g_windowFlags = 0, g_windowBefore[2] = {};
+        uint32_t g_restoreRa = 0;       // where kRestoreWindows returns to (the routine's own caller)
+        bool g_restorePending = false;  // flags forced, not yet put back
         uint32_t g_driver = 0; // the vehicle as of the latest pad sample (game thread)
         uint32_t g_wheelVehicle = 0, g_weaponReturn = 0;
         int g_driverWheel = 0;
@@ -228,7 +232,14 @@ namespace vcs::aim
         uint32_t driverCar(uint32_t ped)
         {
             const uint32_t car = drivenVehicle(ped);
-            return car && rd32(car + 0x354) == 0 && (rd32(car + 0x54) >> 16) != 194 ? car : 0;
+            // [Minty1804 fork] (2026-12-10, the player's wish) every vehicle the game's driver's fire (FUN_002CEBE0,
+            // from 0x13AE2C) shoots from, measured with an SMG (shots = rounds used): cars 0, the jet ski 2, bikes 6, the
+            // BMX 8, the quad 9. Boats (1: Speeder, Dinghy) fire nothing from the driver's seat, helicopters (4) and
+            // planes (5, the hovercraft too) have their own weapons; the RC Bandit (194) is driven from outside.
+            if (!car || (rd32(car + 0x54) >> 16) == 194)
+                return 0;
+            const uint32_t type = rd32(car + 0x354);
+            return type == 0 || type == 2 || type == 6 || type == 8 || type == 9 ? car : 0;
         }
 
         bool onFoot(uint32_t ped) { return ped && !rd32(ped + kPedVehicle) && rd32(ped + kPedState) != 0x37; }
@@ -398,8 +409,9 @@ namespace vcs::aim
         {
             wr32(g_windowFlags, g_windowBefore[0]);
             wr32(g_windowFlags + 4, g_windowBefore[1]);
-            SET_GPR_U32(ctx, 31, kDriverReturn);
-            ctx->pc = kDriverReturn;
+            g_restorePending = false;
+            SET_GPR_U32(ctx, 31, g_restoreRa);
+            ctx->pc = g_restoreRa;
         }
 
         // [Minty1804 fork] (2026-12-10, the player's wish: the lean-out to match the aim better) The game has one clip a
@@ -419,13 +431,16 @@ namespace vcs::aim
         constexpr uint32_t kAimInfoReturn = 0x001F88D0u; // ProcessControl's weapon info call, before its aim test
         constexpr uint32_t kPedFlags = 0x1C8u, kAimingGunBit = 0x100u, kPedIk = 0x330u;
         constexpr float kSideHold = 0.2618f; // 15 deg
+        // bikes: the clip ahead within 20 deg, left past 30 - their side clips point ~45 deg forward (pictures of the PCJ
+        // and the quad), so the midpoint between the two is ~22 deg
+        constexpr float kAheadIn = 0.3491f, kAheadOut = 0.5236f;
         constexpr uint32_t kFrameCounter = 0x004CD124u; // CTimer::m_FrameCounter
         PS2Runtime::RecompiledFunction g_origPointGunAt = nullptr, g_origPointGunInDirection = nullptr;
         bool g_ikOn = true;
         bool g_ikSet = false;    // we set ped +0x1C8 bit 8 this ProcessControl
         float g_ikTurn = 0.0f;   // the aim's angle from the window's (radians, + left), from the driver's fire
         uint32_t g_ikFrame = 0;  // the frame counter of that
-        bool g_sideLeft = true;  // the window the driver leans out of
+        int g_side = 1;          // the window the driver leans out of: 1 left, -1 right, 0 ahead (bikes' own clip)
         uint32_t g_sideCar = 0;  // the car the side is held for
 
         float headingOf(uint32_t matrix) { return std::atan2(-rdf(matrix + 0x10), rdf(matrix + 0x14)); }
@@ -454,6 +469,20 @@ namespace vcs::aim
             g_origPointGunAt(rdram, ctx, runtime);
         }
 
+        // The chase camera's window flags choose the lean-out's side: set for the routine's call alone, put back by the
+        // guest continuation kRestoreWindows at its return (even if it yields before it finishes).
+        void forceWindows(R5900Context *ctx, uint32_t cam, int side)
+        {
+            g_windowFlags = cam + kWindowFlags;
+            g_windowBefore[0] = rd32(g_windowFlags);
+            g_windowBefore[1] = rd32(g_windowFlags + 4);
+            wr32(g_windowFlags, side == 1);
+            wr32(g_windowFlags + 4, side == -1);
+            g_restoreRa = GPR_U32(ctx, 31);
+            g_restorePending = true;
+            SET_GPR_U32(ctx, 31, kRestoreWindows);
+        }
+
         PS2_GUEST_CC void driverFire(uint8_t *rdram, R5900Context *ctx, PS2Runtime *runtime)
         {
             const uint32_t car = GPR_U32(ctx, 4);
@@ -467,26 +496,44 @@ namespace vcs::aim
                     const uint32_t cam = activeCam();
                     // the aim's angle from the car's axis (+ left), the side held past kSideHold
                     const float rel = wrapAngle(std::atan2(-rdf(cam + 0x10), rdf(cam + 0x14)) - headingOf(car));
+                    // bikes, the BMX, the quad and the jet ski have a clip ahead too (FUN_002CF4A8 with neither flag set,
+                    // 0x2CF5E0): it plays while the aim is near the axis (kAheadIn / kAheadOut); cars a side only
+                    const uint32_t type = rd32(car + 0x354);
+                    const bool ahead = type != 0;
+                    const float a = std::fabs(rel);
                     if (g_sideCar != car)
                     {
                         g_sideCar = car;
-                        g_sideLeft = lookingLeft(cam);
+                        g_side = ahead && a < kAheadIn ? 0 : (lookingLeft(cam) ? 1 : -1);
                     }
-                    else if (g_sideLeft ? (rel < -kSideHold && rel > -3.14159265f + kSideHold)
-                                        : (rel > kSideHold && rel < 3.14159265f - kSideHold))
-                        g_sideLeft = !g_sideLeft;
-                    const bool left = g_sideLeft;
-                    g_ikTurn = wrapAngle(rel - (left ? 1.57079633f : -1.57079633f));
+                    else if (g_side == 0)
+                    {
+                        if (a > kAheadOut)
+                            g_side = rel > 0.0f ? 1 : -1;
+                    }
+                    else if (ahead && a < kAheadIn)
+                        g_side = 0;
+                    else if (g_side == 1 ? (rel < -kSideHold && rel > -3.14159265f + kSideHold)
+                                         : (rel > kSideHold && rel < 3.14159265f - kSideHold))
+                        g_side = -g_side;
+                    g_ikTurn = wrapAngle(rel - static_cast<float>(g_side) * 1.57079633f);
                     std::memcpy(&g_ikFrame, rdram + kFrameCounter, 4);
-                    g_windowFlags = cam + kWindowFlags;
-                    g_windowBefore[0] = rd32(g_windowFlags);
-                    g_windowBefore[1] = rd32(g_windowFlags + 4);
-                    wr32(g_windowFlags, left);
-                    wr32(g_windowFlags + 4, !left);
-                    SET_GPR_U32(ctx, 31, kRestoreWindows);
+                    if (!g_restorePending)
+                        forceWindows(ctx, cam, g_side);
                 }
             }
             g_origDriverFire(rdram, ctx, runtime);
+        }
+
+        // [Minty1804 fork] bikes, the BMX, the quad and the jet ski fire from FUN_002CF4A8 (a0 the vehicle; from the ped's
+        // update at 0x1A0084), which reads the same window flags (0x2CF5C8, and FUN_002CF078's 0x2CF17C for the jet
+        // ski): forced to the side the driver's fire chose this frame, put back at its return.
+        PS2_GUEST_CC void bikeFire(uint8_t *rdram, R5900Context *ctx, PS2Runtime *runtime)
+        {
+            const uint32_t bike = GPR_U32(ctx, 4);
+            if (g_driver && bike == g_driver && !g_restorePending && driverGun(rd32(kPlayerPed)))
+                forceWindows(ctx, activeCam(), g_sideCar == bike ? g_side : (lookingLeft(activeCam()) ? 1 : -1));
+            g_origBikeFire(rdram, ctx, runtime);
         }
 
         PS2_GUEST_CC void driverWeaponInfo(uint8_t *rdram, R5900Context *ctx, PS2Runtime *runtime)
@@ -500,8 +547,10 @@ namespace vcs::aim
                     uint32_t frame;
                     std::memcpy(&frame, rdram + kFrameCounter, 4);
                     // the driver's fire ran this frame or the last (the car may be processed after the ped)
+                    // cars only: the bikes' clips (ahead, and sides ~45 deg forward) are near enough the aim, and a
+                    // turn reckoned from a car's 90 deg clip took them the wrong way
                     const bool aimingNow = g_driver && rd32(ped + kPedVehicle) == g_driver && driverGun(ped) &&
-                                           frame - g_ikFrame <= 1u;
+                                           rd32(g_driver + 0x354) == 0 && frame - g_ikFrame <= 1u;
                     if (aimingNow)
                         wr32(ped + kPedFlags, rd32(ped + kPedFlags) | kAimingGunBit);
                     else if (g_ikSet)
@@ -509,15 +558,20 @@ namespace vcs::aim
                     g_ikSet = aimingNow;
                 }
             }
-            if (g_driver && GPR_U32(ctx, 31) == kDriverInfoReturn && GPR_U32(ctx, 19) == g_driver &&
-                type >= 19 && type <= 20)
+            // the driver's weapon gate in each of the game's drive-by routines: cars (FUN_002CEBE0, the vehicle in $s3),
+            // bikes, the BMX and the quad (FUN_002CF4A8, $s5), the jet ski (FUN_002CF078 from it, $s6)
+            const uint32_t ra = GPR_U32(ctx, 31);
+            const bool gate = (ra == kDriverInfoReturn && GPR_U32(ctx, 19) == g_driver) ||
+                              (ra == kBikeInfoReturn && GPR_U32(ctx, 21) == g_driver) ||
+                              (ra == kJetSkiInfoReturn && GPR_U32(ctx, 22) == g_driver);
+            if (g_driver && gate && type >= 19 && type <= 20)
             {
                 // The driver checks for weapon slot 5 here. Give this check a copy so all other users see the pistol's slot.
                 const uint32_t table = rd32(rd32(kWeaponInfo) + 4);
                 std::memcpy(rdram + kDriverInfoScratch, rdram + ((table + type * 0x70u) & kRamMask), 0x70);
                 wr32(kDriverInfoScratch + 0x68, 5);
                 SET_GPR_U32(ctx, 2, kDriverInfoScratch);
-                ctx->pc = kDriverInfoReturn;
+                ctx->pc = ra;
                 return;
             }
             g_origWeaponInfo(rdram, ctx, runtime);
@@ -1009,6 +1063,8 @@ namespace vcs::aim
             !runtime.hasFunction(kRestoreWindows) && runtime.registerFunction(kRestoreWindows, &restoreWindows))
         {
             runtime.replaceFunction(kDriverFire, &driverFire);
+            if ((g_origBikeFire = runtime.lookupFunction(kBikeFire)))
+                runtime.replaceFunction(kBikeFire, &bikeFire);
             if (const char *e = std::getenv("VCS_DRIVER_IK"); e && e[0] == '0')
                 g_ikOn = false;
             if (g_ikOn && (g_origPointGunAt = runtime.lookupFunction(kPointGunAt)) &&
@@ -1232,7 +1288,7 @@ namespace vcs::aim
         const uint32_t ped = g_rdram && g_origMovesAiming && g_origCamera && g_origShotLine ? rd32(kPlayerPed) : 0;
         const uint32_t car = g_origDriverFire && in.driverWant ? driverCar(ped) : 0;
         const uint32_t camMode = car ? rd32(activeCam()) & 0xFFFFu : 0;
-        const uint32_t driver = camMode == 18 && rd32(activeCam() + 0x74) == 3 && rd32(kTheCamera + 0x7E0) == 0 ? car : 0;
+        const uint32_t driver = (camMode == 18 || camMode == 22 /* the jet ski's (a boat's) follow camera */) && rd32(activeCam() + 0x74) == 3 && rd32(kTheCamera + 0x7E0) == 0 ? car : 0;
         g_driver = driver;
         if (!driver)
             g_sideCar = 0; // the next aim starts on the side it looks to

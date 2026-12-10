@@ -60,8 +60,8 @@ namespace vcs::aim
     bool aiming();
     constexpr float kDriverReticleY = 0.37f; // fraction of the game's picture height, above the car
     bool driverReticle(); // host UI thread
-    // [Minty1804 fork] game thread: the player drives a vehicle the manual drive-by works in (an automobile, not the RC
-    // Bandit; bikes keep the game's own drive-by)
+    // [Minty1804 fork] game thread: the player drives a vehicle the manual drive-by works in (a car, a bike, the BMX, the
+    // quad, the jet ski; not boats, aircraft or the RC Bandit)
     bool manualDriveByVehicle();
     void driverWheel(int step); // game thread: queue one weapon change while driving (-1 or +1)
 

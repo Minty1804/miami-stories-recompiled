@@ -4405,7 +4405,19 @@ hidden run (rig `peek` / `poke`, snapshots diffed).
     the torso got there. The driver sets bit 8 at ProcessControl's weapon info call (ra 0x1F88D0, ped in $s2) while
     aiming and PointGunAt is replaced then by PointGunInDirection with yaw = heading + (aim - window); bit 8 cleared
     there. Setting bit 8 alone keeps the lean-out; shots unchanged (driver_aim_check: 16 SMG shots = 16 rounds, the
-    torso at 50 deg aiming ahead). `VCS_DRIVER_IK=0`: no turn. Game > Combat > **Drive-by aiming** (`controls.driveby_aim`,
+    torso at 50 deg aiming ahead). `VCS_DRIVER_IK=0`: no turn.
+  - **Bikes, the BMX, the quad and the jet ski** (2026-12-10, the player's wish; ChrisM-Pek's version was cars only):
+    the driver's fire FUN_002CEBE0 runs for every vehicle from 0x13AE2C (CVehicle's player control FUN_0013A0A0,
+    called by three ProcessControls) but returns early for the quad (type 9, 0x2CEC6C); bikes, the BMX and the quad
+    fire from **FUN_002CF4A8** (a0 the vehicle, kept in $s5; called from the ped's update at 0x1A0084), which hands the
+    jet ski (type 2) to **FUN_002CF078** (a0 vehicle in $s6, a1 the ped). Each has its own slot-5 gate: the weapon info
+    call returning to **0x2CF538** / **0x2CF0F0** (the car's 0x2CEC90) - the pistol is given the copy there too. Each
+    reads the same window flags (0x2CF5C8 / 0x2CF17C), and with **neither set plays a clip ahead** (0x2CF5E0), which
+    cars do not have; their side clips point ~45 deg forward (pictures of the PCJ-600 and the quad). So for them the
+    side is three-way (ahead within 20 deg of the axis, a side past 30) and the torso is not turned (a turn reckoned
+    from a car's 90 deg clip took them the wrong way). The jet ski's camera is the boats' follow camera, mode 22.
+    Boats (type 1, Speeder, Dinghy) fire nothing from the driver's seat - left out. Measured with an SMG and the pistol
+    on the PCJ-600, Sanchez, BMX, quad and jet ski: shots = rounds used (`driver_aim_check` covers the PCJ-600). Game > Combat > **Drive-by aiming** (`controls.driveby_aim`,
     `VCS_DRIVEBY_AIM`): Manual (default, needs mouse free aim) - the right mouse button fixed as the aim key, Look left /
     right skipped in an automobile (bikes keep them); Original - no aim from the seat.
   - Input (`vcs_input.cpp`): the aim key is the right mouse button (fixed since 2026-12-10; before, R1's keys other than

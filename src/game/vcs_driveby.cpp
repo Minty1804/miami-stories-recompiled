@@ -156,10 +156,10 @@ namespace vcs::driveby
         s.page = "Game";
         s.section = "Combat";
         s.label = "Drive-by aiming";
-        s.help = "Driving a car with a pistol or SMG. Original: Look left / Look right lean Vic out of that window and Fire "
+        s.help = "Driving a car, a bike, the quad or the jet ski with a pistol or SMG. Original: Look left / Look right lean Vic out of that window and Fire "
                  "shoots to that side, as on the PS2. Manual: hold the right mouse button to aim where the mouse points "
-                 "(after ChrisM-Pek's fork), Vic turning from the window toward the aim; Look left / Look right do nothing in a car "
-                 "then (bikes keep the game's drive-by and those keys). Manual needs "
+                 "(after ChrisM-Pek's fork), Vic turning from the window toward the aim; Look left / Look right do nothing in a car, "
+                 "on a bike, the quad or the jet ski then. Manual needs "
                  "Keyboard & Mouse > Mouse > Free aim.";
         s.type = settings::Type::Choice;
         s.choices = {{"Original", 0}, {"Manual", 1}};

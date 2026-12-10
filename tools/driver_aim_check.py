@@ -9,7 +9,7 @@ driver=1) and the game sees no R1 (no handbrake), the handbrake's key still give
 stays there; shots from each gun are counted down the camera ray and match the ammo used; the wheel switches between
 the guns; W / D still drive and steer; letting go ends the aim; the pause menu ends it; the free camera ends it. Free aim
 off: the right button is R1 again, the wheel still switches weapons; Mouse wheel in a vehicle: Radio leaves the
-weapon alone. On a motorcycle the wheel switches weapons and the right button does not aim from the seat (cars only).
+weapon alone. On a motorcycle the wheel switches weapons and the right button aims from the seat as in a car.
 Results: OUT/summary.txt, screenshots OUT/*.png. Default OUT: build/driver_aim/<date-time>.
 """
 import argparse
@@ -189,7 +189,8 @@ def run(c):
     c.ok(name + ": Mouse wheel in a vehicle: Radio leaves the weapon", weapon()[0] == w1, "weapon %d" % weapon()[0])
     c.setting("mouse.wheel_vehicle", 1)
 
-    # a motorcycle: the wheel switches weapons; no aim from the seat (cars only)
+    # a motorcycle: the wheel switches weapons; the right button aims from the seat too (since 2026-12-10), its shots
+    # counted as the car's
     c.setting("mouse.free_aim", 1)
     z = g.player()[1][2]
     g.scm(s.op(0x0216, s.PLAYER, s.f(x), s.f(y), s.f(z)))  # WARP_CHAR_FROM_CAR_TO_COORD
@@ -204,14 +205,20 @@ def run(c):
     g.cmd("press wheelup 100")
     g.wait_frames(15)
     after = weapon()[0]
+    c.ok(name + ": a motorcycle: the wheel switches weapons",
+         bike and bike != car and after != before and after in (PISTOL, SMG),
+         "bike 0x%x, weapon %d->%d" % (bike, before, after))
     g.cmd("key mouseright down")
-    g.wait_frames(10)
-    driver = aim()["driver"]
-    g.cmd("key mouseright up")
-    c.ok(name + ": a motorcycle: the wheel switches weapons, no aim from the seat",
-         bike and bike != car and after != before and after in (PISTOL, SMG) and driver == 0,
-         "bike 0x%x, weapon %d->%d, driver %d" % (bike, before, after, driver))
-    c.shot("bike_" + name)
+    try:
+        g.wait_frames(10)
+        driver = aim()["driver"]
+        c.shot("bike_" + name)
+        k0, k1, shots, used = fire()
+    finally:
+        g.cmd("key mouseright up")
+    c.ok(name + ": a motorcycle: the right button aims from the seat, shots = ammo used",
+         driver == 1 and shots > 0 and shots == used, "driver %d, weapon %d->%d, shots %d, ammo used %d" %
+         (driver, k0, k1, shots, used))
 
 
 def main():

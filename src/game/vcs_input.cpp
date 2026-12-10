@@ -932,7 +932,7 @@ namespace vcs::input
             // [Minty1804 fork] Game > Combat > Drive-by aiming: Manual (with free aim) - the right mouse button aims from the
             // driver's seat, and the keyboard's Look left / Look right do nothing in a vehicle
             const bool drivebyManual = m.freeAimMouse && driveby::manualChosen();
-            // ... in a car the manual drive-by works in: on a bike (and in the RC Bandit) they keep the game's drive-by
+            // ... in a vehicle the manual drive-by works in (cars, bikes, the quad, the jet ski; not boats or the RC Bandit)
             const bool manualCar = drivebyManual && game.driving && !game.remote && aim::manualDriveByVehicle();
             // -1: the key as any key; 0: not down for the actions; 1: down (a tap)
             auto wheelGate = [&](int key) {
