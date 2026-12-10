@@ -8,6 +8,7 @@
 
 #include "game/vcs_aim.h"
 #include "game/vcs_carcam.h"
+#include "game/vcs_driveby.h"
 #include "game/vcs_footcam.h"
 #include "game/vcs_wheel.h"
 #include "game/vcs_freecam.h"
@@ -149,7 +150,7 @@ namespace vcs::input
             {"pc_vehicle_fire", "Fire (drive-by, water cannon)", kVehicleSection, Target::Button, kCircle, 0, 0, KEY_MOUSE_LEFT, KEY_LEFT_CONTROL, kPadOwn, kInVehicle},
             // the game's second vehicle weapon is R1 (C0VEWE2) - the handbrake's button, so in a car it is the handbrake
             // too (and with Free aim on its keys aim from the driver's seat)
-            {"pc_vehicle_fire_alt", "Secondary fire / aim", kVehicleSection, Target::Button, kR1, 0, 0, KEY_MOUSE_RIGHT, 0, kPadOwn, kInVehicle},
+            {"pc_vehicle_fire_alt", "Secondary fire", kVehicleSection, Target::Button, kR1, 0, 0, KEY_MOUSE_RIGHT, 0, kPadOwn, kInVehicle},
             {"pc_horn", "Horn / siren", kVehicleSection, Target::Button, kL3, 0, 0, KEY_LEFT_SHIFT, KEY_H, kPadOwn, kInVehicle},
             {"pc_radio", "Next radio station", kVehicleSection, Target::Button, kL1, 0, 0, KEY_R, KEY_INSERT, kPadOwn, kInVehicle},
             {"pc_look_left", "Look left", kVehicleSection, Target::Button, kL2, 0, 0, KEY_Q, 0, kPadOwn, kInVehicle},
@@ -928,6 +929,11 @@ namespace vcs::input
             wheel::gameFrame(g_rdram, !blocked && game.playerControl && !game.remote && rd32(kPlayerPed) != 0,
                              game.driving && !game.remote, wheelShared);
             const bool wheelOnly = wheel::replacesOriginal();
+            // [Minty1804 fork] Game > Combat > Drive-by aiming: Manual (with free aim) - the right mouse button aims from the
+            // driver's seat, and the keyboard's Look left / Look right do nothing in a vehicle
+            const bool drivebyManual = m.freeAimMouse && driveby::manualChosen();
+            // ... in a car the manual drive-by works in: on a bike (and in the RC Bandit) they keep the game's drive-by
+            const bool manualCar = drivebyManual && game.driving && !game.remote && aim::manualDriveByVehicle();
             // -1: the key as any key; 0: not down for the actions; 1: down (a tap)
             auto wheelGate = [&](int key) {
                 if (key <= 0 || key != wheelKey)
@@ -1076,6 +1082,8 @@ namespace vcs::input
                 if (wheelOnly && (std::strcmp(c.id, "pc_next_weapon") == 0 || std::strcmp(c.id, "pc_prev_weapon") == 0 ||
                                   std::strcmp(c.id, "pc_radio") == 0 || std::strcmp(c.id, "pc_air_radio") == 0))
                     continue;
+                if (manualCar && (std::strcmp(c.id, "pc_look_left") == 0 || std::strcmp(c.id, "pc_look_right") == 0))
+                    continue;
                 auto active = [&](int key) {
                     if (const int gate = wheelGate(key); gate >= 0)
                         return gate == 1 && !(fighting && c.when != kInFight && fightKey(key));
@@ -1094,8 +1102,8 @@ namespace vcs::input
                     r3Row(c);
                     l1Row(c, true);
                     keyR1 = keyR1 || (c.mask == kR1 && (c.when & (kOnFoot | kInScope))); // not a vehicle's or aircraft's R1
-                    if (c.mask == kR1 && vehicleOnly(c))
-                        (std::strstr(c.id, "handbrake") ? keyHandbrake : keyDriverAim) = true;
+                    if (c.mask == kR1 && vehicleOnly(c) && std::strstr(c.id, "handbrake"))
+                        keyHandbrake = true;
                     keyCircle = keyCircle || c.mask == kCircle;
                     if (c.when & (kInVehicle | kInAir))
                     {
@@ -1269,6 +1277,8 @@ namespace vcs::input
                 // free aim (game/vcs_aim.h): the target button with a gun - R1 (its keys or mouse button) when Keyboard >
                 // Free aim is on, the gamepad's R1 when Gamepad > Free aim is; with the keyboard / mouse also a shot
                 // from the hip (Circle), held a moment after it so a burst stays one aim
+                // the manual drive-by's key: the right mouse button, fixed (Game > Combat > Drive-by aiming)
+                keyDriverAim = drivebyManual && !blocked && bound(KEY_MOUSE_RIGHT, alt);
                 const bool wasDriverAiming = g_mouse.aim.driver;
                 g_mouse.aim = {};
                 if (m.freeAimMouse || m.freeAimPad || aim::aiming() || wasDriverAiming)
@@ -1288,7 +1298,7 @@ namespace vcs::input
                     in.target = keyR1;
                     // aiming from the driver's seat (ChrisM-Pek): the target key held in a car whose camera the mouse
                     // turns - the secondary fire's key (the right mouse button)
-                    in.driverWant = !blocked && !game.paused && m.freeAimMouse && game.driving && !game.remote && (keyR1 || keyDriverAim) &&
+                    in.driverWant = !blocked && !game.paused && drivebyManual && game.driving && !game.remote && (keyR1 || keyDriverAim) &&
                                     carcam::turns(mode);
                     if (!blocked)
                     {
@@ -1888,6 +1898,9 @@ namespace vcs::input
             if (std::string(c.id) == "pc_next_weapon" || std::string(c.id) == "pc_prev_weapon" ||
                 std::string(c.id) == "pc_radio" || std::string(c.id) == "pc_air_radio")
                 s.shown = [] { return !wheel::replacesOriginal(); };
+            // [Minty1804 fork] (2026-12-10) Look left / right: only with the Original drive-by (Game > Combat)
+            if (std::string(c.id) == "pc_look_left" || std::string(c.id) == "pc_look_right")
+                s.shown = [] { return !(driveby::manualChosen() && settings::value("mouse.free_aim") != 0); };
             settings::add(s);
             s.shown = nullptr;
             s.key = keyId(c, 1);

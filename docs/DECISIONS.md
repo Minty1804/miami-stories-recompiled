@@ -2480,9 +2480,9 @@ player chose bright, the look the game has most of the time. Always on, as a fix
   on to remove it): character shadows, thrown weapon trails and plane trails are now `enhance.no_*`, off by default (the
   game's effects). The old keys stay as aliases read inverted (`settings::Spec::aliasInverted`), so a vcs.ini that had
   turned an effect off keeps it off.
-- **Clouds fixed in the sky, on by default**: the game turns the clouds by the camera's heading x wind every frame - its
-  own code, but read as a fault ("the clouds move with where the camera looks"). An option, as every change from the
-  game, defaulting on since nobody asked for the drift; off = the game.
+- **Clouds fixed in the sky, always on** (the player's choice, the same day: first an option, then "always"): the game
+  turns the clouds by the camera's heading x wind every frame - its own code, but read as a fault ("the clouds move
+  with where the camera looks"). `VCS_CLOUDS_FIXED=0` = the game's, for a run.
 - **Headlight streaks: objects and dummies in the sight test** (no setting, `VCS_STREAK_LOS=1` = the 2026-11-24 test):
   walls, fences and sheds placed as objects let the streaks through. A lamp post now hides a streak while in front of
   the light, as it hides the light.
@@ -2495,3 +2495,12 @@ player chose bright, the look the game has most of the time. Always on, as a fix
   and pulls in only when all five are blocked (game-internals.md, "On foot: the stick, the camera on its string,
   walls"); a wall placed as an object, or a corner that leaves one line clear, lets it in - on the PS2 as well. Waiting
   for the place (F3's position) before changing the game's camera.
+- **Clouds: always fixed** (the player's word the same evening): the option went, the fix stays on.
+- **Drive-by aiming: Original / Manual, as the weapon wheel** (the player's wish): Manual (default, needs mouse free aim)
+  aims with the right mouse button, fixed - not rebindable, so the Keyboard page's "Secondary fire / aim" became
+  "Secondary fire" and stays R1; Look left / right do nothing in an automobile then and their rows are hidden (on a bike
+  the game's drive-by and those keys still work - the manual aim exists for automobiles only). Original shows the look
+  keys under the choice, editable (mirror rows).
+- **The lean-out turned toward the aim by the game's IK, not new animation**: VCS has one drive-by clip a side; the
+  torso's turn (up to 50 deg, the game's limit) on top of it is the most the game's own data allows. Checked by numbers
+  (the IK's torso yaw), not by eye: the test pictures are too small to judge the arm - the player judges the look.

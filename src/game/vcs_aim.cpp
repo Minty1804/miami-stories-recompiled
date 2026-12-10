@@ -402,6 +402,58 @@ namespace vcs::aim
             ctx->pc = kDriverReturn;
         }
 
+        // [Minty1804 fork] (2026-12-10, the player's wish: the lean-out to match the aim better) The game has one clip a
+        // side for the driver's drive-by (0x69 / 0x6A, or 0x6B / 0x6C by a car flag, FUN_002CEBE0 0x2CED40), each pointing
+        // straight out of its window: aimed ahead, the gun pointed 90 deg off. Two things bring the pose nearer the aim:
+        // - the side is held until the aim is kSideHold past the car's axis (it flipped on the sign of a dot product, so
+        //   near straight ahead or behind the clip snapped from window to window);
+        // - the torso is turned from the window toward the aim by the game's own IK, CPedIK::PointGunInDirection
+        //   FUN_002EE6F0 (a0 the IK at ped + 0x330, f12 a yaw - the torso's yaw is f12 minus the ped's heading, clamped to
+        //   +-50 deg by the torso table 0x4881D8, put on top of the clip - f13 the pitch). The game runs it from the ped's
+        //   ProcessControl through CPed::PointGunAt FUN_001F1438 (call at 0x1F8990, ra 0x1F8998) when ped +0x1C8 bit 8 is
+        //   set: that bit is set at the same ProcessControl's weapon info call (ra 0x1F88D0) while the driver aims, and
+        //   PointGunAt is replaced then by PointGunInDirection with the yaw from the window to the aim (and the bit cleared).
+        //   Measured: the torso's yaw is the asked one up to 50 deg; shots and the lean-out unchanged. VCS_DRIVER_IK=0: no
+        //   turn (the side hold stays).
+        constexpr uint32_t kPointGunAt = 0x001F1438u, kPointGunInDirection = 0x002EE6F0u;
+        constexpr uint32_t kAimInfoReturn = 0x001F88D0u; // ProcessControl's weapon info call, before its aim test
+        constexpr uint32_t kPedFlags = 0x1C8u, kAimingGunBit = 0x100u, kPedIk = 0x330u;
+        constexpr float kSideHold = 0.2618f; // 15 deg
+        constexpr uint32_t kFrameCounter = 0x004CD124u; // CTimer::m_FrameCounter
+        PS2Runtime::RecompiledFunction g_origPointGunAt = nullptr, g_origPointGunInDirection = nullptr;
+        bool g_ikOn = true;
+        bool g_ikSet = false;    // we set ped +0x1C8 bit 8 this ProcessControl
+        float g_ikTurn = 0.0f;   // the aim's angle from the window's (radians, + left), from the driver's fire
+        uint32_t g_ikFrame = 0;  // the frame counter of that
+        bool g_sideLeft = true;  // the window the driver leans out of
+        uint32_t g_sideCar = 0;  // the car the side is held for
+
+        float headingOf(uint32_t matrix) { return std::atan2(-rdf(matrix + 0x10), rdf(matrix + 0x14)); }
+        float wrapAngle(float a)
+        {
+            while (a > 3.14159265f)
+                a -= 6.28318531f;
+            while (a < -3.14159265f)
+                a += 6.28318531f;
+            return a;
+        }
+
+        PS2_GUEST_CC void pointGunAt(uint8_t *rdram, R5900Context *ctx, PS2Runtime *runtime)
+        {
+            const uint32_t ped = GPR_U32(ctx, 4);
+            if (g_ikSet && ped == rd32(kPlayerPed))
+            {
+                g_ikSet = false;
+                wr32(ped + kPedFlags, rd32(ped + kPedFlags) & ~kAimingGunBit);
+                SET_GPR_U32(ctx, 4, ped + kPedIk);
+                ctx->f[12] = headingOf(ped) + g_ikTurn;
+                ctx->f[13] = 0.0f;
+                g_origPointGunInDirection(rdram, ctx, runtime); // in PointGunAt's place: returns to its caller
+                return;
+            }
+            g_origPointGunAt(rdram, ctx, runtime);
+        }
+
         PS2_GUEST_CC void driverFire(uint8_t *rdram, R5900Context *ctx, PS2Runtime *runtime)
         {
             const uint32_t car = GPR_U32(ctx, 4);
@@ -413,7 +465,19 @@ namespace vcs::aim
                     // The chase camera's window flags choose the lean-out animation. Restore them at the guest return,
                     // even if the driver routine yields before it finishes.
                     const uint32_t cam = activeCam();
-                    const bool left = lookingLeft(cam);
+                    // the aim's angle from the car's axis (+ left), the side held past kSideHold
+                    const float rel = wrapAngle(std::atan2(-rdf(cam + 0x10), rdf(cam + 0x14)) - headingOf(car));
+                    if (g_sideCar != car)
+                    {
+                        g_sideCar = car;
+                        g_sideLeft = lookingLeft(cam);
+                    }
+                    else if (g_sideLeft ? (rel < -kSideHold && rel > -3.14159265f + kSideHold)
+                                        : (rel > kSideHold && rel < 3.14159265f - kSideHold))
+                        g_sideLeft = !g_sideLeft;
+                    const bool left = g_sideLeft;
+                    g_ikTurn = wrapAngle(rel - (left ? 1.57079633f : -1.57079633f));
+                    std::memcpy(&g_ikFrame, rdram + kFrameCounter, 4);
                     g_windowFlags = cam + kWindowFlags;
                     g_windowBefore[0] = rd32(g_windowFlags);
                     g_windowBefore[1] = rd32(g_windowFlags + 4);
@@ -428,6 +492,23 @@ namespace vcs::aim
         PS2_GUEST_CC void driverWeaponInfo(uint8_t *rdram, R5900Context *ctx, PS2Runtime *runtime)
         {
             const uint32_t type = GPR_U32(ctx, 4);
+            if (g_ikOn && GPR_U32(ctx, 31) == kAimInfoReturn)
+            {
+                const uint32_t ped = GPR_U32(ctx, 18); // ProcessControl's $s2
+                if (ped && ped == rd32(kPlayerPed))
+                {
+                    uint32_t frame;
+                    std::memcpy(&frame, rdram + kFrameCounter, 4);
+                    // the driver's fire ran this frame or the last (the car may be processed after the ped)
+                    const bool aimingNow = g_driver && rd32(ped + kPedVehicle) == g_driver && driverGun(ped) &&
+                                           frame - g_ikFrame <= 1u;
+                    if (aimingNow)
+                        wr32(ped + kPedFlags, rd32(ped + kPedFlags) | kAimingGunBit);
+                    else if (g_ikSet)
+                        wr32(ped + kPedFlags, rd32(ped + kPedFlags) & ~kAimingGunBit);
+                    g_ikSet = aimingNow;
+                }
+            }
             if (g_driver && GPR_U32(ctx, 31) == kDriverInfoReturn && GPR_U32(ctx, 19) == g_driver &&
                 type >= 19 && type <= 20)
             {
@@ -928,6 +1009,13 @@ namespace vcs::aim
             !runtime.hasFunction(kRestoreWindows) && runtime.registerFunction(kRestoreWindows, &restoreWindows))
         {
             runtime.replaceFunction(kDriverFire, &driverFire);
+            if (const char *e = std::getenv("VCS_DRIVER_IK"); e && e[0] == '0')
+                g_ikOn = false;
+            if (g_ikOn && (g_origPointGunAt = runtime.lookupFunction(kPointGunAt)) &&
+                (g_origPointGunInDirection = runtime.lookupFunction(kPointGunInDirection)))
+                runtime.replaceFunction(kPointGunAt, &pointGunAt);
+            else
+                g_ikOn = false;
             runtime.replaceFunction(kGetWeaponInfo, &driverWeaponInfo);
         }
         else
@@ -1136,6 +1224,8 @@ namespace vcs::aim
         return out;
     }
 
+    bool manualDriveByVehicle() { return g_rdram && driverCar(rd32(kPlayerPed)) != 0; }
+
     Output updateInner(const Input &in)
     {
         Output out;
@@ -1144,6 +1234,8 @@ namespace vcs::aim
         const uint32_t camMode = car ? rd32(activeCam()) & 0xFFFFu : 0;
         const uint32_t driver = camMode == 18 && rd32(activeCam() + 0x74) == 3 && rd32(kTheCamera + 0x7E0) == 0 ? car : 0;
         g_driver = driver;
+        if (!driver)
+            g_sideCar = 0; // the next aim starts on the side it looks to
         g_driverReticle.store(driver && driverGun(ped), std::memory_order_relaxed);
         if (driver)
         {

@@ -20,7 +20,7 @@ import time
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import rig  # noqa: E402
-from controls_check import Check, R1  # noqa: E402
+from controls_check import Check, L2, R1  # noqa: E402
 from framerate_audit import BIKE, RUNWAY_SPOT  # noqa: E402
 
 PISTOL, SMG = 19, 25
@@ -97,6 +97,13 @@ def run(c):
                  mode == 18 and math.dist(front, front2) > 0.15 and math.dist(front2, front3) < 0.02,
                  "mode %d, moved %.3f, then %.3f" % (mode, math.dist(front, front2), math.dist(front2, front3)))
             c.shot("reticle_" + name)
+            # the torso turned from the window toward the aim (CPedIK +0xC, the game's IK; VCS_DRIVER_IK=0: none)
+            torso = math.degrees(g.peekf(ped + 0x330 + 0xC, 1)[0])
+            c.ok("%s: the torso turns from the window toward the aim" % name, 1.0 < abs(torso) <= 50.5,
+                 "torso yaw %.1f deg" % torso)
+            look = c.held("q")
+            c.ok("%s: Manual drive-by: Look left (Q) does nothing in a car" % name, not look["buttons"] & L2,
+                 "buttons %04x" % look["buttons"])
             k0, k1, shots, used = fire()
             c.ok("%s: SMG shots down the camera ray = ammo used" % name, k0 == k1 == SMG and shots > 0 and shots == used,
                  "weapon %d->%d, shots %d, ammo used %d" % (k0, k1, shots, used))
@@ -154,6 +161,15 @@ def run(c):
     c.ok("%s: the pause menu and the free camera end the aim" % name,
          on == 1 and paused == 0 and menu.startswith("open=1") and back == 1 and free == 0,
          "aiming %d, paused %d (%s), again %d, free camera %d" % (on, paused, menu, back, free))
+
+    # Game > Combat > Drive-by aiming: Original - the right button is R1 (no aim), Look left reaches the game again
+    c.setting("controls.driveby_aim", 0)
+    p = c.held("mouseright")
+    look = c.held("q")
+    c.ok(name + ": Original drive-by: the right button does not aim, Look left (Q) is L2",
+         aim()["driver"] == 0 and p["buttons"] & R1 and look["buttons"] & L2,
+         "aimstate driver %d, buttons %04x / %04x" % (aim()["driver"], p["buttons"], look["buttons"]))
+    c.setting("controls.driveby_aim", 1)
 
     # free aim off: the right button is R1 (the PC scheme's secondary fire); the wheel still switches weapons
     c.setting("mouse.free_aim", 0)

@@ -87,7 +87,8 @@ in hand Shift (Sprint, Cross) swung it and the heavy attack's own key did what i
 | Lean forward / back (bikes) | Keypad 8 / Keypad 5 | Left stick up / down |
 | Handbrake | Space | R1 |
 | Fire (drive-by, the fire engine's water, other vehicle weapons) | left mouse button, Ctrl | Circle |
-| Secondary fire / aim (R1, so in a car also the handbrake; with Free aim on it aims from the driver's seat) | right mouse button | R1 |
+| Secondary fire (R1, so in a car also the handbrake) | right mouse button | R1 |
+| Drive-by aim (Game > Combat > Drive-by aiming: Manual, with Free aim on; fixed, not rebindable; Look left / Look right do nothing in a car then) | right mouse button | - |
 | Horn / siren | Shift, H | L3 |
 | Next radio station | R, Insert | L1 |
 | Look left / right | Q / E | L2 / R2 |

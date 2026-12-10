@@ -508,8 +508,8 @@ disassembly with names from `game/vcs/functions.csv`), `tools/vudis.py` (VU micr
     CClouds::Update `FUN_0018CD88`: the cloud rotation `0x4CD2B0` gets a per-frame wind term and `0x4CD2B4` a constant 18
     a frame besides its step term - clouds spin ~4.8x as fast. The wind term is sin(camera heading - 0.85) x wind x 0.001
     (heading `0x6F4CB8`, TheCamera + 0x7E8; wind `0x4CD2A4`): the way the camera looks decides which way the clouds
-    turn - the player's report "the clouds move with where the camera looks" (2026-12-10). Graphics > Effects > Clouds
-    fixed in the sky (`enhance.clouds_fixed`, on by default; `vcs_effects_timing.cpp`) takes the term back before the
+    turn - the player's report "the clouds move with where the camera looks" (2026-12-10). The fix, always on
+    (`vcs_effects_timing.cpp`, `VCS_CLOUDS_FIXED=0` = the game's), takes the term back before the
     original adds it; the drift `0x4CD2B4` stays. CRubbish::Update `FUN_0036AFD0` spawns newspapers on
     `frame & mask` (mask by wind): up to 4.8x as many.
   - **Camera shake** (CCamera::Process `FUN_00378DD8`, 0x37ACC0..0x37AD50): strength decays on the ms clock, but a new
@@ -4381,7 +4381,8 @@ hidden run (rig `peek` / `poke`, snapshots diffed).
   calls **FUN_002CEBE0** (the driver's fire) from 0x13AE2C with the car in a0, returning to 0x13AE34; car +0x384 is the
   driver, +0x354 == 0 an automobile (bikes 1: left to the game's own drive-by), model 194 left out. With the chase
   camera (mode 18, +0x74 == 3, TheCamera +0x7E0 == 0) the routine reads the active CCam's **+0x88 / +0x8C** for which
-  window to fire from: `vcs_aim.cpp` sets those flags from the camera's direction (ahead / left / right / behind) for
+  window to fire from (left or right: there is one clip a side, 0x69 / 0x6A, or 0x6B / 0x6C when car +0x260 bit 47 is
+  set - 0x2CED40; no ahead or behind clip): `vcs_aim.cpp` sets those flags from the camera's direction for
   the call alone and puts them back through a guest continuation at **0x1000BC** (padding no function uses), which
   returns to 0x13AE34. The ped's state stays 0x37 (driving): the game's own lean-out plays. No dummy object, nothing
   changed in the steering.
@@ -4394,7 +4395,21 @@ hidden run (rig `peek` / `poke`, snapshots diffed).
   - The wheel: the game's slot selector **0x200168** (traced from SET_CURRENT_CHAR_WEAPON; a0 ped, a1 slot) with the
     next loaded pistol or SMG, run as a guest tail call before CGame::Process (ra back to its hook, which then runs the
     frame as usual): no shoulder button injected, so it works aiming or not, on a bike too.
-  - Input (`vcs_input.cpp`): the aim key is R1's keys other than the handbrake's. In the PC scheme, in a vehicle, that
+  - **The pose toward the aim** (2026-12-10, the player's wish): each clip points straight out of its window, so aimed
+    ahead the gun pointed 90 deg off. The side is now held until the aim is 15 deg past the car's axis (it flipped on a
+    dot product's sign), and the torso turns from the window toward the aim by the game's IK: **CPed::PointGunAt
+    `FUN_001F1438`**, called from the ped's ProcessControl at 0x1F8990 when ped +0x1C8 bit 8 (aiming a gun) is set and
+    no aim clip runs, calls PointGunAtPosition `FUN_002EE5C8` (a target entity) or **CPedIK::PointGunInDirection
+    `FUN_002EE6F0`** (a0 the IK, ped +0x330; f12 yaw, f13 pitch) with ped +0x6B8. Measured: the torso's yaw (IK +0xC)
+    is f12 minus the ped's heading, clamped to +-50 deg (the torso table), put on top of the clip; IK +0x2C bit 0 says
+    the torso got there. The driver sets bit 8 at ProcessControl's weapon info call (ra 0x1F88D0, ped in $s2) while
+    aiming and PointGunAt is replaced then by PointGunInDirection with yaw = heading + (aim - window); bit 8 cleared
+    there. Setting bit 8 alone keeps the lean-out; shots unchanged (driver_aim_check: 16 SMG shots = 16 rounds, the
+    torso at 50 deg aiming ahead). `VCS_DRIVER_IK=0`: no turn. Game > Combat > **Drive-by aiming** (`controls.driveby_aim`,
+    `VCS_DRIVEBY_AIM`): Manual (default, needs mouse free aim) - the right mouse button fixed as the aim key, Look left /
+    right skipped in an automobile (bikes keep them); Original - no aim from the seat.
+  - Input (`vcs_input.cpp`): the aim key is the right mouse button (fixed since 2026-12-10; before, R1's keys other than
+    the handbrake's). In the PC scheme, in a vehicle, that
     is the secondary fire (right mouse button); Space (Handbrake) is R1's other key there. While aiming, R1 is left
     out of the pad unless a handbrake key or the gamepad's R1 is held, and the right stick is centred (the mouse has
     the camera, `carcam::mouse(..., aiming)` holds it).

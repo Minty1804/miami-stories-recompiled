@@ -19,6 +19,8 @@
 // VCS_DRIVEBY_HOOKS=0 hooks nothing (the original: a shot every frame). `driveby` -> ok mode let skipped.
 #include "game/vcs_driveby.h"
 
+#include "platform/platform.h"
+
 #include "ps2_runtime.h"
 #include "ps2_runtime_macros.h"
 #include "runtime/ps2_control.h"
@@ -51,6 +53,8 @@ namespace vcs::driveby
         };
 
         std::atomic<int> g_mode{Ps2};
+
+        std::atomic<bool> g_manual{true}; // controls.driveby_aim: Manual chosen
         bool g_installed = false;
         PS2Runtime::RecompiledFunction g_origFire = nullptr;
         std::atomic<uint64_t> g_let{0}, g_skipped{0};
@@ -144,7 +148,69 @@ namespace vcs::driveby
         s.env = "VCS_DRIVEBY_RATE";
         s.onChange = [](int v) { g_mode.store(v, std::memory_order_relaxed); };
         settings::add(s);
+
+        // [Minty1804 fork] (2026-12-10, the player's wish) the drive-by's way, as the weapon wheel's: Original or Manual,
+        // with only that way's keys shown under it (and working)
+        s = {};
+        s.key = "controls.driveby_aim";
+        s.page = "Game";
+        s.section = "Combat";
+        s.label = "Drive-by aiming";
+        s.help = "Driving a car with a pistol or SMG. Original: Look left / Look right lean Vic out of that window and Fire "
+                 "shoots to that side, as on the PS2. Manual: hold the right mouse button to aim where the mouse points "
+                 "(after ChrisM-Pek's fork), Vic turning from the window toward the aim; Look left / Look right do nothing in a car "
+                 "then (bikes keep the game's drive-by and those keys). Manual needs "
+                 "Keyboard & Mouse > Mouse > Free aim.";
+        s.type = settings::Type::Choice;
+        s.choices = {{"Original", 0}, {"Manual", 1}};
+        s.defaultValue = 1;
+        s.env = "VCS_DRIVEBY_AIM";
+        s.locked = [] { return settings::value("mouse.free_aim") == 0; };
+        s.lockedValue = 0;
+        s.lockedNote = "Manual needs Keyboard & Mouse > Mouse > Free aim: Original while that is off.";
+        s.onChange = [](int v) { g_manual.store(v != 0, std::memory_order_relaxed); };
+        settings::add(s);
+
+        auto manualNow = [] { return g_manual.load(std::memory_order_relaxed) && settings::value("mouse.free_aim") != 0; };
+        settings::Spec k;
+        k.key = "controls.driveby_aim.key";
+        k.saved = false;
+        k.page = "Game";
+        k.section = "Combat";
+        k.label = "Drive-by aim key";
+        k.help = "Manual drive-by: hold to aim from the driver's seat, Fire to shoot.";
+        k.type = settings::Type::Key;
+        k.optional = true;
+        k.defaultValue = platform::KEY_MOUSE_RIGHT;
+        k.locked = [] { return true; };
+        k.lockedValue = platform::KEY_MOUSE_RIGHT;
+        k.lockedNote = "Fixed: the right mouse button.";
+        k.shown = manualNow;
+        settings::add(k);
+        auto lookRow = [&](const char *key, const char *mirror, const char *label, const char *help) {
+            settings::Spec m;
+            m.key = key;
+            m.mirror = mirror;
+            m.saved = false;
+            m.page = "Game";
+            m.section = "Combat";
+            m.label = label;
+            m.help = help;
+            m.type = settings::Type::Key;
+            m.optional = true;
+            m.read = [mirror] { return settings::value(mirror); };
+            m.shown = [manualNow] { return !manualNow(); };
+            settings::add(m);
+        };
+        lookRow("controls.driveby_aim.look_left", "keys.pc_look_left", "Drive-by: look left",
+                "Original drive-by: lean out of the left window (Fire shoots that way). The same keys as Keyboard & Mouse > "
+                "Vehicle > Look left.");
+        lookRow("controls.driveby_aim.look_right", "keys.pc_look_right", "Drive-by: look right",
+                "Original drive-by: lean out of the right window (Fire shoots that way). The same keys as Keyboard & Mouse "
+                "> Vehicle > Look right.");
     }
+
+    bool manualChosen() { return g_manual.load(std::memory_order_relaxed); }
 
     void install(PS2Runtime &runtime)
     {

@@ -89,9 +89,10 @@ namespace vcs
                                        g_origSteam = nullptr;
 
         std::atomic<bool> g_reduced{false}; // "Lighter effects above 30 fps"
-        // [Minty1804 fork] "Clouds fixed in the sky" (2026-12-10, the player's report "the clouds move with where the
-        // camera looks"): CClouds::Update's camera-heading term left out (see 3. below)
-        std::atomic<bool> g_cloudsFixed{true};
+        // [Minty1804 fork] the clouds fixed in the sky (2026-12-10, the player's report "the clouds move with where the
+        // camera looks"; always on at their wish, VCS_CLOUDS_FIXED=0 the game's): CClouds::Update's camera-heading term
+        // left out (see 3. below)
+        const bool g_cloudsFixed = [] { const char *e = std::getenv("VCS_CLOUDS_FIXED"); return !(e && e[0] == '0'); }();
 
         bool envEnabled()
         {
@@ -351,7 +352,7 @@ namespace vcs
             const float wind = rd<float>(rdram, 0x004CD2A4u), heading = rd<float>(rdram, 0x006F4CB8u);
             const float turn = std::sin(heading - 0.85f) * wind * 0.001f;
             const float step = rd<float>(rdram, 0x004CD110u);
-            if (g_cloudsFixed.load(std::memory_order_relaxed))
+            if (g_cloudsFixed)
                 // the game turns the clouds by sin(camera heading - 0.85) x wind every frame: where the camera looks decides
                 // which way (and how fast) the sky turns. Taken back whole before the original adds it: the clouds keep
                 // their place while the camera turns (their other drift, 0x4CD2B4, stays).
@@ -867,17 +868,5 @@ namespace vcs
         };
         settings::add(s);
 
-        s = {};
-        s.key = "enhance.clouds_fixed";
-        s.page = "Graphics";
-        s.section = "Effects";
-        s.label = "Clouds fixed in the sky";
-        s.help = "On: the clouds keep their place when the camera turns. Off: as the game has it - with wind, the clouds turn "
-                 "one way or the other depending on where the camera looks.";
-        s.type = settings::Type::Toggle;
-        s.defaultValue = 1;
-        s.env = "VCS_CLOUDS_FIXED";
-        s.onChange = [](int v) { g_cloudsFixed.store(v != 0, std::memory_order_relaxed); };
-        settings::add(s);
     }
 }

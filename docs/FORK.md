@@ -63,7 +63,7 @@ PCSX2's region (`-r<w>x<h>-`) and mip-level (`-mip<n>`) file names (skipped and 
 | **Cars out of view** | Traffic more than 22 m away is removed soon after it is off screen, any car beyond 60 m | Only at the in-view 160 m (x Car distance); wrecks still cleared (always on since 2026-12-09, no setting; `VCS_KEEP_CARS_OUT_OF_VIEW=0` for a run) |
 | **Traffic while wanted** | Every police car takes a traffic car's place: with a few patrol cars after you the streets empty | *World > Traffic and people > Traffic while wanted*: police cars no longer count against the traffic limit; while they are out the vehicle pool keeps a smaller reserve (10 free slots instead of 16) to make room for them (off by default) |
 | **Plane trails** | The decorative planes leave white contrails across the sky | *World > Details > Disable plane trails* on: no contrails (off by default: the game's contrails) |
-| **Clouds** | With wind, the clouds turn one way or the other depending on where the camera looks | *Graphics > Effects > Clouds fixed in the sky* (on by default): the camera's direction no longer turns them ([game-internals 4](game-internals.md)) |
+| **Clouds** | With wind, the clouds turn one way or the other depending on where the camera looks | The camera's direction no longer turns them (always on since 2026-12-10, no setting; `VCS_CLOUDS_FIXED=0` for a run) ([game-internals 4](game-internals.md)) |
 | **Headlight streaks** | The streaks through car lights cross walls | Tested for sight against buildings, vehicles, people and, since 2026-12-10, objects (walls, fences, sheds placed as objects): always on, `VCS_STREAK_LOS=0` = the game's |
 | **Water** | A clear sea that shows the empty sea floor | *World > Details > Water*: Deep - less see-through and a little darker, as in GTA San Andreas, still following the hour and the weather (Original by default) - [game-internals 6ab](game-internals.md) |
 | **Streaming memory** | The PS2's streaming buffer | *World > Memory*: 12 / 20 / 30 MB instead of the PS2's 5.4 MB: more different cars in traffic, fewer models read again (PS2 by default) |
@@ -85,7 +85,7 @@ PCSX2's region (`-r<w>x<h>-`) and mip-level (`-mip<n>`) file names (skipped and 
 
 | | Upstream | This fork |
 |---|---|---|
-| **Shooting while driving** | The PS2's drive-by: SMGs only, to the side you look | With free aim, hold the right mouse button to aim a pistol or SMG from the driver's seat; the wheel switches guns (or the radio: *Keyboard > Mouse > Mouse wheel in a vehicle*) |
+| **Shooting while driving** | The PS2's drive-by: SMGs only, to the side you look | *Game > Combat > Drive-by aiming*: Manual (the default, with free aim) - hold the right mouse button (fixed) to aim a pistol or SMG from the driver's seat, Vic turning from the window toward the aim, Look left / right off in a car; Original - the PS2's, with its look keys shown under the choice. The wheel switches guns (or the radio: *Keyboard > Mouse > Mouse wheel in a vehicle*) |
 | **Headshots** | Most guns need several shots to the head | *Game > Combat > Headshots always kill* (on by default); other hits as before |
 | **Aim speed** | Vic raises the gun about 0.2 s after the button | *Game > Combat*: Fast (2/3 of the time, the default) or Faster (half); the game's own speed is no choice since 2026-12-09 (`VCS_AIM_SPEED=1` for a run) |
 | **Aiming circle** | The game's large circle | *Game > Combat*: Original, Small (a dot the guns hit), Spread (the shotgun's real spread) (Original by default) |

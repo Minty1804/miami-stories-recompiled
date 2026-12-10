@@ -1450,7 +1450,7 @@ Python scripts still usable on their own. docs/LAUNCHER.md has the whole of it; 
 | `VCS_NO_THROWN_TRAILS=0\|1` | World > Details > Disable thrown weapon trails for one run (1: no streaks; was `VCS_THROWN_TRAILS`, inverted); `worlddetail` on the control channel: thrown, thrownskipped (streaks not registered) - game-internals.md 4 |
 | `VCS_FOOTCAM_PEDS=1` | the on-foot camera's pull-in tests people again with the keyboard / mouse (a ped between Vic and the camera pulls it in, as before 2026-12-07); `footcampeds` on the control channel: tests that left people out - game-internals.md 12b |
 | `VCS_REFLECTIONS_HD=0` | detailed car reflections off for one run (always on, no setting since 2026-12-09; gsHwSetTargetFullRead) - game-internals.md 6g |
-| `VCS_CLOUDS_FIXED=0\|1` | Graphics > Effects > Clouds fixed in the sky for one run (0: CClouds::Update's camera-heading term, as the game; game-internals.md 4) |
+| `VCS_CLOUDS_FIXED=0` | the clouds turned by the camera's heading again ( CClouds::Update's camera-heading term, as the game; game-internals.md 4) |
 | `VCS_RAIN_SPLASH_LOG=1` | the rain splashes on cars: each car at the gate (speed, rain, step) and each splash added (`src/game/vcs_rain_splash.cpp`) |
 | `VCS_WEAPON_SWITCH=0\|1` | Game > Weapon wheel > Weapon and radio switching for one run (0 Original: no wheel, the game's keys; 1 Wheel, the default) - game-internals.md 12k |
 | `VCS_L1_SPLIT=0` | Tab (Pick up weapon) puts the camera behind Vic again, as before 2026-12-09; `r3sites`: l1split, l1rows, l1hidden - game-internals.md 12k |
@@ -1519,6 +1519,8 @@ Python scripts still usable on their own. docs/LAUNCHER.md has the whole of it; 
 | `VCS_WORLD_DETAIL_HOOKS=0` | density and draw distance write nothing (the settings then do nothing; game/vcs_world_detail.h) |
 | `VCS_WORLD_KEEP=0` | density without the pool reserve and cars in view not kept (the first version, to compare); the log still names each car that vanishes in view (`[world] car vanished in view`) |
 | `VCS_FAR_CLIP=<metres>` | a test: the far plane and so the fog end at this distance instead of 2000, outdoors (2000 < m <= 20000; game-internals.md 6o) |
+| `VCS_DRIVEBY_AIM=0\|1` | Game > Combat > Drive-by aiming for this run: 0 Original (look left / right), 1 Manual (the right mouse button, with free aim) |
+| `VCS_DRIVER_IK=0` | manual drive-by: no torso turn toward the aim (the side hold stays; game-internals.md 12c) |
 | `VCS_DRIVEBY_RATE=0\|1` | Game > Combat > Drive-by fire rate for this run: 0 as on the PS2, 1 the gun's own rate (the menu shows it read-only) |
 | `VCS_DRIVEBY_HOOKS=0` | the NPC drive-by's fire rate left alone: a shot every frame, as the original game (the setting then does nothing; game/vcs_driveby.h) |
 | `VCS_PED_DISTANCE=100..200` | World > Draw distance > Pedestrian distance for this run (percent of the game's spawn / removal distances; game-internals.md 12d) |
