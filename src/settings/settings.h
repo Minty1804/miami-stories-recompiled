@@ -41,6 +41,7 @@ namespace settings
     {
         std::string key;     // vcs.ini key, e.g. "display.aspect"
         std::string alias;   // an older vcs.ini key, read when `key` is absent (e.g. "scale")
+        bool aliasInverted = false; // [Minty1804 fork] a Toggle whose old key meant the opposite (On -> "Disable ...")
         std::string page;    // menu page (a tab), e.g. "Display"; independent of `key`, so settings can move pages
         std::string section; // heading inside the page, e.g. "Screen" (rows of one section are registered together)
         std::string label;   // "Aspect ratio"
@@ -70,6 +71,12 @@ namespace settings
         // Key: a second binding of the same action, drawn in this row beside the first (its own Spec, `hidden`).
         std::string partner;
         bool hidden = false; // no row of its own (a partner); still saved, reset with its page
+        // [Minty1804 fork] Optional: whether the menu shows the row now (another setting makes it matter or not, e.g.
+        // the wheel's key only with the wheel chosen). Hidden so, the setting keeps its value and still applies.
+        std::function<bool()> shown;
+        // [Minty1804 fork] Key: this row shows and binds another setting's key (and its partner) - the same binding in a
+        // second place, next to the option it belongs with. Give it `saved = false`; it has no value of its own.
+        std::string mirror;
         // [Minty1804 fork] false: not in vcs.ini - the value lives elsewhere (a mod's priority in modloader.ini), `read`
         // gives it at add() and refresh(); the environment still overrides it.
         bool saved = true;

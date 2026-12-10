@@ -1883,7 +1883,13 @@ namespace vcs::input
             s.partner = keyId(c, 1);
             s.defaultValue = c.key1;
             s.onChange = onChange;
+            // [Minty1804 fork] (2026-12-10, the player's wish) the keys the weapon / radio wheel replaces show only while
+            // switching is Original (Game > Weapon wheel, where they are also shown under the choice)
+            if (std::string(c.id) == "pc_next_weapon" || std::string(c.id) == "pc_prev_weapon" ||
+                std::string(c.id) == "pc_radio" || std::string(c.id) == "pc_air_radio")
+                s.shown = [] { return !wheel::replacesOriginal(); };
             settings::add(s);
+            s.shown = nullptr;
             s.key = keyId(c, 1);
             if (c.alias)
                 s.alias = std::string("keys.") + c.alias + "2";

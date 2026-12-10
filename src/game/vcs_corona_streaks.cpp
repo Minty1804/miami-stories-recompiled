@@ -11,7 +11,8 @@
 // Here, before Render (AGENTS rule 2), each streak corona's +0x24 is set 2001 ms back once every 33 ms of game time (a
 // PS2 frame: the cost stays that of 30 tests a second per corona at any frame rate; ~6 streak coronas in a night drive
 // through traffic, the game thread's time within the run-to-run noise), so the test runs every PS2 frame, and that call (told by $ra 0x27C668) also counts peds (the sector walk FUN_001944B8: a2 buildings, a3 vehicles, t0
-// peds, t1 objects, t2 dummies). The coronas themselves are depth tested on the GS and are unchanged.
+// peds, t1 objects, t2 dummies) - since 2026-12-10 objects and dummies as well (walls, fences and sheds placed as objects
+// let streaks through). The coronas themselves are depth tested on the GS and are unchanged.
 #include "game/vcs_corona_streaks.h"
 
 #include "ps2_runtime.h"
@@ -35,6 +36,8 @@ namespace vcs
         constexpr uint32_t kOurRetestMs = 33u;             // ours: once a PS2 frame, whatever the frame rate
 
         PS2Runtime::RecompiledFunction g_origRender = nullptr, g_origLineOfSight = nullptr;
+        // VCS_STREAK_LOS: 0 the game's test, 1 + peds (2026-11-24), 2 (default) + objects and dummies (2026-12-10)
+        int g_mode = 2;
         uint32_t g_lastTest[kCoronaCount] = {}; // game ms of the test we last asked for, per corona (game thread)
 
         // VCS_STREAK_LOG=1: every 5 s of game time, the streak coronas seen by Render and how many of them passed the last
@@ -89,15 +92,27 @@ namespace vcs
 
         PS2_GUEST_CC void lineOfSight(uint8_t *rdram, R5900Context *ctx, PS2Runtime *runtime)
         {
-            if (GPR_U32(ctx, 31) == kStreakLosReturn)
+            if (GPR_U32(ctx, 31) == kStreakLosReturn && g_mode > 0)
+            {
                 SET_GPR_U32(ctx, 8, 1u); // t0: peds too
+                if (g_mode > 1)
+                {
+                    // [Minty1804 fork] (2026-12-10, the player's report: streaks still seen through walls) objects and
+                    // dummies too: many walls, fences and sheds are objects, not buildings. A lamp post then hides a
+                    // streak for as long as it is in front of the light, as it hides the light.
+                    SET_GPR_U32(ctx, 9, 1u);  // t1: objects
+                    SET_GPR_U32(ctx, 10, 1u); // t2: dummies
+                }
+            }
             g_origLineOfSight(rdram, ctx, runtime);
         }
     }
 
     void installCoronaStreakHooks(PS2Runtime &runtime)
     {
-        if (const char *e = std::getenv("VCS_STREAK_LOS"); e && e[0] == '0')
+        if (const char *e = std::getenv("VCS_STREAK_LOS"); e && *e)
+            g_mode = std::atoi(e);
+        if (g_mode <= 0)
         {
             std::fprintf(stderr, "[streaks] off (VCS_STREAK_LOS=0): the streaks' test every 2 s, no peds\n");
             return;

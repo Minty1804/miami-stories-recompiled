@@ -42,6 +42,21 @@ namespace vcs
 
         PS2_GUEST_CC void beforeGate(uint8_t *rdram, R5900Context *ctx, PS2Runtime *runtime)
         {
+            static const bool log = std::getenv("VCS_RAIN_SPLASH_LOG") != nullptr;
+            if (log && GPR_U32(ctx, 31) == kBeforeGateRa)
+            {
+                float rain;
+                std::memcpy(&rain, rdram + 0x4CD144u, 4);
+                const uint32_t car = GPR_U32(ctx, 18) & PS2_RAM_MASK;
+                float v[7];
+                std::memcpy(v, rdram + car + 0x30u, 12);
+                std::memcpy(v + 3, rdram + car + kMoveSpeed, 12);
+                std::memcpy(v + 6, rdram + 0x4CD110u, 4);
+                uint32_t frame;
+                std::memcpy(&frame, rdram + 0x4CD124u, 4);
+                std::fprintf(stderr, "[rain-splash] car %x kmh %.1f rain %.2f f %u pos %.3f %.3f %.3f spd %.4f %.4f %.4f step %.3f\n",
+                             GPR_U32(ctx, 18), ctx->f[28], rain, frame, v[0], v[1], v[2], v[3], v[4], v[5], v[6]);
+            }
             if (g_on && GPR_U32(ctx, 31) == kBeforeGateRa)
             {
                 g_savedFor = GPR_U32(ctx, 18);
@@ -66,6 +81,9 @@ namespace vcs
 
     void rainSplashBeforeAdd(uint8_t *rdram, R5900Context *ctx)
     {
+        static const bool log = std::getenv("VCS_RAIN_SPLASH_LOG") != nullptr;
+        if (log && GPR_U32(ctx, 31) == kSplashRa)
+            std::fprintf(stderr, "[rain-splash] add car %x a3 %x\n", GPR_U32(ctx, 18), GPR_U32(ctx, 7));
         if (!g_on || GPR_U32(ctx, 31) != kSplashRa)
             return;
         const uint32_t car = GPR_U32(ctx, 18) & PS2_RAM_MASK, speed = GPR_U32(ctx, 6) & PS2_RAM_MASK;

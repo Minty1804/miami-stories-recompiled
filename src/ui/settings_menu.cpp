@@ -695,10 +695,13 @@ namespace ui
             }
             case settings::Type::Key:
             {
-                const settings::Spec *second = s.partner.empty() ? nullptr : findSpec(s.partner);
+                // a mirror row binds the setting it shows (so its group's keys stay exclusive as on its own page)
+                const settings::Spec *mirrored = s.mirror.empty() ? nullptr : findSpec(s.mirror);
+                const settings::Spec &keyed = mirrored ? *mirrored : s;
+                const settings::Spec *second = keyed.partner.empty() ? nullptr : findSpec(keyed.partner);
                 const float gap = style.ItemSpacing.x;
                 const float width = second ? (ctrlW - gap) * 0.5f : ctrlW;
-                keySlot(s, width, scale, noteItem);
+                keySlot(keyed, width, scale, noteItem);
                 if (second)
                 {
                     ImGui::SameLine(0.0f, gap);
@@ -1044,7 +1047,7 @@ namespace ui
                 ImGui::PushItemFlag(ImGuiItemFlags_NoNav, true);
                 if (ImGui::Button("Reset page to defaults", ImVec2(sideW - sidePad * 2.0f, resetH)))
                     for (const settings::Spec &sp : settings::all())
-                        if (sp.page == shownPage && sp.type != settings::Type::Action)
+                        if (sp.page == shownPage && sp.type != settings::Type::Action && sp.mirror.empty())
                             settings::set(sp.key, sp.defaultValue);
                 ImGui::PopItemFlag();
                 ImGui::PopStyleVar();
@@ -1119,7 +1122,7 @@ namespace ui
                 {
                     std::vector<const settings::Spec *> rows;
                     for (const settings::Spec &sp : settings::all())
-                        if (sp.page == shownPage && sp.section == section && !sp.hidden)
+                        if (sp.page == shownPage && sp.section == section && !sp.hidden && (!sp.shown || sp.shown()))
                             rows.push_back(&sp);
                     if (rows.empty())
                         continue;

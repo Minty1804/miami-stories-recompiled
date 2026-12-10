@@ -839,6 +839,7 @@ namespace vcs::wheel
         s.group = "keys";
         s.optional = true;
         s.defaultValue = platform::KEY_TAB;
+        s.shown = [] { return replacesOriginal(); }; // only with the wheel chosen (the player's wish, 2026-12-10)
         settings::add(s);
 
         s = {};
@@ -856,6 +857,34 @@ namespace vcs::wheel
         s.onChange = [](int v) { g_switchMode.store(v != 0 ? 1 : 0, std::memory_order_relaxed); };
         settings::add(s);
 
+        // [Minty1804 fork] (2026-12-10, the player's wish) under the choice, the keys that switch in the chosen way - the
+        // same bindings as on the Keyboard page (mirror rows), shown only for the way chosen
+        auto keyRow = [](const char *key, const char *mirror, const char *label, const char *help, bool wheel) {
+            settings::Spec m;
+            m.key = key;
+            m.mirror = mirror;
+            m.saved = false;
+            m.page = "Game";
+            m.section = "Weapon wheel";
+            m.label = label;
+            m.help = help;
+            m.type = settings::Type::Key;
+            m.optional = true;
+            m.read = [mirror] { return settings::value(mirror); };
+            m.shown = [wheel] { return replacesOriginal() == wheel; };
+            settings::add(m);
+        };
+        keyRow("controls.weapon_switch.wheel_key", "controls.wheel_key", "Wheel key",
+               "Hold to open the weapon / radio wheel (the same key as Keyboard > Shortcuts > Weapon / radio wheel).", true);
+        keyRow("controls.weapon_switch.next_weapon", "keys.pc_next_weapon", "Next weapon",
+               "On foot: the next weapon (the same keys as Keyboard > On foot > Next weapon).", false);
+        keyRow("controls.weapon_switch.prev_weapon", "keys.pc_prev_weapon", "Previous weapon",
+               "On foot: the previous weapon (the same keys as Keyboard > On foot > Previous weapon).", false);
+        keyRow("controls.weapon_switch.radio", "keys.pc_radio", "Next radio station",
+               "In a car or on a bike: the next station (the same keys as on the Keyboard page).", false);
+        keyRow("controls.weapon_switch.air_radio", "keys.pc_air_radio", "Next radio station (aircraft)",
+               "In a helicopter or a plane: the next station (the same keys as on the Keyboard page).", false);
+
         s = {};
         s.key = "controls.wheel_slow";
         s.page = "Game";
@@ -865,6 +894,7 @@ namespace vcs::wheel
         s.type = settings::Type::Toggle;
         s.defaultValue = 1;
         s.env = "VCS_WHEEL_SLOW";
+        s.shown = [] { return replacesOriginal(); };
         s.onChange = [](int v) { g_slowMotion.store(v != 0, std::memory_order_relaxed); };
         settings::add(s);
     }

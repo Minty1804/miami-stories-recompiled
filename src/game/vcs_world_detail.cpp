@@ -1255,41 +1255,50 @@ namespace vcs::world
         if (const char *e = std::getenv("VCS_INTERIOR_FAR_VIEW"); e && e[0] == '0')
             g_interiorFarView.store(0, std::memory_order_relaxed);
 
+        // [Minty1804 fork] (2026-12-10, the player's wish) "Disable ...": On removes the effect, like the other options
+        // that take something of the game's away; Off is the original game. The keys before (enhance.ped_shadows ...,
+        // 1 = the effect shown) are read inverted when the new one is absent.
         settings::Spec sh;
-        sh.key = "enhance.ped_shadows";
+        sh.key = "enhance.no_ped_shadows";
+        sh.alias = "enhance.ped_shadows";
+        sh.aliasInverted = true;
         sh.page = "World";
         sh.section = "Details";
-        sh.label = "Character shadows";
-        sh.help = "The round shadow under Vic and everyone else on foot. On is the original game; cars and lamps keep "
-                  "their shadows either way.";
+        sh.label = "Disable character shadows";
+        sh.help = "On: no round shadow under Vic and everyone else on foot. Off is the original game; cars and lamps "
+                  "keep their shadows either way.";
         sh.type = settings::Type::Toggle;
-        sh.defaultValue = 1;
-        sh.env = "VCS_PED_SHADOWS";
-        sh.onChange = [](int v) { g_pedShadows.store(v, std::memory_order_relaxed); };
+        sh.defaultValue = 0;
+        sh.env = "VCS_NO_PED_SHADOWS";
+        sh.onChange = [](int v) { g_pedShadows.store(v ? 0 : 1, std::memory_order_relaxed); };
         settings::add(sh);
 
         settings::Spec tt;
-        tt.key = "enhance.thrown_trails";
+        tt.key = "enhance.no_thrown_trails";
+        tt.alias = "enhance.thrown_trails";
+        tt.aliasInverted = true;
         tt.page = "World";
         tt.section = "Details";
-        tt.label = "Thrown weapon trails";
-        tt.help = "The streak behind a grenade or a molotov in flight. On is the original game.";
+        tt.label = "Disable thrown weapon trails";
+        tt.help = "On: no streak behind a grenade or a molotov in flight. Off is the original game.";
         tt.type = settings::Type::Toggle;
-        tt.defaultValue = 1;
-        tt.env = "VCS_THROWN_TRAILS";
-        tt.onChange = [](int v) { g_thrownTrails.store(v, std::memory_order_relaxed); };
+        tt.defaultValue = 0;
+        tt.env = "VCS_NO_THROWN_TRAILS";
+        tt.onChange = [](int v) { g_thrownTrails.store(v ? 0 : 1, std::memory_order_relaxed); };
         settings::add(tt);
 
         settings::Spec pt;
-        pt.key = "enhance.plane_trails";
+        pt.key = "enhance.no_plane_trails";
+        pt.alias = "enhance.plane_trails";
+        pt.aliasInverted = true;
         pt.page = "World";
         pt.section = "Details";
-        pt.label = "Plane trails";
-        pt.help = "The white contrails the planes over Vice City leave across the sky. On is the original game.";
+        pt.label = "Disable plane trails";
+        pt.help = "On: no white contrails behind the planes over Vice City. Off is the original game.";
         pt.type = settings::Type::Toggle;
-        pt.defaultValue = 1;
-        pt.env = "VCS_PLANE_TRAILS";
-        pt.onChange = [](int v) { g_planeTrails.store(v, std::memory_order_relaxed); };
+        pt.defaultValue = 0;
+        pt.env = "VCS_NO_PLANE_TRAILS";
+        pt.onChange = [](int v) { g_planeTrails.store(v ? 0 : 1, std::memory_order_relaxed); };
         settings::add(pt);
 
         // [Minty1804 fork] (2026-12-09)

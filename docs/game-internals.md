@@ -457,7 +457,8 @@ disassembly with names from `game/vcs/functions.csv`), `tools/vudis.py` (VU micr
   return address **0x3C3CDC**. Its other callers are AddWeaponStreak FUN_00166CE0 (melee swings, from FUN_001D26C8)
   and a script command (FUN_0011E858). CProjectileInfo::Update (FUN_00181208) adds particles only for tear gas (type
   0x10: particle 0x17 x3) and rockets (0x12: 0x49): not the streak. The "smoketrail" texture (*0x481D60) is loaded and
-  freed but never drawn. World > Details > Thrown weapon trails off: the call from 0x3C3CD4 returns at once.
+  freed but never drawn. World > Details > Disable thrown weapon trails on (`enhance.no_thrown_trails`, named so since 2026-12-10): the call
+  from 0x3C3CD4 returns at once.
 - **Effects that run per frame** (survey 2026-11-14, after the motion blur's trails were found to be per frame (6g);
   `tools/eedecomp.py` of the readers of the frame counter, the step and the particle entry, decompiles in
   `build/analysis/decomp/particle_*.c` / `fx_*.c`; static unless said. x4.8 = 144 fps against the PS2's 30):
@@ -505,7 +506,11 @@ disassembly with names from `game/vcs/functions.csv`), `tools/vudis.py` (VU micr
     `(u8)rand() < 0x20`, both per frame (the flash toggle itself is on a 50 ms timer; `0x4CD2E0`, FUN_001A6310 lights the
     scene with it): bursts 4.8x as often and 1/4.8 as long. Sun glare `0x4CD434 *= 1 - (rand & 31) * 0.007` per frame.
     CClouds::Update `FUN_0018CD88`: the cloud rotation `0x4CD2B0` gets a per-frame wind term and `0x4CD2B4` a constant 18
-    a frame besides its step term - clouds spin ~4.8x as fast. CRubbish::Update `FUN_0036AFD0` spawns newspapers on
+    a frame besides its step term - clouds spin ~4.8x as fast. The wind term is sin(camera heading - 0.85) x wind x 0.001
+    (heading `0x6F4CB8`, TheCamera + 0x7E8; wind `0x4CD2A4`): the way the camera looks decides which way the clouds
+    turn - the player's report "the clouds move with where the camera looks" (2026-12-10). Graphics > Effects > Clouds
+    fixed in the sky (`enhance.clouds_fixed`, on by default; `vcs_effects_timing.cpp`) takes the term back before the
+    original adds it; the drift `0x4CD2B4` stays. CRubbish::Update `FUN_0036AFD0` spawns newspapers on
     `frame & mask` (mask by wind): up to 4.8x as many.
   - **Camera shake** (CCamera::Process `FUN_00378DD8`, 0x37ACC0..0x37AD50): strength decays on the ms clock, but a new
     random offset every frame - the same amplitude, 4.8x the frequency (a buzz).
@@ -1359,7 +1364,9 @@ UV mapping per primitive fitted from the vertices, u = du/dx * x + offset in tex
   it, and nothing hid them behind Vic. `vcs_corona_streaks.cpp` re-arms the test every 33 ms of game time (a PS2
   frame) and passes peds (`t0`) to that one call (`$ra` 0x27C668; the sector walk `FUN_001944B8`: a2 buildings, a3
   vehicles, t0 peds, t1 objects, t2 dummies). `VCS_STREAK_LOS=0` = the game's; `VCS_STREAK_LOG=1` counts them (a night
-  drive through traffic at 575,175: 4 - 9 streak coronas a frame, about half in sight). Objects (lamp posts, fences)
+  drive through traffic at 575,175: 4 - 9 streak coronas a frame, about half in sight). Since 2026-12-10 (the player's report:
+  streaks still through walls) objects and dummies count too (`t1`, `t2`; `VCS_STREAK_LOS=1` = peds only): many walls,
+  fences and sheds are objects. Before that, objects (lamp posts, fences)
   stay out, as in the game.
 - A 128x128 sample of the picture (5 x 3.5 texels per pixel, no offset) goes into the corner of FBP 420, plus an
   additive sun / glow sprite (64x64); right after, 3D draws (vehicles, z ~0.001) are textured from that 128x128
@@ -1846,7 +1853,7 @@ planes leave in the sky (seen outside the Little Havana Empire site, 08:28, 16:9
   named `0x245904` in the trail renderer.
 - **Plane trails as an option** (2026-12-09, this fork; the player's report of white lines across the evening sky, which
   they took for the decorative planes' trails - they are: with the trails off the lines were gone, eight views at (575,
-  175) 19:18). World > Details > **Plane trails** (`enhance.plane_trails`, on = the game): off, `CPlaneTrail::Render`
+  175) 19:18). World > Details > **Disable plane trails** (`enhance.no_plane_trails`, off = the game; `enhance.plane_trails` inverted until 2026-12-10): on, `CPlaneTrail::Render`
   (`FUN_00245768`) returns at once; FUN_00245A28 still sets its render states and the trails' points still update.
 
 ### 6l. Fire and explosions (2026-11-04, GitHub issue 4)
@@ -4528,8 +4535,8 @@ probes in the game (rig, `worlddetail`).
   own heading is not touched: 0x80 / 0x84($sp) are read only for the dot (0x4320CC - 0x4320D4), the car built at $s5
   keeps the node's direction, so a car kept this way drives away. willzmkv's 98-99 % was on their scaling of the
   population distance; on this one it is 86 - 88 %.
-- **Ped shadows** (2026-11-17, World > Details > **Character shadows**, `enhance.ped_shadows`, on by default,
-  `VCS_PED_SHADOWS=0`): the shadow textures are read at boot by FUN_003896F8 (RwTextureRead 0x346C80) into
+- **Ped shadows** (2026-11-17, World > Details > **Disable character shadows** since 2026-12-10, `enhance.no_ped_shadows`, off by default,
+  `VCS_NO_PED_SHADOWS=1`; before, `enhance.ped_shadows` inverted): the shadow textures are read at boot by FUN_003896F8 (RwTextureRead 0x346C80) into
   0x489168 (`shad_car`), **0x48916C (`shad_ped`)**, 0x489170 (`shad_heli`), 0x489174 (`shad_bike`), 0x489178
   (`shad_rcbaron`), 0x48917C (`shad_exp`)... `shad_ped` is passed to FUN_0038A000 (StoreShadowToBeRendered, a0 type,
   a1 texture; up to 0x30 entries at 0x6FB980) by CShadows::StoreShadowForPed FUN_0038AE30 and FUN_003C35A8, to

@@ -116,9 +116,11 @@ namespace settings
     void add(Spec spec)
     {
         g_index[spec.key] = g_specs.size();
+        // read outside the lock: a `read` may ask another setting's value (a mirror row)
+        const int v = !spec.saved && spec.read ? spec.read() : spec.defaultValue;
         {
             std::lock_guard<std::mutex> lock(g_mutex);
-            g_values[spec.key] = !spec.saved && spec.read ? spec.read() : spec.defaultValue;
+            g_values[spec.key] = v;
         }
         g_specs.push_back(std::move(spec));
     }
@@ -240,7 +242,10 @@ namespace settings
                 take(s, it->second, iniName.c_str());
             else if (auto old = found.find(s.alias); !s.alias.empty() && old != found.end())
             {
-                take(s, old->second, iniName.c_str());
+                if (s.aliasInverted) // the old key meant the opposite: 0 there is 1 here
+                    take(s, std::atoi(old->second.c_str()) ? "0" : "1", iniName.c_str());
+                else
+                    take(s, old->second, iniName.c_str());
                 g_aliased.insert(s.key);
             }
             if (const char *e = s.env.empty() ? nullptr : std::getenv(s.env.c_str()); e && *e)

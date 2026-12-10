@@ -2473,3 +2473,25 @@ player chose bright, the look the game has most of the time. Always on, as a fix
   redrawing its card frames: the game's code runs as it does, only its pictures are not shown, and the copy goes by
   itself after a minute should anything behind it wait for the player. The hold then goes on with the artwork on screen,
   named again, never the splash slot's leftover.
+
+## 2026-12-10 - "Disable ..." options, clouds, streaks, the switching keys
+
+- **Three Details toggles turned into "Disable ..."** (the player's wish: every option that removes an effect is turned
+  on to remove it): character shadows, thrown weapon trails and plane trails are now `enhance.no_*`, off by default (the
+  game's effects). The old keys stay as aliases read inverted (`settings::Spec::aliasInverted`), so a vcs.ini that had
+  turned an effect off keeps it off.
+- **Clouds fixed in the sky, on by default**: the game turns the clouds by the camera's heading x wind every frame - its
+  own code, but read as a fault ("the clouds move with where the camera looks"). An option, as every change from the
+  game, defaulting on since nobody asked for the drift; off = the game.
+- **Headlight streaks: objects and dummies in the sight test** (no setting, `VCS_STREAK_LOS=1` = the 2026-11-24 test):
+  walls, fences and sheds placed as objects let the streaks through. A lamp post now hides a streak while in front of
+  the light, as it hides the light.
+- **The switching keys under the switching choice**: Game > Weapon wheel shows, under "Weapon and radio switching", the
+  keys of the way chosen - the wheel's key with Wheel, next / previous weapon and next station with Original - and the
+  Keyboard page hides the keys of the way not chosen. The rows under the choice are mirrors (`settings::Spec::mirror`)
+  of the Keyboard page's: one binding in two places, so clashes are handled as on the Keyboard page and nothing is
+  stored twice. Rows shown by condition: `settings::Spec::shown`.
+- **The camera inside walls** (reported with it): not changed. The on-foot camera tests buildings only, with five lines,
+  and pulls in only when all five are blocked (game-internals.md, "On foot: the stick, the camera on its string,
+  walls"); a wall placed as an object, or a corner that leaves one line clear, lets it in - on the PS2 as well. Waiting
+  for the place (F3's position) before changing the game's camera.
