@@ -4420,6 +4420,22 @@ hidden run (rig `peek` / `poke`, snapshots diffed).
     on the PCJ-600, Sanchez, BMX, quad and jet ski: shots = rounds used (`driver_aim_check` covers the PCJ-600). Game > Combat > **Drive-by aiming** (`controls.driveby_aim`,
     `VCS_DRIVEBY_AIM`): Manual (default, needs mouse free aim) - the right mouse button fixed as the aim key, Look left /
     right skipped in an automobile (bikes keep them); Original - no aim from the seat.
+  - **The passenger's lean-out aims all the way round** (2026-12-11, read from the MIPS and photographed in a hidden run;
+    looked for after reading batinium's San Andreas port, where the driver gets San Andreas' gang drive-by: one still
+    clip per quadrant - ahead, left, back, right -, two of them fired over the roof). VCS has its own, better one, which
+    only passengers get: animation **group 0x3B ("driveby")**, ids 0xEB `Dby_RHS_begin`, 0xEC `_Wdw`, 0xED `_Roof`,
+    0xEE / 0xEF `_Rear_wtor` / `_rtow`, 0xF0 / 0xF1 `_Front_wtor` / `_rtow`; 0xF2 - 0xF8 the same for the left seats;
+    0xF9 `Quad_dby_pass`. **FUN_002163B8** (a0 the ped) runs it: FUN_00216A10 starts it (the `begin` clip by the seat:
+    passengers 1 and 3 left, kept in ped +0x1D0 bit 63), the clip's end callback FUN_002161F8 goes on to the
+    window's, and **FUN_00216B60** (a0 ped, a1 the aimed point) poses it each frame: the point in the car's axes,
+    normalised; aimed at the ped's own side the `Wdw` clip, at the other the `Roof` clip (he sits on the sill and
+    fires over the roof), a `wtor` / `rtow` clip when it crosses the car's axis, ahead or behind. The held clip is
+    stopped and its **time is the aim**: length x (1 - (clamp(y, lo, hi) - lo) / (hi - lo)), y = the forward part, lo / hi
+    +-1.2 or -1.4 / 1.1 by side (SetCurrentTime FUN_0018EB70). Ped +0x1D8: bit 0 leaning out, 1 aimed left, 2 ahead.
+    Bikes take FUN_00217188 (passenger's clip 0xC9 / 0xCA / 0xCB by the side, ahead past y = 0.5), the quad
+    FUN_002175E8 (0xF9, its time the aim). Boats are left out (0x2163DC). Seen with SET_CHAR_DRIVEBY_MODE + SET_PLAYER_DRIVEBY_MODE
+    in a 4-door car (model 211), front right and rear left seats, aims round the circle: he faces the circle in each.
+    Not tried on the driver.
   - Input (`vcs_input.cpp`): the aim key is the right mouse button (fixed since 2026-12-10; before, R1's keys other than
     the handbrake's). In the PC scheme, in a vehicle, that
     is the secondary fire (right mouse button); Space (Handbrake) is R1's other key there. While aiming, R1 is left
