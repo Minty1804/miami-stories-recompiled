@@ -6,7 +6,7 @@ vehicle; src/game/vcs_aim.cpp, src/game/vcs_input.cpp; after ChrisM-Pek's fork, 
 
 Loads the Fort Baxter rig save (a copy, hidden), gives Vic a pistol and an SMG and puts him in a car on the runway, then: the aim key (the right mouse button) aims from the driver's seat (aimstate
 driver=1) and the game sees no R1 (no handbrake), the handbrake's key still gives R1; the mouse turns the camera and it
-stays there; shots from each gun are counted down the camera ray and match the ammo used; the wheel switches between
+stays there; he leans out of the window with the gun on the aim at four angles (leanstate); shots from each gun are counted down the camera ray and match the ammo used; the wheel switches between
 the guns; W / D still drive and steer; letting go ends the aim; the pause menu ends it; the free camera ends it. Free aim
 off: the right button is R1 again, the wheel still switches weapons; Mouse wheel in a vehicle: Radio leaves the
 weapon alone. On a motorcycle the wheel switches weapons and the right button aims from the seat as in a car.
@@ -57,6 +57,17 @@ def run(c):
     def aim():
         return {k: int(v) for k, v in (w.split("=") for w in g.cmd("aimstate").split()[1:])}
 
+    def lean():
+        return dict(w.split("=") for w in g.cmd("leanstate").split() if "=" in w)
+
+    def turn_to(want):  # degrees from the car's axis, + left
+        for _ in range(90):
+            e = (want - float(lean()["aim"]) + 180) % 360 - 180
+            if abs(e) < 4:
+                return
+            g.cmd("mouse %d 0" % max(-60, min(60, round(-e * 5))))
+            g.wait_frames(3)
+
     def fire():
         kind, ammo = weapon()
         before = aim()["shots"]
@@ -97,10 +108,19 @@ def run(c):
                  mode == 18 and math.dist(front, front2) > 0.15 and math.dist(front2, front3) < 0.02,
                  "mode %d, moved %.3f, then %.3f" % (mode, math.dist(front, front2), math.dist(front2, front3)))
             c.shot("reticle_" + name)
-            # the torso turned from the window toward the aim (CPedIK +0xC, the game's IK; VCS_DRIVER_IK=0: none)
-            torso = math.degrees(g.peekf(ped + 0x330 + 0xC, 1)[0])
-            c.ok("%s: the torso turns from the window toward the aim" % name, 1.0 < abs(torso) <= 50.5,
-                 "torso yaw %.1f deg" % torso)
+            # he leans out of the window with the passenger's clips, the gun on the aim all the way round
+            # (VCS_DRIVER_LEAN=0: the old window clips with the torso turned)
+            for want in (45, 135, -45, -135):
+                turn_to(want)
+                g.wait_frames(40)
+                g.cmd("press mouseleft 500")
+                g.wait_frames(40)
+                q = lean()
+                off = (float(q["gun"]) - float(q["aim"]) + 180) % 360 - 180
+                c.ok("%s: leaning out at %+d deg: over the roof to the right only, the gun on the aim" % (name, want),
+                     q["phase"] == "2" and q["roof"] == ("1" if want < 0 else "0") and abs(off) < 6,
+                     "aim %s, gun %s, clip %s" % (q["aim"], q["gun"], q["clip"]))
+                c.shot("lean_%+d" % want)
             look = c.held("q")
             c.ok("%s: Manual drive-by: Look left (Q) does nothing in a car" % name, not look["buttons"] & L2,
                  "buttons %04x" % look["buttons"])
@@ -129,7 +149,8 @@ def run(c):
         finally:
             g.cmd("key mouseright up")
         g.wait_frames(10)
-        c.ok("%s: letting go ends the aim" % name, aim()["driver"] == 0, g.cmd("aimstate"))
+        c.ok("%s: letting go ends the aim, Vic back in his seat" % name,
+             aim()["driver"] == 0 and lean()["phase"] == "0", g.cmd("aimstate") + " " + g.cmd("leanstate"))
         g.cmd("key s down")  # stand still for the next round
         g.wait_frames(90)
         g.cmd("key s up")
@@ -228,6 +249,7 @@ def main():
     a = ap.parse_args()
     out = os.path.abspath(a.out or os.path.join(rig.ROOT, "build", "driver_aim", time.strftime("%Y%m%d-%H%M%S")))
     os.makedirs(out, exist_ok=True)
+    os.environ["VCS_AIM_LOG"] = "1"  # leanstate's gun direction
     c = Check(out, a.port)
     c.g = rig.Game.start(save=rig.default_save(), name="driver_aim", data_dir=os.path.join(out, "data"), port=a.port)
     try:

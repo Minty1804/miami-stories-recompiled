@@ -4435,7 +4435,23 @@ hidden run (rig `peek` / `poke`, snapshots diffed).
     Bikes take FUN_00217188 (passenger's clip 0xC9 / 0xCA / 0xCB by the side, ahead past y = 0.5), the quad
     FUN_002175E8 (0xF9, its time the aim). Boats are left out (0x2163DC). Seen with SET_CHAR_DRIVEBY_MODE + SET_PLAYER_DRIVEBY_MODE
     in a 4-door car (model 211), front right and rear left seats, aims round the circle: he faces the circle in each.
-    Not tried on the driver.
+    Given to the driver too since 2026-12-11, below.
+  - **The driver leans out with it** (2026-12-11, the player's wish; `vcs_aim.cpp`, `leanStep`): while a car's driver
+    aims (Manual), the left seats' clips run from the hook on FUN_002CEBE0: BlendAnimation `FUN_00215868` (a0 ped, a1
+    clump, a2 group, a3 id, f12 delta) and SetCurrentTime are chained before it as guest calls, back to a host
+    continuation that enters FUN_002CEBE0 again. 0xF2 to its end, then 0xF3 (aim left) or 0xF4 (right) held with the
+    running bit off, 0xF5 - 0xF8 when the aim is 8 deg past the car's axis; on letting go CAR_sit (0x61, low cars 0x62:
+    car +0x260 bit 47). **The shots stay the game's**: it fires when its own window clip (0x69 / 0x6A) exists with the
+    running bit clear, so those two lookups (FUN_001787E8 returning to 0x2CEDA4 / 0x2CEE54) get a stand-in association
+    at scratch 0x60100, running until he is out of the window. The steering clips 0x65 - 0x6C are partial and lie over
+    any pose: taken off each frame while he leans out. Ped +0x1D8 bit 0 is not set (it moves the seat's height and is
+    the passenger code's).
+    **The clip's time**: FUN_00216B60's cosine is up to 20 deg off. Measured from the hand's matrix (the a3 of
+    FUN_00175338 called from 0x2CC37C), 26 times a clip: both are straight lines in the angle - the roof clip 0 to 180
+    deg, the window clip 6.6 deg at its start, 87.3 at half, 179.3 at its end. With that the gun is within 3 deg of the
+    aim all round (`leanstate`, `driver_aim_check`). Every car was photographed aiming right and behind: the Domestobot
+    (208), Patriot (209: his head through the roof), Coach (237) and Rhino (246) keep the window clips with the torso
+    turned; in tall lorries and vans he fires over a roof higher than he is. `VCS_DRIVER_LEAN=0`: no car has it.
   - Input (`vcs_input.cpp`): the aim key is the right mouse button (fixed since 2026-12-10; before, R1's keys other than
     the handbrake's). In the PC scheme, in a vehicle, that
     is the secondary fire (right mouse button); Space (Handbrake) is R1's other key there. While aiming, R1 is left

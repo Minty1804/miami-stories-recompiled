@@ -217,9 +217,11 @@ game-internals.md 12c):
 - **Driving a car** (after ChrisM-Pek's fork): hold the target button - the **right mouse button** - with a pistol or an SMG and move the mouse to aim from the driver's seat; a
   small circle above the car shows where the shots go, and the **left mouse button** fires through it. The chase camera
   stays where the mouse puts it while you aim. W / A / S / D still drive and **Space is still the handbrake** (and the
-  gamepad's R1); the aim key isn't. Letting go, the pause menu or the free camera end it. Cars only: on a motorcycle
-  the game's own drive-by stays as it is. Other guns (shotguns, rifles) can't be fired from the driver's seat, as on
-  the PS2. The game's lean-out, fire rate, effects and ammo are its own; only the line of the shot follows the mouse.
+  gamepad's R1); the aim key isn't. Letting go, the pause menu or the free camera end it. In a car Vic leans out of his
+  window and keeps the gun on the circle all the way round, over the roof to the right; on a motorcycle, the BMX, the
+  quad and the jet ski he fires ahead or to a side. Other guns (shotguns, rifles) can't be fired from the driver's seat, as on
+  the PS2. The animations (a passenger's, for the driver of a car), fire rate, effects and ammo are the game's; only the line
+  of the shot follows the mouse.
 
 **In the scopes** (sniper rifles, rocket launcher, M16 view, camera, binoculars) the mouse turns the view itself, 1:1,
 with Mouse camera on (zoomed in it turns slower). **Mouse wheel** (Keyboard page, on by default): on foot down is the

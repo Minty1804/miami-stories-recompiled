@@ -2506,3 +2506,15 @@ player chose bright, the look the game has most of the time. Always on, as a fix
 - **The lean-out turned toward the aim by the game's IK, not new animation**: VCS has one drive-by clip a side; the
   torso's turn (up to 50 deg, the game's limit) on top of it is the most the game's own data allows. Checked by numbers
   (the IK's torso yaw), not by eye: the test pictures are too small to judge the arm - the player judges the look.
+
+## 2026-12-11 - The driver leans out as a passenger
+
+- **The game's passenger clips for the driver** (the player's wish, after a look at batinium's San Andreas port, which
+  gives the driver San Andreas' gang drive-by): VCS's own lean-out is a clip whose time is the aim, better than one
+  still per quadrant, and the left seats' version fits the driver's window. Supersedes the torso turn of 2026-12-10 in
+  cars (kept where the pose does not fit, and with `VCS_DRIVER_LEAN=0`). No setting of its own: it belongs to Manual;
+  Original is the PS2's.
+- **The pose is ours, the shots the game's**: the game's passenger routine (FUN_002163B8) also fires, with its own rate,
+  target and ammo rules; driving only the animation keeps the driver's fire as it was checked.
+- **The clip's time from measurements, not the game's cosine**: the cosine left the gun up to 20 deg beside the reticle.
+- **Four vehicles left out by model number** (Domestobot, Patriot, Coach, Rhino), from pictures of every car.

@@ -1520,6 +1520,7 @@ Python scripts still usable on their own. docs/LAUNCHER.md has the whole of it; 
 | `VCS_WORLD_KEEP=0` | density without the pool reserve and cars in view not kept (the first version, to compare); the log still names each car that vanishes in view (`[world] car vanished in view`) |
 | `VCS_FAR_CLIP=<metres>` | a test: the far plane and so the fog end at this distance instead of 2000, outdoors (2000 < m <= 20000; game-internals.md 6o) |
 | `VCS_DRIVEBY_AIM=0\|1` | Game > Combat > Drive-by aiming for this run: 0 Original (look left / right), 1 Manual (the right mouse button, with free aim) |
+| `VCS_DRIVER_LEAN=0` | manual drive-by in a car: the driver's own window clips with the torso turned, not the passenger's lean-out; `leanstate` shows the pose, `leanstate <0..1>` fixes its clip's time (-1: the aim again) - game-internals.md 12c |
 | `VCS_DRIVER_IK=0` | manual drive-by: no torso turn toward the aim (the side hold stays; game-internals.md 12c) |
 | `VCS_DRIVEBY_RATE=0\|1` | Game > Combat > Drive-by fire rate for this run: 0 as on the PS2, 1 the gun's own rate (the menu shows it read-only) |
 | `VCS_DRIVEBY_HOOKS=0` | the NPC drive-by's fire rate left alone: a shot every frame, as the original game (the setting then does nothing; game/vcs_driveby.h) |

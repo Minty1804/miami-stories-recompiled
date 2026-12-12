@@ -129,7 +129,8 @@ Everything taken from another fork keeps its author on its commit; the commits a
 - **[ChrisM-Pek](https://github.com/ChrisM-Pek)**: free aim while driving, the wheel's weapons.
 - **[PerikiyoXD](https://github.com/PerikiyoXD)**: the additive cull (upstream PR #178).
 - **[batinium](https://github.com/batinium)**: runtime speed-ups and a GS crash fix, from
-  [gta-stories-recompiled](https://github.com/batinium/gta-stories-recompiled).
+  [gta-stories-recompiled](https://github.com/batinium/gta-stories-recompiled); the idea of the driver aiming with a
+  passenger's drive-by, from [gta-sa-ps2-recompiled](https://github.com/batinium/gta-sa-ps2-recompiled).
 - **[NicoWayne95](https://github.com/NicoWayne95)**: vibration that stops, the mesh cache's eviction, more texture
   helper threads, a lock-free scheduler checkpoint, card backups off the game thread, texture uploads by reference,
   CLUT / upload reuse, shared vehicle meshes, native car paint and the inflate cache, from
