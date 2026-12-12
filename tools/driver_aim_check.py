@@ -210,6 +210,25 @@ def run(c):
     c.ok(name + ": Mouse wheel in a vehicle: Radio leaves the weapon", weapon()[0] == w1, "weapon %d" % weapon()[0])
     c.setting("mouse.wheel_vehicle", 1)
 
+    # a car the lean-out does not fit (the Patriot): the old window clip, the torso turned toward the aim by the game's IK
+    c.setting("mouse.free_aim", 1)
+    g.scm(s.op(0x0216, s.PLAYER, s.f(x + 12), s.f(y), s.f(g.player()[1][2])))
+    g.wait_frames(25)
+    g.spawn_car(209)
+    g.wait_frames(60)
+    g.cmd("key mouseright down")
+    try:
+        g.wait_frames(20)
+        turn_to_cam = math.degrees(g.peekf(ped + 0x330 + 0xC, 1)[0])
+        st = lean()
+        k0, k1, shots, used = fire()
+        c.shot("patriot")
+    finally:
+        g.cmd("key mouseright up")
+    c.ok(name + ": the Patriot: no lean-out, the torso turned toward the aim, shots = ammo used",
+         st["phase"] == "0" and 1.0 < abs(turn_to_cam) <= 50.5 and shots > 0 and shots == used,
+         "phase %s, torso yaw %.1f deg, shots %d, ammo used %d" % (st["phase"], turn_to_cam, shots, used))
+
     # a motorcycle: the wheel switches weapons; the right button aims from the seat too (since 2026-12-10), its shots
     # counted as the car's
     c.setting("mouse.free_aim", 1)
@@ -249,7 +268,7 @@ def main():
     a = ap.parse_args()
     out = os.path.abspath(a.out or os.path.join(rig.ROOT, "build", "driver_aim", time.strftime("%Y%m%d-%H%M%S")))
     os.makedirs(out, exist_ok=True)
-    os.environ["VCS_AIM_LOG"] = "1"  # leanstate's gun direction
+    os.environ["VCS_DRIVER_MUZZLE"] = "1"  # leanstate's gun direction
     c = Check(out, a.port)
     c.g = rig.Game.start(save=rig.default_save(), name="driver_aim", data_dir=os.path.join(out, "data"), port=a.port)
     try:

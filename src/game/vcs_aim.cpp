@@ -561,11 +561,11 @@ namespace vcs::aim
             return clipLength(assoc) * std::clamp(t, 0.0f, 0.999f);
         }
         // Cars whose window or body the pose does not fit (pictures of every car, 2026-12-11): the Domestobot (no window),
-        // the Patriot (he sits far inside: his head came through the roof), the Coach, the Rhino. The driver's own there.
+        // the Patriot (he sits far inside: his head came through the roof), the Coach, the Rhino, the Forklift (head in its roof). The driver's own there.
         bool leanFits(uint32_t car)
         {
             const uint32_t model = rd32(car + 0x54u) >> 16;
-            return rd32(car + 0x354u) == 0 && model != 208 && model != 209 && model != 237 && model != 246;
+            return rd32(car + 0x354u) == 0 && model != 208 && model != 209 && model != 237 && model != 246 && model != 251;
         }
         // out of the car or no longer its driver: the lean-out's clips fade under whatever the game plays then
         void leanDrop()
@@ -1318,7 +1318,7 @@ namespace vcs::aim
             else
                 g_ikOn = false;
             runtime.replaceFunction(kGetWeaponInfo, &driverWeaponInfo);
-            if (logOn() && (g_origTransformPoints = runtime.lookupFunction(kTransformPoints)))
+            if (const char *e = std::getenv("VCS_DRIVER_MUZZLE"); e && e[0] == '1' && (g_origTransformPoints = runtime.lookupFunction(kTransformPoints)))
                 runtime.replaceFunction(kTransformPoints, &transformPoints);
             if (const char *e = std::getenv("VCS_DRIVER_LEAN"); e && e[0] == '0')
                 g_leanOn = false;
@@ -1332,7 +1332,7 @@ namespace vcs::aim
         // melee=<melee checks answered "no one"> raise=<gun raises moved sooner by Aim speed>
         // (tools/controls_check.py)
         // leanstate -> ok phase=<0 none|1 getting out|2 held|3 changing side> clip=<id> roof=<0|1> aim=<degrees from the car's
-        // axis, + left> t=<the held clip's time, 0..1> gun=<where the gun pointed at the last shot, with VCS_AIM_LOG=1>
+        // axis, + left> t=<the held clip's time, 0..1> gun=<where the gun pointed at the last shot, with VCS_DRIVER_MUZZLE=1>
         ps2control::addCommand("leanstate", [](const std::string &args, ps2control::Reply reply) {
             if (!args.empty())
                 g_leanTest.store(std::strtof(args.c_str(), nullptr));

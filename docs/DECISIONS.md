@@ -2517,4 +2517,4 @@ player chose bright, the look the game has most of the time. Always on, as a fix
 - **The pose is ours, the shots the game's**: the game's passenger routine (FUN_002163B8) also fires, with its own rate,
   target and ammo rules; driving only the animation keeps the driver's fire as it was checked.
 - **The clip's time from measurements, not the game's cosine**: the cosine left the gun up to 20 deg beside the reticle.
-- **Four vehicles left out by model number** (Domestobot, Patriot, Coach, Rhino), from pictures of every car.
+- **Five vehicles left out by model number** (Domestobot, Patriot, Coach, Rhino, Forklift), from pictures of every car.

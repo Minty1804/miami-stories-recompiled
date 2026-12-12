@@ -4450,8 +4450,9 @@ hidden run (rig `peek` / `poke`, snapshots diffed).
     FUN_00175338 called from 0x2CC37C), 26 times a clip: both are straight lines in the angle - the roof clip 0 to 180
     deg, the window clip 6.6 deg at its start, 87.3 at half, 179.3 at its end. With that the gun is within 3 deg of the
     aim all round (`leanstate`, `driver_aim_check`). Every car was photographed aiming right and behind: the Domestobot
-    (208), Patriot (209: his head through the roof), Coach (237) and Rhino (246) keep the window clips with the torso
-    turned; in tall lorries and vans he fires over a roof higher than he is. `VCS_DRIVER_LEAN=0`: no car has it.
+    (208), Patriot (209: his head through the roof), Coach (237), Rhino (246) and Forklift (251: his
+    head in its roof) keep the window clips with the torso turned; in tall lorries and vans he fires over a roof higher than he is. The pose
+    follows the aim's heading only, not its height (the clips' own pitch is -3 to 7 deg); the shots go to the circle. `VCS_DRIVER_LEAN=0`: no car has it.
   - Input (`vcs_input.cpp`): the aim key is the right mouse button (fixed since 2026-12-10; before, R1's keys other than
     the handbrake's). In the PC scheme, in a vehicle, that
     is the secondary fire (right mouse button); Space (Handbrake) is R1's other key there. While aiming, R1 is left
