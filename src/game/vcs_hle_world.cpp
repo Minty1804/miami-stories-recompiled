@@ -14,6 +14,7 @@
 #include "vcs_vu_math.h"
 #include "runtime/gs/gs_frontend.h"
 #include "runtime/gs/gs_draw_source.h"
+#include "runtime/gs/gs_hw.h"
 #include "debug/rsl_shadow.h"
 #include "game/vcs_hle_world.h"
 #include "game/vcs_lod_lights.h"
@@ -3304,9 +3305,32 @@ namespace
     // "Solid far palms" (vcs::hleworld::setSolidFarFoliage): the palm LODs and other far vegetation fade out with
     // distance through their prelit colour scale's alpha (qword 0x9c .w, which the EE sets per instance: 1.0 solid, 0.502
     // for the nearest palms - half transparent - down to 0 at the end of the fade; grey .xyz where buildings carry the
-    // day's tint) - game-internals.md 7b. On, a grey scale's alpha is raised to 1.0 before the packet is drawn.
+    // day's tint) - game-internals.md 7b. On, a grey scale's alpha is raised to 1.0 before the packet is drawn - less where
+    // the fog has nearly swallowed the palm: drawn solid there it was a cut-out in the fog's own colour against a sky of
+    // another colour, and showed through the edges of nearer trunks (the player's report, 2026-12-11).
     std::atomic<bool> g_solidFoliage{false};
     std::atomic<uint64_t> g_solidFoliageRaised{0};
+
+    // 1 where the fog still shows the model, down to 0 where it is all but the fog's colour: the fog amount at the model's
+    // origin, measured as the shader does (gs_draw.hlsl nativeFog / nativeDistance, the fog curve)
+    float foliageInFog(const uint8_t *vu)
+    {
+        if (!(loadI(vu, 52).v[1] & 2))
+            return 1.0f;
+        Vec4 m[4];
+        foldMatrix(vu, 24, m);
+        const Vec4 &at = m[3];
+        float w = at.v[3];
+        vcsclip::RoundFar r;
+        if (vcsclip::roundFarFromVu(vu, r))
+            w = std::sqrt(at.v[0] * at.v[0] * r.tanH * r.tanH + at.v[1] * at.v[1] * r.tanV * r.tanV + w * w);
+        const Vec4 fog = loadF(vu, 53);
+        float amount = 1.0f - std::clamp(fog.v[2] + fog.v[3] * w, 0.0f, 255.0f) / 255.0f;
+        if (const float curve = gsFogCurve(); curve > 1.0f)
+            amount = std::pow(amount, curve);
+        constexpr float kSolid = 0.65f, kGone = 0.95f;
+        return std::clamp((kGone - amount) / (kGone - kSolid), 0.0f, 1.0f);
+    }
 
     void solidFoliage(const ps2hle::MscalContext &c)
     {
@@ -3321,7 +3345,8 @@ namespace
         const float opaque = 1.0f;
         if (cs[0] == cs[1] && cs[1] == cs[2] && cs[3] < opaque)
         {
-            std::memcpy(c.vuData + 0x9Cu * 16u + 12u, &opaque, 4);
+            const float alpha = opaque * foliageInFog(c.vuData);
+            std::memcpy(c.vuData + 0x9Cu * 16u + 12u, &alpha, 4);
             g_solidFoliageRaised.fetch_add(1, std::memory_order_relaxed);
         }
     }

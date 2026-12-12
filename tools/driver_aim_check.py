@@ -9,7 +9,8 @@ driver=1) and the game sees no R1 (no handbrake), the handbrake's key still give
 stays there; he leans out of the window with the gun on the aim at four angles (leanstate); shots from each gun are counted down the camera ray and match the ammo used; the wheel switches between
 the guns; W / D still drive and steer; letting go ends the aim; the pause menu ends it; the free camera ends it. Free aim
 off: the right button is R1 again, the wheel still switches weapons; Mouse wheel in a vehicle: Radio leaves the
-weapon alone. On a motorcycle the wheel switches weapons and the right button aims from the seat as in a car.
+weapon alone. On a motorcycle the wheel switches weapons and the right button aims from the seat as in a car,
+the gun held out on the aim ahead and to both sides before any shot.
 Results: OUT/summary.txt, screenshots OUT/*.png. Default OUT: build/driver_aim/<date-time>.
 """
 import argparse
@@ -60,9 +61,13 @@ def run(c):
     def lean():
         return dict(w.split("=") for w in g.cmd("leanstate").split() if "=" in w)
 
-    def turn_to(want):  # degrees from the car's axis, + left
+    def camera_side():  # the camera's direction in degrees from the vehicle's axis, + left
+        (fx, fy, _), (cx, cy, _) = cam_front()[1], g.peekf(g.u32(ped + 0x480) + 0x10, 3)
+        return math.degrees(math.atan2(cx * fy - cy * fx, cx * fx + cy * fy))
+
+    def turn_to(want):
         for _ in range(90):
-            e = (want - float(lean()["aim"]) + 180) % 360 - 180
+            e = (want - camera_side() + 180) % 360 - 180
             if abs(e) < 4:
                 return
             g.cmd("mouse %d 0" % max(-60, min(60, round(-e * 5))))
@@ -252,7 +257,24 @@ def run(c):
     try:
         g.wait_frames(10)
         driver = aim()["driver"]
-        c.shot("bike_" + name)
+        # he holds the gun out while he only aims (the bike's own drive-by clips 0xC9 left, 0xCA right, 0xCB ahead), on the
+        # aim to every side
+        for want, clip in ((0, 0xCB), (90, 0xC9), (-90, 0xCA)):
+            turn_to(want)
+            g.wait_frames(45)
+            held = {}
+            a = g.u32(g.u32(g.u32(ped + 0x50) + 0x18))
+            while a and len(held) < 12:
+                held[g.u32(a + 0x30) & 0xFFFF] = g.peekf(a + 0x10, 1)[0]
+                a = g.u32(a)
+            g.cmd("press mouseleft 500")  # the gun's direction is measured at a shot
+            g.wait_frames(20)
+            aimed, gun = camera_side(), float(lean()["gun"])
+            off = (gun - aimed + 180) % 360 - 180
+            c.ok(name + ": a motorcycle, aiming at %+d deg without firing: the gun held out; its shot on the aim" % want,
+                 held.get(clip, 0) > 0.8 and abs(off) < 6,
+                 "clip %x at %.2f, aim %.1f, gun %.1f" % (clip, held.get(clip, 0), aimed, gun))
+            c.shot("bike_%+d" % want)
         k0, k1, shots, used = fire()
     finally:
         g.cmd("key mouseright up")

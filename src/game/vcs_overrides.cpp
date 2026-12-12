@@ -31,6 +31,7 @@
 #include "game/vcs_particle_timing.h"
 #include "game/vcs_rain_splash.h"
 #include "game/vcs_physics_timing.h"
+#include "game/vcs_vehicle_load.h"
 #include "game/vcs_music_timing.h"
 #include "game/vcs_siren_timing.h"
 #include "game/vcs_corona_streaks.h"
@@ -1522,6 +1523,7 @@ namespace
         vcs::installFrameRateHooks(runtime); // 30 / 60 fps (game/vcs_framerate.h)
         vcs::installScriptTimingHooks(runtime); // per-frame mission meters on the time step (game/vcs_script_timing.h)
         vcs::installPhysicsTimingHooks(runtime); // per-frame vehicle pushes on the time step (game/vcs_physics_timing.h)
+        vcs::installVehicleLoadHooks(runtime); // the Flatbed's timber solid on foot (game/vcs_vehicle_load.h)
         vcs::installMusicTimingHooks(runtime);   // the radio off the air on the time step (game/vcs_music_timing.h)
         vcs::installParticleTimingHooks(runtime); // particle fades and emitters on the time step (game/vcs_particle_timing.h)
         vcs::installRainSplashHooks(runtime);     // rain splashing on moving cars too (game/vcs_rain_splash.h)

@@ -2766,6 +2766,11 @@ PaletteKeyHash, TextureName) and another VCS port that loads PCSX2 packs (its gs
   nothing else in the picture moves; in 12 views over four city spots at 13:00 / 20:40 / 23:00 at 16:9 the option on
   and off give the same picture (no other world model uses a grey fading scale there). Only with the native draw (the
   default; not under PS2X_HLE=0). `worlddetail` counts the packets raised (foliage=).
+  **With the fog close** (2026-12-11, the player's captures at (-768.64, -1117.77), fog end 26 %): a palm past the fog's
+  end is wholly the fog's colour, and drawn solid it stood as a pale cut-out against the sky, whose colour at that height
+  is another, and showed through the soft edge of a near trunk (that edge's pixels are blended without depth, 6q). The
+  raised .w now falls from 1 to 0 as the fog amount at the model's origin goes from 65 to 95 % (measured as the shader
+  does: qword 53, the round far distance, the fog curve). Palms the fog leaves visible stay solid.
 
 ### 7c. The world's camera in VU1 memory, and Project2DFX's distant lights (2026-11-17, World)
 
@@ -4409,13 +4414,13 @@ hidden run (rig `peek` / `poke`, snapshots diffed).
   - **Bikes, the BMX, the quad and the jet ski** (2026-12-10, the player's wish; ChrisM-Pek's version was cars only):
     the driver's fire FUN_002CEBE0 runs for every vehicle from 0x13AE2C (CVehicle's player control FUN_0013A0A0,
     called by three ProcessControls) but returns early for the quad (type 9, 0x2CEC6C); bikes, the BMX and the quad
-    fire from **FUN_002CF4A8** (a0 the vehicle, kept in $s5; called from the ped's update at 0x1A0084), which hands the
-    jet ski (type 2) to **FUN_002CF078** (a0 vehicle in $s6, a1 the ped). Each has its own slot-5 gate: the weapon info
+    fire from **FUN_002CF4A8** (a0 the vehicle, kept in $s5; called from the ped's update at 0x1A0084), which hands
+    every one of them with a driver's fire to **FUN_002CF078** (a0 vehicle in $s6, a1 the ped): that one plays the clips
+    and fires (corrected 2026-12-11; the hook sat on FUN_002CF4A8 and no pose was ever held). Each has its own slot-5 gate: the weapon info
     call returning to **0x2CF538** / **0x2CF0F0** (the car's 0x2CEC90) - the pistol is given the copy there too. Each
-    reads the same window flags (0x2CF5C8 / 0x2CF17C), and with **neither set plays a clip ahead** (0x2CF5E0), which
-    cars do not have; their side clips point ~45 deg forward (pictures of the PCJ-600 and the quad). So for them the
-    side is three-way (ahead within 20 deg of the axis, a side past 30) and the torso is not turned (a turn reckoned
-    from a car's 90 deg clip took them the wrong way). The jet ski's camera is the boats' follow camera, mode 22.
+    reads the same window flags (0x2CF5C8 / 0x2CF17C); the clips are the vehicle's own group's 0xC9 left, 0xCA right,
+    **0xCB ahead** (played when FUN_00285F20 called at 0x2CF1A4 says so), which cars do not have; their side clips point ~45 deg forward (pictures of the PCJ-600 and the quad). So for them the
+    side is three-way (ahead within 35 deg of the axis, a side past 55; below, "Bikes hold the gun out"). The jet ski's camera is the boats' follow camera, mode 22.
     Boats (type 1, Speeder, Dinghy) fire nothing from the driver's seat - left out. Measured with an SMG and the pistol
     on the PCJ-600, Sanchez, BMX, quad and jet ski: shots = rounds used (`driver_aim_check` covers the PCJ-600). Game > Combat > **Drive-by aiming** (`controls.driveby_aim`,
     `VCS_DRIVEBY_AIM`): Manual (default, needs mouse free aim) - the right mouse button fixed as the aim key, Look left /
@@ -4453,6 +4458,23 @@ hidden run (rig `peek` / `poke`, snapshots diffed).
     (208), Patriot (209: his head through the roof), Coach (237), Rhino (246) and Forklift (251: his
     head in its roof) keep the window clips with the torso turned; in tall lorries and vans he fires over a roof higher than he is. The pose
     follows the aim's heading only, not its height (the clips' own pitch is -3 to 7 deg); the shots go to the circle. `VCS_DRIVER_LEAN=0`: no car has it.
+  - **Where he sits while he leans out** (2026-12-11, the player's captures: Vic's back through the door of the van, the
+    Flatbed, the Walton). The clips are made for a saloon. FUN_0020C468 sets a seated ped's place from the model info's
+    seat (FUN_00214AD0 returning to 0x20C7EC, a1 the place in the vehicle's axes, +x outwards): the hook adds the
+    model's own (out, up) from `kLeanFits`, eased over 0.2 s. Where the cab is too tall to fire over, he leans out to the
+    left only and the right uses the old window clip with the torso turned (`roof` false). Values from pictures of each
+    tall car at 90 / -90 / 20 deg; `leanstate fit <out> <up> <roof 0|1>` tries others in a running game.
+  - **Bikes hold the gun out** (2026-12-11, the player: "no aiming animation on motorbikes"): the game plays 0xC9 - 0xCB
+    only for the length of a burst. While the right button is held the clip is blended in (delta 8) and kept (its
+    removal, the GetAssoc + fade after the burst, is skipped), and the torso is turned for the rest of the angle.
+    **The turn's axis**: CPedIK turns the torso through `FUN_0024E468` (a rotation of a frame's matrix about an axis),
+    ra 0x2EE9E0, about the spine's own first axis. A rider leans forward, so a 45 deg turn lifted the gun by 39 deg on
+    the PCJ-600; the hook gives it the world's vertical in the parent bone's frame. The IK stops at 50 deg, so on these
+    the turn is asked at 2/3 and multiplied by 1.5. Measured on the PCJ-600 at ten angles: within 4 deg of the aim (11
+    straight behind), height within 5; quad, BMX, jet ski within 6. `driver_aim_check` looks at three.
+  - **The driver's circle is the game's** (2026-12-11, the player's wish; it was one drawn by our overlay): the crosshair
+    record **0x6EDD30** (+0x10 a world place, +0x2C the colour, +0x30 the target) is drawn by FUN_00319058 when the
+    player's +0xCC8 bit 51 (free aim) is set; both are set for that call only, the sprite moved to the aim's height.
   - Input (`vcs_input.cpp`): the aim key is the right mouse button (fixed since 2026-12-10; before, R1's keys other than
     the handbrake's). In the PC scheme, in a vehicle, that
     is the secondary fire (right mouse button); Space (Handbrake) is R1's other key there. While aiming, R1 is left
@@ -4920,6 +4942,25 @@ What it reads and how it takes a pick (src/game/vcs_wheel.cpp; the player's wish
 - **The picture loses its colour while the wheel is open** (as GTA V's): the display blit's `params.w`
   (`gsHwSetDesaturate`, gs_util.hlsl `ps_blit`: toward the Rec. 601 luminance, in the picture's own gamma), eased to 0.8
   in ~0.25 s and back in ~0.15 s; the HUD and the wheel are drawn after it, in colour.
+### 12l. Collision models, a vehicle's optional parts, the Flatbed's timber (2026-12-11, this fork)
+
+The player walked through the timber on a Flatbed (model 220).
+- **CColModel**, read from its copy routine FUN_00288540 (the model info's +0x14 points at it): +0x00 the bounding sphere
+  (centre, radius), +0x10 / +0x20 the box (two vec4), +0x30 u16 count with +0x40 (0 on vehicles), **+0x32 u16 triangles**
+  with **+0x48 vertices** (3 x s16, 1/128 m) and **+0x4C triangles** (8 bytes: three byte offsets into the vertices, 6
+  each, then a u16 surface), +0x34 u8 spheres with +0x38 (0x20 bytes each), +0x35 u8 lines (the wheels) with +0x3C,
+  +0x36 u8 boxes with +0x44 (0x30 bytes each: min, max, surface).
+- **FUN_002B8ED0** collides two bodies: a0 A's matrix, a1 A's model, a2 B's matrix, a3 B's model, t0 - t2 the results. The
+  matrix is the entity itself (model index +0x56). A walking ped is A, the vehicle B (call at 0x1FA054).
+- **Optional parts**: vehicle **+0x22C / +0x22D** (s8) hold the numbers of the `extraN` parts it was made with (0 =
+  extra1, -1 none). Found with eight Flatbeds side by side: 0 exactly where the picture has the load.
+- The Flatbed's timber is extra1; its collision model has the cab, the chassis and the flat bed (10 triangles) and no
+  load: the original lets one walk through it. `src/game/vcs_vehicle_load.cpp` gives that call, for a ped against a
+  loaded Flatbed, a copy of the model with the load's three steps added (30 triangles, measured on the mesh: tops at
+  0.92, 1.22 and 1.80 m), in guest memory at 0x60200 - 0x605FF. Cars, shots and empty Flatbeds keep the game's.
+  `VCS_FLATBED_LOAD=0`: the game's. Dropped on the load he stood 1.18 m up (on the bed, inside the planks) and now
+  2.67 m; on an empty bed 1.15 m either way (`tools/vehicle_load_check.py`).
+
 ## 13. Open questions / next research targets
 
 - Main loop, frame limiter, CTimer (section 4) - milestone 4 (60 fps).

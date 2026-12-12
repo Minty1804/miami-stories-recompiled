@@ -1522,6 +1522,7 @@ Python scripts still usable on their own. docs/LAUNCHER.md has the whole of it; 
 | `VCS_DRIVEBY_AIM=0\|1` | Game > Combat > Drive-by aiming for this run: 0 Original (look left / right), 1 Manual (the right mouse button, with free aim) |
 | `VCS_DRIVER_LEAN=0` | manual drive-by in a car: the driver's own window clips with the torso turned, not the passenger's lean-out; `leanstate` shows the pose, `leanstate <0..1>` fixes its clip's time (-1: the aim again); `VCS_DRIVER_MUZZLE=1` adds where the gun points at each shot - game-internals.md 12c |
 | `VCS_DRIVER_IK=0` | manual drive-by, where Vic does not lean out (Patriot, Domestobot, Coach, Rhino, Forklift, or `VCS_DRIVER_LEAN=0`): no torso turn toward the aim (the side hold stays; game-internals.md 12c) |
+| `VCS_FLATBED_LOAD=0` | the Flatbed's timber without collision, as the original (`src/game/vcs_vehicle_load.cpp`, `tools/vehicle_load_check.py`; game-internals.md 12l) |
 | `VCS_DRIVEBY_RATE=0\|1` | Game > Combat > Drive-by fire rate for this run: 0 as on the PS2, 1 the gun's own rate (the menu shows it read-only) |
 | `VCS_DRIVEBY_HOOKS=0` | the NPC drive-by's fire rate left alone: a shot every frame, as the original game (the setting then does nothing; game/vcs_driveby.h) |
 | `VCS_PED_DISTANCE=100..200` | World > Draw distance > Pedestrian distance for this run (percent of the game's spawn / removal distances; game-internals.md 12d) |

@@ -2518,3 +2518,14 @@ player chose bright, the look the game has most of the time. Always on, as a fix
   target and ammo rules; driving only the animation keeps the driver's fire as it was checked.
 - **The clip's time from measurements, not the game's cosine**: the cosine left the gun up to 20 deg beside the reticle.
 - **Five vehicles left out by model number** (Domestobot, Patriot, Coach, Rhino, Forklift), from pictures of every car.
+- **Tall cars get a place of their own, not another animation** (the player's captures of the van, the Flatbed and the
+  Walton: "adjust it or change it"): he sits a little further out and higher while he leans out, by model, from pictures;
+  where the cab is too tall to fire over, only the right side changes back to the window clip with the torso turned.
+- **Motorbikes: the game's own drive-by clips held while aiming**, the torso turned about the vertical for the rest.
+- **The driver's circle is the game's crosshair**, the one free aim on foot shows, not ours.
+- **The Flatbed's timber is solid for people on foot only** (always on, `VCS_FLATBED_LOAD=0`): a gap in the model's
+  collision on the PS2 too, but nobody would turn the fix off. Cars and shots stay the game's, so missions do too.
+- **Fog options renamed** (the player could not tell what they do): *How far you can see* (`fog.distance`) and *Where the
+  haze begins* (`fog.start`); the keys in vcs.ini stay.
+- **Solid far palms give way to the fog**: solid up to 65 % fog, gone at 95 %. Drawn solid past that they were pale
+  cut-outs. The game's own fade would have brought the ghost rows back.

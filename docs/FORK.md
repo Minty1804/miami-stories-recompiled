@@ -24,7 +24,7 @@ versions easily.
 | | Upstream | This fork |
 |---|---|---|
 | **Texture packs** | Not supported | HD packs made for PCSX2 work as they are (below). *Graphics > Texture packs*, on by default |
-| **Fog** | The game's fog as it is | *Graphics > Fog*: **Fog distance** 10-175% (175% by default: the city further, the world's edge still hidden; 100% is the original) and **Fog start** 0-300% (100%) |
+| **Fog** | The game's fog as it is | *Graphics > Fog*: **How far you can see** 10-175% (175% by default: the city further, the world's edge still hidden; 100% is the original) and **Where the haze begins** 0-300% (100%) |
 | **Exposure** | The game's brightness as it is | *Graphics > Image quality > Exposure*, 50-200% (100%, the original): shadows open up, white stays white, the HUD keeps its colours |
 | **Sky at dusk** | The sky's gradient shows colour bands | Broken up by a fine dither (always on) |
 | **Trails** | The blurred trails / colour pass at the PS2's resolution | *Graphics > Effects > Sharp trails*: drawn at full resolution, without the blur (off by default) |
@@ -50,7 +50,8 @@ PCSX2's region (`-r<w>x<h>-`) and mip-level (`-mip<n>`) file names (skipped and 
 | **Empire businesses at a distance** | A business (yours or a gang's) is a flat low-detail block until 200 m away (x and y) and gone past 400 m, whatever the draw distance; its parked cars appear only within 110 m | The building follows *Draw distance* (600 m / 1200 m at 300%), its cars *Car distance* (220 m at 200%); 100% is the original ([game-internals 12i](game-internals.md)) |
 | **Cars' detail at a distance** | Low-detail model at 70 m, gone at 100 m, whatever the draw distance | Grows with the draw distance (140 m / 200 m at 200%; always on) |
 | **Far palms** | With a texture pack or anisotropic filtering, far fronds look see-through | As solid as up close (always on) |
-| **Far palms fading out** | Far palms fade with distance: at long draw distances rows look like ghosts | Far palms stay solid (always on since 2026-12-09, no setting; `VCS_SOLID_FAR_PALMS=0` for a run) |
+| **Far palms fading out** | Far palms fade with distance: at long draw distances rows look like ghosts | Far palms stay solid until the fog has nearly covered them (always on since 2026-12-09, no setting; `VCS_SOLID_FAR_PALMS=0` for a run) |
+| **The Flatbed's timber** | The truck's load of planks has no collision: one walks through it | Solid for people on foot (always on; `VCS_FLATBED_LOAD=0` for a run) |
 | **Far fences** | A chain-link fence far away turns into a band of sky | Shows what is behind it (always on) |
 | **Far view from interiors** | Inside, the camera sees half as far: towers through a window show only while aiming | The city stays in view (always on) |
 | **Distant lights** | Street lights vanish past their short corona distance | *World > Details*: Project2DFX's far lights glow over the city at night, ~4,400 of them, hidden behind buildings (off by default; the build downloads the light table, MIT); softer than the mod's since 2026-12-02: smaller growth with distance, a haze, and crowds of lights dimmed so a far row or block never turns into one blob |
@@ -85,7 +86,7 @@ PCSX2's region (`-r<w>x<h>-`) and mip-level (`-mip<n>`) file names (skipped and 
 
 | | Upstream | This fork |
 |---|---|---|
-| **Shooting while driving** | The PS2's drive-by: SMGs only, to the side you look | *Game > Combat > Drive-by aiming*: Manual (the default, with free aim) - hold the right mouse button (fixed) to aim a pistol or SMG from the driver's seat of a car, a motorcycle, the BMX, the quad or the jet ski (in a car Vic leans out of the window with the game's own passenger animations, the gun on the aim all the way round; on the others the game's clip ahead or to a side), Look left / right off there; Original - the PS2's, with its look keys shown under the choice. The wheel switches guns (or the radio: *Keyboard > Mouse > Mouse wheel in a vehicle*) |
+| **Shooting while driving** | The PS2's drive-by: SMGs only, to the side you look | *Game > Combat > Drive-by aiming*: Manual (the default, with free aim) - hold the right mouse button (fixed) to aim a pistol or SMG from the driver's seat of a car, a motorcycle, the BMX, the quad or the jet ski (in a car Vic leans out of the window with the game's own passenger animations, the gun on the aim all the way round; on the others he holds the gun out toward the aim), with the circle of free aim on foot, Look left / right off there; Original - the PS2's, with its look keys shown under the choice. The wheel switches guns (or the radio: *Keyboard > Mouse > Mouse wheel in a vehicle*) |
 | **Headshots** | Most guns need several shots to the head | *Game > Combat > Headshots always kill* (on by default); other hits as before |
 | **Aim speed** | Vic raises the gun about 0.2 s after the button | *Game > Combat*: Fast (2/3 of the time, the default) or Faster (half); the game's own speed is no choice since 2026-12-09 (`VCS_AIM_SPEED=1` for a run) |
 | **Aiming circle** | The game's large circle | *Game > Combat*: Original, Small (a dot the guns hit), Spread (the shotgun's real spread) (Original by default) |

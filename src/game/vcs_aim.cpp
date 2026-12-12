@@ -2,6 +2,7 @@
 #include "game/vcs_aim.h"
 
 #include "game/vcs_memory.h"
+#include "game/vcs_trainer.h"
 #include "ps2_runtime.h"
 #include "ps2_runtime_macros.h"
 #include "runtime/ps2_control.h"
@@ -124,7 +125,7 @@ namespace vcs::aim
         std::atomic<uint32_t> g_pellets{0}; // shotgun pellets sent down the camera ray ("aimstate")
         std::atomic<uint32_t> g_meleeSkips{0};
         PS2Runtime::RecompiledFunction g_origDriverFire = nullptr, g_origWeaponInfo = nullptr, g_origBikeFire = nullptr;
-        constexpr uint32_t kBikeFire = 0x002CF4A8u;
+        constexpr uint32_t kBikeFire = 0x002CF078u;
         uint32_t g_windowFlags = 0, g_windowBefore[2] = {};
         uint32_t g_restoreRa = 0;       // where kRestoreWindows returns to (the routine's own caller)
         bool g_restorePending = false;  // flags forced, not yet put back
@@ -433,9 +434,8 @@ namespace vcs::aim
         constexpr uint32_t kAimInfoReturn = 0x001F88D0u; // ProcessControl's weapon info call, before its aim test
         constexpr uint32_t kPedFlags = 0x1C8u, kAimingGunBit = 0x100u, kPedIk = 0x330u;
         constexpr float kSideHold = 0.2618f; // 15 deg
-        // bikes: the clip ahead within 20 deg, left past 30 - their side clips point ~45 deg forward (pictures of the PCJ
-        // and the quad), so the midpoint between the two is ~22 deg
-        constexpr float kAheadIn = 0.3491f, kAheadOut = 0.5236f;
+        // bikes: the clip ahead, left past 55 deg, back ahead under 35 (the torso covers 50 deg either side of a clip)
+        constexpr float kAheadIn = 0.6109f, kAheadOut = 0.9599f;
         constexpr uint32_t kFrameCounter = 0x004CD124u; // CTimer::m_FrameCounter
         PS2Runtime::RecompiledFunction g_origPointGunAt = nullptr, g_origPointGunInDirection = nullptr;
         bool g_ikOn = true;
@@ -455,6 +455,45 @@ namespace vcs::aim
             return a;
         }
 
+        // PointGunInDirection's last step puts the yaw on the torso's keyframe: FUN_0024E468 (a0 the quaternion, a1 an axis,
+        // f12 degrees, a2 2 = in the frame of the bone it hangs from) from 0x2EE9D8, $s1 the skeleton (+4 bones, +0x28
+        // their matrices of 64 bytes, +0x30 {id} of 8). The axis is that bone's first, up along the spine (the constant
+        // 1 0 0 at 0x4B46E8): right for somebody upright; a rider bent over the tank turned about his slanting back, and
+        // the gun rose as he turned (measured on the PCJ: 45 deg of turn lifted it by 39). For the driver it is the
+        // world's vertical in that bone's frame instead. On a bike he turns half as far again as the torso's table lets
+        // him (50 deg -> 75): behind him there is no clip.
+        constexpr uint32_t kRotateFrame = 0x0024E468u, kTorsoYawReturn = 0x002EE9E0u;
+        constexpr uint32_t kTorsoParent = 2u;      // the bone's id the torso (id 3, ped +0x2C0) hangs from
+        constexpr uint32_t kTorsoAxis = 0x60180u;  // our axis, next to the stand-in association
+        constexpr float kBikeTurn = 1.5f;
+        PS2Runtime::RecompiledFunction g_origRotateFrame = nullptr;
+        bool g_ikOurs = false; // the running PointGunInDirection is the driver's
+        PS2_GUEST_CC void rotateFrame(uint8_t *rdram, R5900Context *ctx, PS2Runtime *runtime)
+        {
+            if (GPR_U32(ctx, 31) == kTorsoYawReturn && GPR_U32(ctx, 18) == rd32(kPlayerPed) + kPedIk &&
+                std::exchange(g_ikOurs, false))
+            {
+                const uint32_t hier = GPR_U32(ctx, 17), n = rd32(hier + 4u), ids = rd32(hier + 0x30u);
+                for (uint32_t i = 0; i < n && i < 64u; ++i)
+                    if ((rd32(ids + i * 8u) & 0xFFu) == kTorsoParent)
+                    {
+                        const uint32_t m = rd32(hier + 0x28u) + i * 64u;
+                        const float x = rdf(m + 8u), y = rdf(m + 0x18u), z = rdf(m + 0x28u), l = std::sqrt(x * x + y * y + z * z);
+                        if (l > 0.5f && l < 2.0f && x > 0.2f)
+                        {
+                            wrf(kTorsoAxis, x / l);
+                            wrf(kTorsoAxis + 4u, y / l);
+                            wrf(kTorsoAxis + 8u, z / l);
+                            SET_GPR_U32(ctx, 5, kTorsoAxis);
+                        }
+                        break;
+                    }
+                if (g_driver && rd32(g_driver + 0x354u) != 0)
+                    ctx->f[12] *= kBikeTurn;
+            }
+            g_origRotateFrame(rdram, ctx, runtime);
+        }
+
         PS2_GUEST_CC void pointGunAt(uint8_t *rdram, R5900Context *ctx, PS2Runtime *runtime)
         {
             const uint32_t ped = GPR_U32(ctx, 4);
@@ -463,8 +502,9 @@ namespace vcs::aim
                 g_ikSet = false;
                 wr32(ped + kPedFlags, rd32(ped + kPedFlags) & ~kAimingGunBit);
                 SET_GPR_U32(ctx, 4, ped + kPedIk);
-                ctx->f[12] = headingOf(ped) + g_ikTurn;
+                ctx->f[12] = headingOf(ped) + g_ikTurn / (g_origRotateFrame && rd32(g_driver + 0x354u) != 0 ? kBikeTurn : 1.0f);
                 ctx->f[13] = 0.0f;
+                g_ikOurs = g_origRotateFrame != nullptr;
                 g_origPointGunInDirection(rdram, ctx, runtime); // in PointGunAt's place: returns to its caller
                 return;
             }
@@ -504,6 +544,63 @@ namespace vcs::aim
         constexpr uint32_t kLeanClip = kScratch + 0x100; // the stand-in association
         constexpr uint32_t kOwnClipReturns[2] = {0x002CEDA4u, 0x002CEE54u}; // FUN_002CEBE0's lookups of the side's own clip
         constexpr float kLeanCross = 0.14f; // 8 deg past the axis before he changes side
+        // How far Vic is moved out of his seat while he leans out, by model: the seat's and the window's places differ from
+        // one body to the next (a van's door stands further out, a lorry's sill higher), the clip does not, and the door
+        // or the roof cut through him. Outwards and up in metres, on top of the seat (CPed::SetPedPositionInCar
+        // FUN_0020C468 hands the driver's seat to FUN_00214AD0 first). `roof` false: the roof is too high to fire over -
+        // he aims right through the cabin from his seat, the driver's own clip with the torso turned.
+        struct LeanFit
+        {
+            uint16_t model;
+            float out, up;
+            bool roof;
+        };
+        constexpr LeanFit kLeanFits[] = {
+            // chosen on pictures of each at 5, -90 and 178 deg (2026-12-11)
+            {180, 0.15f, 0.10f, true},  // Bobcat
+            {182, 0.18f, 0.15f, true},  // Burrito
+            {200, 0.15f, 0.10f, true},  // Landstalker
+            {183, 0.12f, 0.08f, true},  // Cabbie
+            {195, 0.12f, 0.08f, true},  // Glendale
+            {197, 0.12f, 0.08f, true},  // Hermes
+            {267, 0.12f, 0.08f, true},  // Cuban Hermes
+            {271, 0.12f, 0.08f, true},  // Regina
+            {210, 0.25f, 0.28f, true},  // Pony
+            {217, 0.20f, 0.20f, true},  // Walton
+            {218, 0.22f, 0.15f, true},  // Barracks OL
+            {220, 0.28f, 0.30f, true},  // Flatbed
+            {221, 0.22f, 0.15f, true},  // Barracks OL
+            {223, 0.16f, 0.14f, true},  // Moonbeam
+            {224, 0.28f, 0.30f, true},  // Rumpo
+            {234, 0.28f, 0.36f, true},  // VCPD Enforcer
+            {240, 0.22f, 0.24f, true},  // Securicar
+            {245, 0.20f, 0.16f, true},  // Sandking
+            {268, 0.22f, 0.22f, true},  // FBI Rancher
+            {269, 0.22f, 0.20f, true},  // Gang Rancher
+            {216, 0.22f, 0.12f, false}, // Linerunner
+            {227, 0.22f, 0.12f, false}, // Ambulance
+            {235, 0.22f, 0.12f, false}, // Boxville
+            {236, 0.22f, 0.12f, false}, // Benson
+            {238, 0.22f, 0.12f, false}, // Mule
+            {241, 0.22f, 0.12f, false}, // Trashmaster
+            {243, 0.22f, 0.12f, false}, // Yankee
+            {244, 0.22f, 0.12f, false}, // Mr. Whoopee
+        };
+        LeanFit g_leanTune = {0, 0.0f, 0.0f, true}; // leanstate fit <out> <up> <roof>: instead of the table, model 1
+        LeanFit leanFit(uint32_t car)
+        {
+            const uint16_t model = static_cast<uint16_t>(rd32(car + 0x54u) >> 16);
+            if (g_leanTune.model)
+                return g_leanTune;
+            for (const LeanFit &f : kLeanFits)
+                if (f.model == model)
+                    return f;
+            return {model, 0.0f, 0.0f, true};
+        }
+        constexpr uint32_t kSeatAdjust = 0x00214AD0u, kSeatAdjustReturn = 0x0020C7ECu; // the driver's seat, a1 its place
+        PS2Runtime::RecompiledFunction g_origSeatAdjust = nullptr;
+        float g_leanOut = 0.0f; // 0 in the seat .. 1 moved out; over a fifth of a second
+        uint32_t g_leanOutAt = 0;
         struct Lean
         {
             enum Phase { None, Begin, Held, Crossing } phase = None;
@@ -605,7 +702,7 @@ namespace vcs::aim
                     wr32(a + 8u, rd32(a + 8u) | 4u);
                 }
             const float rel = g_lean.rel;
-            const bool wantRoof = g_lean.phase == Lean::None || g_lean.phase == Lean::Begin ? rel < 0.0f
+            const bool wantRoof = !leanFit(car).roof ? false : g_lean.phase == Lean::None || g_lean.phase == Lean::Begin ? rel < 0.0f
                                   : std::sin(rel) > std::sin(kLeanCross)                    ? false
                                   : std::sin(rel) < -std::sin(kLeanCross)                   ? true
                                                                                             : g_lean.roof;
@@ -669,13 +766,38 @@ namespace vcs::aim
             ctx->r[31] = g_leanReturn.ra;
             ctx->pc = kDriverFire;
         }
+        PS2_GUEST_CC void seatAdjust(uint8_t *rdram, R5900Context *ctx, PS2Runtime *runtime)
+        {
+            const uint32_t ped = GPR_U32(ctx, 4), at = GPR_U32(ctx, 5);
+            if (GPR_U32(ctx, 31) == kSeatAdjustReturn && ped == rd32(kPlayerPed) && (g_lean.phase != Lean::None || g_leanOut > 0.0f))
+            {
+                const uint32_t now = rd32(0x004CD104u); // CTimer::m_snTimeInMilliseconds
+                const float step = static_cast<float>(std::min(now - g_leanOutAt, 100u)) / 200.0f;
+                g_leanOutAt = now;
+                g_leanOut = std::clamp(g_leanOut + (g_lean.phase != Lean::None ? step : -step), 0.0f, 1.0f);
+                const uint32_t car = rd32(ped + kPedVehicle);
+                if (car && rd32(car + 0x354u) == 0)
+                {
+                    const LeanFit fit = leanFit(car);
+                    wrf(at, rdf(at) + fit.out * g_leanOut); // + outwards: the seat's x is mirrored after this
+                    wrf(at + 8u, rdf(at + 8u) + fit.up * g_leanOut);
+                }
+            }
+            g_origSeatAdjust(rdram, ctx, runtime);
+        }
         // before the driver's fire: the pose's guest call, which comes back to it
         bool lean(R5900Context *ctx, uint32_t car)
         {
             if (!g_leanOn || GPR_U32(ctx, 31) != kDriverReturn)
                 return false;
             const uint32_t ped = rd32(kPlayerPed);
-            const bool aiming = car == g_driver && car && leanFits(car) && driverGun(ped) && leanClipsLoaded();
+            bool aiming = car == g_driver && car && leanFits(car) && driverGun(ped) && leanClipsLoaded();
+            if (aiming && !leanFit(car).roof)
+            {
+                const uint32_t cam = activeCam();
+                const float left = std::sin(wrapAngle(std::atan2(-rdf(cam + 0x10), rdf(cam + 0x14)) - headingOf(car)));
+                aiming = left > (g_lean.phase == Lean::None ? 0.0f : -std::sin(kLeanCross));
+            }
             if (!aiming && (g_lean.phase == Lean::None || car != g_lean.car))
                 return false;
             if (aiming && g_lean.phase != Lean::None && (g_lean.car != car || g_lean.ped != ped))
@@ -696,12 +818,13 @@ namespace vcs::aim
 
         // where the gun points when the driver fires, from the hand's matrix (a3) the shot's muzzle is put through
         // (FUN_00175338 from 0x2CC37C): the gun lies along the hand's first axis. For leanstate.
-        constexpr uint32_t kTransformPoints = 0x00175338u, kDriverMuzzleReturn = 0x002CC384u;
+        constexpr uint32_t kTransformPoints = 0x00175338u, kDriverMuzzleReturn = 0x002CC384u,
+                           kBikeMuzzleReturn = 0x002CB930u;
         PS2Runtime::RecompiledFunction g_origTransformPoints = nullptr;
         std::atomic<float> g_leanGun{0.0f}, g_leanGunPitch{0.0f};
         PS2_GUEST_CC void transformPoints(uint8_t *rdram, R5900Context *ctx, PS2Runtime *runtime)
         {
-            if (GPR_U32(ctx, 31) == kDriverMuzzleReturn && GPR_U32(ctx, 18) == g_driver && g_driver)
+            if ((GPR_U32(ctx, 31) == kDriverMuzzleReturn || GPR_U32(ctx, 31) == kBikeMuzzleReturn) && GPR_U32(ctx, 18) == g_driver && g_driver)
             {
                 const uint32_t m = GPR_U32(ctx, 7);
                 const float x = rdf(m), y = rdf(m + 4), z = rdf(m + 8);
@@ -709,6 +832,31 @@ namespace vcs::aim
                 g_leanGunPitch.store(std::atan2(z, std::hypot(x, y)) * 57.29578f);
             }
             g_origTransformPoints(rdram, ctx, runtime);
+        }
+
+        // The side the driver fires to (g_side), held past a few degrees; returns the aim's angle from the vehicle's axis
+        // (+ left). Bikes, the BMX, the quad and the jet ski have a clip ahead too; cars a side only.
+        float chooseSide(uint32_t car, uint32_t cam)
+        {
+            const float rel = wrapAngle(std::atan2(-rdf(cam + 0x10), rdf(cam + 0x14)) - headingOf(car));
+            const bool ahead = rd32(car + 0x354u) != 0;
+            const float a = std::fabs(rel);
+            if (g_sideCar != car)
+            {
+                g_sideCar = car;
+                g_side = ahead && a < kAheadIn ? 0 : (rel > 0.0f ? 1 : -1);
+            }
+            else if (g_side == 0)
+            {
+                if (a > kAheadOut)
+                    g_side = rel > 0.0f ? 1 : -1;
+            }
+            else if (ahead && a < kAheadIn)
+                g_side = 0;
+            else if (g_side == 1 ? (rel < -kSideHold && rel > -3.14159265f + kSideHold)
+                                 : (rel > kSideHold && rel < 3.14159265f - kSideHold))
+                g_side = -g_side;
+            return rel;
         }
 
         PS2_GUEST_CC void driverFire(uint8_t *rdram, R5900Context *ctx, PS2Runtime *runtime)
@@ -724,34 +872,15 @@ namespace vcs::aim
                     // The chase camera's window flags choose the lean-out animation. Restore them at the guest return,
                     // even if the driver routine yields before it finishes.
                     const uint32_t cam = activeCam();
-                    // the aim's angle from the car's axis (+ left), the side held past kSideHold
-                    const float rel = wrapAngle(std::atan2(-rdf(cam + 0x10), rdf(cam + 0x14)) - headingOf(car));
-                    // bikes, the BMX, the quad and the jet ski have a clip ahead too (FUN_002CF4A8 with neither flag set,
-                    // 0x2CF5E0): it plays while the aim is near the axis (kAheadIn / kAheadOut); cars a side only
-                    const uint32_t type = rd32(car + 0x354);
-                    const bool ahead = type != 0;
-                    const float a = std::fabs(rel);
-                    if (g_sideCar != car)
-                    {
-                        g_sideCar = car;
-                        g_side = ahead && a < kAheadIn ? 0 : (lookingLeft(cam) ? 1 : -1);
-                    }
-                    else if (g_side == 0)
-                    {
-                        if (a > kAheadOut)
-                            g_side = rel > 0.0f ? 1 : -1;
-                    }
-                    else if (ahead && a < kAheadIn)
-                        g_side = 0;
-                    else if (g_side == 1 ? (rel < -kSideHold && rel > -3.14159265f + kSideHold)
-                                         : (rel > kSideHold && rel < 3.14159265f - kSideHold))
-                        g_side = -g_side;
+                    const float rel = chooseSide(car, cam);
                     if (g_lean.phase != Lean::None) // the side he fires to is the pose's
                     {
                         g_side = g_lean.roof ? -1 : 1;
                         wr32(kLeanClip + 8u, g_lean.phase == Lean::Begin ? 1u : 0u);
                         wrf(kLeanClip + 0x24u, 0.0f);
                     }
+                    else if (rd32(car + 0x354u) == 0 && g_leanOn && !leanFit(car).roof)
+                        g_side = -1; // too high a roof: leaning out to the left, through the cabin to the right
                     g_ikTurn = wrapAngle(rel - static_cast<float>(g_side) * 1.57079633f);
                     std::memcpy(&g_ikFrame, rdram + kFrameCounter, 4);
                     if (!g_restorePending)
@@ -761,15 +890,64 @@ namespace vcs::aim
             g_origDriverFire(rdram, ctx, runtime);
         }
 
-        // [Minty1804 fork] bikes, the BMX, the quad and the jet ski fire from FUN_002CF4A8 (a0 the vehicle; from the ped's
-        // update at 0x1A0084), which reads the same window flags (0x2CF5C8, and FUN_002CF078's 0x2CF17C for the jet
-        // ski): forced to the side the driver's fire chose this frame, put back at its return.
+        // [Minty1804 fork] (2026-12-11, the player's report: no pose on a bike) Bikes, the BMX, the quad and the jet ski fire
+        // from FUN_002CF078 (a0 the vehicle, a1 its driver, a2 the bike's animation group; through the vehicles' own
+        // FUN_002CF818 / 002CF840, the jet ski through FUN_002CF4A8). It reads the same window flags: with one set the
+        // side's clip is held (0xC9 left, 0xCA right) for as long, with neither the one ahead (0xCB), that one only with
+        // the fire button down. While the driver aims: the flags as the aim is, the fire button taken as down for the
+        // choice of the clip alone (its call returning to kAheadTestReturn; the shot asks again), the clips blended in
+        // instead of put on at once (AddAnimation -> BlendAnimation, the old one left to it), and the torso turned from
+        // the clip toward the aim by the game's IK as in a car (driverWeaponInfo, pointGunAt).
+        constexpr uint32_t kAheadTest = 0x00285F20u, kAheadTestReturn = 0x002CF1ACu;
+        constexpr uint32_t kAddAnim = 0x00224FD0u;
+        constexpr uint32_t kBikeAddReturns[3] = {0x002CF258u, 0x002CF304u, 0x002CF3A8u};
+        // FUN_002CF078's lookups of clips it drops at once: the other ways' and, with no aim, all three
+        constexpr uint32_t kBikeDropReturns[9] = {0x002CF1C4u, 0x002CF1E8u, 0x002CF270u, 0x002CF294u, 0x002CF314u, 0x002CF338u,
+                                                  0x002CF420u, 0x002CF444u, 0x002CF468u};
+        PS2Runtime::RecompiledFunction g_origAheadTest = nullptr, g_origAddAnim = nullptr;
+        uint32_t g_bikePed = 0; // the driver posed by us: his clips fade until he gets off or aims no more
+        bool g_bikeAiming = false;
+        constexpr float kBikeClipYaw = 1.57079633f; // the side clips' direction from the bike's axis
+
         PS2_GUEST_CC void bikeFire(uint8_t *rdram, R5900Context *ctx, PS2Runtime *runtime)
         {
-            const uint32_t bike = GPR_U32(ctx, 4);
-            if (g_driver && bike == g_driver && !g_restorePending && driverGun(rd32(kPlayerPed)))
-                forceWindows(ctx, activeCam(), g_sideCar == bike ? g_side : (lookingLeft(activeCam()) ? 1 : -1));
+            const uint32_t bike = GPR_U32(ctx, 4), ped = GPR_U32(ctx, 5);
+            g_bikeAiming = false;
+            if (g_driver && bike == g_driver && ped == rd32(kPlayerPed) && driverGun(ped))
+            {
+                const uint32_t cam = activeCam();
+                const float rel = chooseSide(bike, cam);
+                g_ikTurn = wrapAngle(rel - static_cast<float>(g_side) * kBikeClipYaw);
+                std::memcpy(&g_ikFrame, rdram + kFrameCounter, 4);
+                g_bikeAiming = true;
+                g_bikePed = ped;
+                if (!g_restorePending)
+                    forceWindows(ctx, cam, g_side);
+            }
             g_origBikeFire(rdram, ctx, runtime);
+        }
+        PS2_GUEST_CC void aheadTest(uint8_t *rdram, R5900Context *ctx, PS2Runtime *runtime)
+        {
+            if (g_bikeAiming && GPR_U32(ctx, 31) == kAheadTestReturn && GPR_U32(ctx, 16) == g_bikePed)
+            {
+                SET_GPR_U64(ctx, 2, 1);
+                ctx->pc = kAheadTestReturn;
+                return;
+            }
+            g_origAheadTest(rdram, ctx, runtime);
+        }
+        PS2_GUEST_CC void addAnim(uint8_t *rdram, R5900Context *ctx, PS2Runtime *runtime)
+        {
+            const uint32_t ra = GPR_U32(ctx, 31);
+            if (g_bikeAiming && (ra == kBikeAddReturns[0] || ra == kBikeAddReturns[1] || ra == kBikeAddReturns[2]) &&
+                GPR_U32(ctx, 16) == g_bikePed) // $s0 the ped
+            {
+                SET_GPR_U32(ctx, 4, g_bikePed);
+                ctx->f[12] = 8.0f;
+                ctx->pc = kBlendAnim;
+                return;
+            }
+            g_origAddAnim(rdram, ctx, runtime);
         }
 
         PS2_GUEST_CC void driverWeaponInfo(uint8_t *rdram, R5900Context *ctx, PS2Runtime *runtime)
@@ -783,10 +961,8 @@ namespace vcs::aim
                     uint32_t frame;
                     std::memcpy(&frame, rdram + kFrameCounter, 4);
                     // the driver's fire ran this frame or the last (the car may be processed after the ped)
-                    // cars only: the bikes' clips (ahead, and sides ~45 deg forward) are near enough the aim, and a
-                    // turn reckoned from a car's 90 deg clip took them the wrong way
                     const bool aimingNow = g_driver && rd32(ped + kPedVehicle) == g_driver && driverGun(ped) &&
-                                           rd32(g_driver + 0x354) == 0 && frame - g_ikFrame <= 1u &&
+                                           frame - g_ikFrame <= 1u &&
                                            g_lean.phase == Lean::None;
                     if (aimingNow)
                         wr32(ped + kPedFlags, rd32(ped + kPedFlags) | kAimingGunBit);
@@ -930,6 +1106,46 @@ namespace vcs::aim
             }
         }
 
+        // The driver's circle (2026-12-11, the player's wish: the one used on foot): the HUD's own routine FUN_00319058 draws
+        // it. It stops when the crosshair's record at 0x6EDD30 is off (+0 on, +0x10 a place, +0x2C the colour, +0x30 the
+        // ped aimed at or 0, +0x34 his health), projects the place, and with bit 51 of the player's +0xCC8 (free aim) puts
+        // the circle at the screen's centre, its depth and scale the place's. For the driver the record is on for that
+        // call, its place ahead of the camera at the dummy's distance, the bit with it; both are put back when the circle
+        // is drawn (sprite), which also moves it to the height the shots go to.
+        constexpr uint32_t kDrawCircle = 0x00319058u, kCrosshair = 0x006EDD30u, kPlayerAimBits = 0xCC8u + 4u;
+        constexpr uint32_t kAimBit51 = 1u << 19;
+        PS2Runtime::RecompiledFunction g_origDrawCircle = nullptr;
+        bool g_driverCircle = false;
+        uint32_t g_crosshairWas[14] = {}, g_aimBitsWas = 0;
+        void restoreCrosshair()
+        {
+            if (!std::exchange(g_driverCircle, false))
+                return;
+            for (uint32_t i = 0; i < 14; ++i)
+                wr32(kCrosshair + i * 4u, g_crosshairWas[i]);
+            if (const uint32_t ped = rd32(kPlayerPed); ped && !(g_aimBitsWas & kAimBit51))
+                wr32(ped + kPlayerAimBits, rd32(ped + kPlayerAimBits) & ~kAimBit51);
+        }
+        PS2_GUEST_CC void drawCircle(uint8_t *rdram, R5900Context *ctx, PS2Runtime *runtime)
+        {
+            restoreCrosshair();
+            const uint32_t ped = rd32(kPlayerPed), cam = activeCam();
+            if (ped && cam && driverReticle() && !vcs::trainer::toggle(vcs::trainer::HideHud))
+            {
+                for (uint32_t i = 0; i < 14; ++i)
+                    g_crosshairWas[i] = rd32(kCrosshair + i * 4u);
+                g_aimBitsWas = rd32(ped + kPlayerAimBits);
+                g_driverCircle = true;
+                wr32(kCrosshair, 1u);
+                wr32(kCrosshair + 0x30u, 0u);
+                for (uint32_t i = 0; i < 3; ++i)
+                    wrf(kCrosshair + 0x10u + i * 4u, rdf(cam + kCamSource + i * 4u) + kDummyDistance * rdf(cam + 0x10u + i * 4u));
+                wr32(kCrosshair + 0x2Cu, 0xFFFFFFFFu);
+                wr32(ped + kPlayerAimBits, g_aimBitsWas | kAimBit51);
+            }
+            g_origDrawCircle(rdram, ctx, runtime);
+        }
+
         // The free-aim circle (kSprite from the HUD): Original keeps the game's 28 pixels (of 640); Small draws it at half
         // that; Spread at the size of the gun's shot - a dot for the guns that hit where the circle's centre is, the fan
         // of pellets at the aim's distance for a shotgun.
@@ -937,6 +1153,18 @@ namespace vcs::aim
         {
             const int mode = g_circle.load(std::memory_order_relaxed);
             const uint32_t ped = rd32(kPlayerPed);
+            if (GPR_U32(ctx, 31) == kAimCircleReturn)
+            {
+                if (logOn())
+                    std::fprintf(stderr, "[aim-log] circle %u %u %u at %.1f %.1f half %.2f %.2f depth %.2f scale %.3f\n",
+                                 GPR_U32(ctx, 4), GPR_U32(ctx, 5), GPR_U32(ctx, 6), ctx->f[12], ctx->f[13], ctx->f[15], ctx->f[16],
+                                 ctx->f[14], rdf(GPR_U32(ctx, 29) + 0x38));
+                if (g_driverCircle)
+                {
+                    ctx->f[13] *= 2.0f * kDriverReticleY; // the centre's height comes in
+                    restoreCrosshair();
+                }
+            }
             if (mode != CircleOriginal && GPR_U32(ctx, 31) == kAimCircleReturn && ped)
             {
                 constexpr float kOriginal = 14.0f, kSmall = 7.0f, kLargest = 64.0f;
@@ -1106,6 +1334,14 @@ namespace vcs::aim
             uint32_t a = rd32(rd32(clump + 0x18u));
             while (a && static_cast<uint16_t>(rd32(a + 0x30u)) != id)
                 a = rd32(a);
+            // a bike's aiming clip about to be dropped at once: faded out instead, and not found
+            if (const uint32_t ra = GPR_U32(ctx, 31); a && g_bikePed && clump == rd32(g_bikePed + 0x50u) && g_bikePed == rd32(kPlayerPed) &&
+                std::find(std::begin(kBikeDropReturns), std::end(kBikeDropReturns), ra) != std::end(kBikeDropReturns))
+            {
+                wrf(a + 0x24u, -8.0f);
+                wr32(a + 8u, rd32(a + 8u) | 4u);
+                a = 0;
+            }
             const int k = g_aimSpeed.load(std::memory_order_relaxed);
             if (a && (k > 1 || logOn()))
             {
@@ -1300,6 +1536,8 @@ namespace vcs::aim
         runtime.replaceFunction(kMovesAiming, &movesAiming);
         if ((g_origMelee = runtime.lookupFunction(kMeleeCheck)))
             runtime.replaceFunction(kMeleeCheck, &meleeCheck);
+        if ((g_origDrawCircle = runtime.lookupFunction(kDrawCircle)))
+            runtime.replaceFunction(kDrawCircle, &drawCircle);
         if ((g_origSprite = runtime.lookupFunction(kSprite)))
             runtime.replaceFunction(kSprite, &sprite);
         g_origDriverFire = runtime.lookupFunction(kDriverFire);
@@ -1308,8 +1546,14 @@ namespace vcs::aim
             !runtime.hasFunction(kRestoreWindows) && runtime.registerFunction(kRestoreWindows, &restoreWindows))
         {
             runtime.replaceFunction(kDriverFire, &driverFire);
+            if ((g_origRotateFrame = runtime.lookupFunction(kRotateFrame)))
+                runtime.replaceFunction(kRotateFrame, &rotateFrame);
             if ((g_origBikeFire = runtime.lookupFunction(kBikeFire)))
                 runtime.replaceFunction(kBikeFire, &bikeFire);
+            if (g_origBikeFire && (g_origAheadTest = runtime.lookupFunction(kAheadTest)))
+                runtime.replaceFunction(kAheadTest, &aheadTest);
+            if (g_origBikeFire && runtime.hasFunction(kBlendAnim) && (g_origAddAnim = runtime.lookupFunction(kAddAnim)))
+                runtime.replaceFunction(kAddAnim, &addAnim);
             if (const char *e = std::getenv("VCS_DRIVER_IK"); e && e[0] == '0')
                 g_ikOn = false;
             if (g_ikOn && (g_origPointGunAt = runtime.lookupFunction(kPointGunAt)) &&
@@ -1324,6 +1568,8 @@ namespace vcs::aim
                 g_leanOn = false;
             g_leanOn = g_leanOn && g_origGetAssoc && runtime.hasFunction(kBlendAnim) && runtime.hasFunction(kSetCurrentTime) &&
                        (g_leanPc = vcs::memory::freeGuestAddress(runtime)) && runtime.registerFunction(g_leanPc, &leanReturn);
+            if (g_leanOn && (g_origSeatAdjust = runtime.lookupFunction(kSeatAdjust)))
+                runtime.replaceFunction(kSeatAdjust, &seatAdjust);
         }
         else
             g_origDriverFire = nullptr;
@@ -1334,7 +1580,14 @@ namespace vcs::aim
         // leanstate -> ok phase=<0 none|1 getting out|2 held|3 changing side> clip=<id> roof=<0|1> aim=<degrees from the car's
         // axis, + left> t=<the held clip's time, 0..1> gun=<where the gun pointed at the last shot, with VCS_DRIVER_MUZZLE=1>
         ps2control::addCommand("leanstate", [](const std::string &args, ps2control::Reply reply) {
-            if (!args.empty())
+            if (args.compare(0, 4, "fit ") == 0) // leanstate fit <out> <up> <over the roof 0|1>: tuning kLeanFits
+            {
+                int roof = 1;
+                std::sscanf(args.c_str() + 4, "%f %f %d", &g_leanTune.out, &g_leanTune.up, &roof);
+                g_leanTune.model = 1;
+                g_leanTune.roof = roof != 0;
+            }
+            else if (!args.empty())
                 g_leanTest.store(std::strtof(args.c_str(), nullptr));
             const uint32_t a = g_lean.phase != Lean::None ? findClip(g_lean.ped, g_lean.clip) : 0;
             char text[192];

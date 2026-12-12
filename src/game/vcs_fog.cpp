@@ -39,7 +39,7 @@ namespace vcs::fog
         PS2Runtime::RecompiledFunction g_original = nullptr;
         std::atomic<int> g_distance{175}; // percent of the game's end distance (and its start with it)
         std::atomic<int> g_start{100};    // percent of the game's start, on top of the distance
-        // [Minty1804 fork] Fog distance above 100 %: the fog curve (gs_hw.h gsHwSetFogCurve); the half point stops at
+        // [Minty1804 fork] fog.distance above 100 %: the fog curve (gs_hw.h gsHwSetFogCurve); the half point stops at
         // this fraction of the range, so the last stretch before the far plane still fogs over smoothly
         constexpr float kMaxHalfWay = 0.9f;
         std::atomic<float> g_curve{1.0f};
@@ -108,10 +108,9 @@ namespace vcs::fog
         s.key = "fog.distance";
         s.page = "Graphics";
         s.section = "Fog";
-        s.label = "Fog distance";
-        s.help = "Where the game's distance fog swallows the city, percent of the original (100; the default 175). Lower is thicker fog, "
-                 "closer to the camera, in the time of day's own fog colour. Above 100 the fog thins out in the middle "
-                 "distance so the city shows further, and still closes in before the edge of the world.";
+        s.label = "How far you can see";
+        s.help = "How far you can see before the fog covers the city completely, in percent of the original distance. 100 is "
+                 "the original. Lower: the wall of fog comes closer (25: a foggy day). Higher: you see further.";
         s.type = Type::Integer;
         s.min = 10;
         s.max = 175; // [Minty1804 fork] above 100: the fog curve (was 100)
@@ -125,9 +124,10 @@ namespace vcs::fog
         s.key = "fog.start";
         s.page = "Graphics";
         s.section = "Fog";
-        s.label = "Fog start";
-        s.help = "Where the fog begins to show, percent of the original start (100). Lower brings a light haze right up "
-                 "to the camera; higher keeps the near city clear.";
+        s.label = "Where the haze begins";
+        s.help = "How far from the camera the first haze appears, in percent of the original distance. 100 is the original. "
+                 "Lower: haze right in front of you (0: from the camera on). Higher: everything near stays clear. It does not "
+                 "change how far you can see: that is the option above.";
         s.type = Type::Integer;
         s.min = 0;
         s.max = 300;
