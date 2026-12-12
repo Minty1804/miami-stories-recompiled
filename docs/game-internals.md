@@ -1230,8 +1230,11 @@ disc (`FUN_003A5FD8`) and keeps the sprite at `0x4FF868`. `FUN_0021DEB0` names t
 of them: it is `splash1`, which `FUN_003BA478` loads into the splash slot (0x3BA530) for the memory card's screens
 (cleared to black by `FUN_0021CD20`, text by `FUN_003B6918`, frames ended by `FUN_0021DAD8(1)`; LoadingScreen's end
 is `FUN_0021DAD8(0)`) and none of them draws; a LoadingScreen called after them with no name shows it (2026-12-09).
-**Every artwork stays 3 s at least** (2026-12-12): the start-up names three in ~0.7 s; one named too early is not shown
-(`vcs_loading_hold.cpp`; `VCS_LOADING_ARTWORKS=0`: the game's). **Start-up with a save on the card** (2026-12-09, logged with times): "Loading the Game" calls LoadingScreen
+**Every artwork is up for 3 s** (2026-12-12): the start-up names three in ~0.7 s; they wait in a list and come on in turn.
+While the save loads (nothing drawn for seconds) the turns go on in the window: at "Starting Game" five more are drawn
+behind the held picture (LoadingScreen with another name, ~0.1 s each) and the runtime shows them in turn
+(`vcs_loading_hold.cpp`, `ps2AddHeldPicture`; `VCS_LOADING_ARTWORKS=0`: the game's). The game's first frame after the
+hold takes ~1.7 s to come, the last artwork on screen: the hold ends 2 s early and that frame waits for the time. **Start-up with a save on the card** (2026-12-09, logged with times): "Loading the Game" calls LoadingScreen
 ~20 times in ~0.7 s (loadsc10 at the audio, loadsc1 at "Setup game variables", loadsc2 at "Start script"), the
 main loop's "Starting Game" (0x21EDD4) last; then the card's screens ("Loading data. Do not remove..." ~1.4 s,
 "Loading...", "Load Successful.") and the save's load, drawing nothing for ~2.5 s, and only then the first
@@ -5039,6 +5042,37 @@ patches in `game/vcs/overrides.toml` that turn the game's constants into loads f
   night a blinking light (red, pale yellow and white coronas, on and off every 0.5 s).
 - No light aircraft flies by itself: 100 s of sampling the vehicle pool above z 25 found the three airliners only, and
   the branch for a second, smaller model in `FUN_0022D418` reads its path from address 0 (left over, never used).
+
+### 12p. Airliners (2026-12-12, this fork)
+
+Found 2026-12-12 (listing, memory, pictures); `src/game/vcs_planes.cpp`.
+
+The planes, their path and their switch are in 12o; here what limits how far they are seen, and how many there are.
+
+- **The timetable** (the planes evenly apart on one path): `FUN_0022D088` sets the path, `FUN_0022D098` makes the planes, `FUN_0022D1F8` moves them
+  each frame by a timetable: taxi at 5 u/s to 48 s, take-off run to 56.7, flight at 50 u/s to 435.4, braking to 445, taxi to
+  497.5 (524 s real).
+- **Made three times at a start**: when the game starts (0x3B9F98), at the world's set-up (0x3BA2F4, the vehicle pool
+  emptied before) and after a save is loaded (0x3BA684). The last makes a second set; the first stays in the pool, never
+  drawn, three slots lost. Ours keeps the set still alive.
+- **300 m**: `FUN_0022D418` sets +0x3B2 beyond 300 m across (0x22F104, 0x22E9F0: 90000 squared) and takes the model away; the
+  far model's id (model info +0x270) is -1, so nothing is drawn. Far planes are moved every 8th frame only.
+- **Drawn from two places**: `FUN_0022CFF0` (from `FUN_0035CD98`) draws the planes with +0x3C1 clear; with a high Draw
+  distance they are in the world scan's lists (`0x742B80`, `0x744AC0`) too. Both go through the vtable's Render
+  (`0x4901C8` +0x44 = `FUN_0022CF80`), so that is the place to hook.
+- **Lights**: PreRender (`FUN_0022C968`, +0x40, called by `FUN_0035C4B8` for what is in the lists): two front coronas (range
+  240, seen from in front) and a red one blinking (time & 0x200; size 1, range 120). `CCoronas::RegisterCorona`
+  `FUN_0027DD10`, array `0x512560`, 56 x 0x90 (id +0x20, size +0x2C, range +0x34).
+- **Ours**: 3, 6 or 9 planes (nearest two: 122, 94, 94 m) in tables of our own at 0x60700 (the path's 0x100-byte head, then
+  five tables of 16 words), the instructions that read the game's tables patched (`overrides.toml`); seen to 2000 m, the
+  lights as far and the red one larger with distance at night (it would be under a pixel). The 56 light slots are
+  shared with the street (up to 35 in use at 23:00 in the test's busiest spot): far planes take what is left, nearest first,
+  ten always kept. In the air a plane takes the
+  game's own fog range, not Fog distance's: at 26 % the fog ends at 520 m. On the runway it stays in the ground's fog (blended
+  between 40 and 150 m of height).
+- **A hook that has a guest function return to it** must not use its own entry as `$ra`: the runtime takes "came back with
+  the pc at its own entry" for a normal return and leaves out the rest. Use a free address (`vcs::memory::freeGuestAddress`
+  and `registerFunction`).
 
 ## 13. Open questions / next research targets
 

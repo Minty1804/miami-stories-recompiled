@@ -9,4 +9,6 @@ namespace vcs::fog
     void registerSettings();
     // Wraps the RSL fog-range setter (FUN_002F6008), so every renderer path draws the scaled fog; the `fogstate` command.
     void install(PS2Runtime &runtime);
+    // The game's own range (start, end) of the last camera, before the settings; false: not known (game/vcs_planes.cpp).
+    bool gameRange(float &start, float &end);
 }

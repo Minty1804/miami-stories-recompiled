@@ -34,6 +34,7 @@
 #include "game/vcs_vehicle_load.h"
 #include "game/vcs_traffic_models.h"
 #include "game/vcs_effect_distance.h"
+#include "game/vcs_planes.h"
 #include "game/vcs_music_timing.h"
 #include "game/vcs_siren_timing.h"
 #include "game/vcs_corona_streaks.h"
@@ -1526,6 +1527,7 @@ namespace
         vcs::installScriptTimingHooks(runtime); // per-frame mission meters on the time step (game/vcs_script_timing.h)
         vcs::installPhysicsTimingHooks(runtime); // per-frame vehicle pushes on the time step (game/vcs_physics_timing.h)
         vcs::effect_distance::installHooks(runtime); // litter out to 60 m (game/vcs_effect_distance.h)
+        vcs::planes::installHooks(runtime); // more airliners, seen from far (game/vcs_planes.h)
         vcs::installTrafficModelHooks(runtime); // more different cars in traffic (game/vcs_traffic_models.h)
         vcs::installVehicleLoadHooks(runtime); // the Flatbed's timber solid on foot (game/vcs_vehicle_load.h)
         vcs::installMusicTimingHooks(runtime);   // the radio off the air on the time step (game/vcs_music_timing.h)

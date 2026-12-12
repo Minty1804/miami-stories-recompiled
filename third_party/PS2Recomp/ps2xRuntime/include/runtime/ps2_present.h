@@ -44,3 +44,12 @@ void ps2EndMovieFrames();
 bool ps2HoldPicture(int timeoutMs, int maxMs);
 void ps2ReleasePicture();
 bool ps2PictureHeld();
+
+// Several held pictures shown in turn (VCS: the loading artworks, 3 s each, while a save loads behind them).
+// Game thread: ps2AddHeldPicture adds the picture the game has drawn behind the held one (to be called once it is on its
+// way to the window), waiting up to timeoutMs for it. ps2TurnHeldPictures: the first one on for firstMs more from now, then
+// each for everyMs, round and round. ps2StayOnHeldPicture ends the turning: the one now shown stays; returns its index (0 the first,
+// in the order they were added) and for how long it has been on since its turn came (-1: still the first one's firstMs).
+bool ps2AddHeldPicture(int timeoutMs);
+void ps2TurnHeldPictures(int firstMs, int everyMs);
+int ps2StayOnHeldPicture(int &shownMs);

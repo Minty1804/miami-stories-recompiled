@@ -424,3 +424,95 @@ value = "0x24420000"
 [[patches]]
 address = "0x0036BFD0"
 value = "0x00051180"
+
+# [Minty1804 fork] The airliners (src/game/vcs_planes.cpp, docs/game-internals.md 12o): up to 12 instead of 3 - their tables
+# at +0x100 (the planes), +0x140 (places), +0x180 (places before), +0x1C0 (speeds) of the path object, which the port keeps
+# at 0x60700; +0x200: nonzero = make one more. And the 300 m within which a plane has its model: squared, from 0x60618.
+[[patches]]
+address = "0x0022D028"
+value = "0x8C440100"
+[[patches]]
+address = "0x0022D058"
+value = "0x8C430100"
+[[patches]]
+address = "0x0022D064"
+value = "0x2A22000C"
+[[patches]]
+address = "0x0022D0F0"
+value = "0x28A4000C"
+[[patches]]
+address = "0x0022D0F8"
+value = "0xAC400100"
+[[patches]]
+address = "0x0022D1C0"
+value = "0x8C440200"
+[[patches]]
+address = "0x0022D1C8"
+value = "0xAC500100"
+[[patches]]
+address = "0x0022DF10"
+value = "0xC4560140"
+[[patches]]
+address = "0x0022E180"
+value = "0xC4600140"
+[[patches]]
+address = "0x0022E194"
+value = "0xC4400180"
+[[patches]]
+address = "0x0022E96C"
+value = "0xC44001C0"
+[[patches]]
+address = "0x0022E9A0"
+value = "0xC44001C0"
+[[patches]]
+address = "0x001BDB5C"
+value = "0xC4410140"
+[[patches]]
+address = "0x001BDE80"
+value = "0xC4600140"
+[[patches]]
+address = "0x001BDFAC"
+value = "0xC4620140"
+[[patches]]
+address = "0x0022E9F0"
+value = "0x3C010006"
+[[patches]]
+address = "0x0022E9F4"
+value = "0xC4220618"
+[[patches]]
+address = "0x0022E9F8"
+value = "0x00000000"
+[[patches]]
+address = "0x0022F104"
+value = "0x3C010006"
+[[patches]]
+address = "0x0022F108"
+value = "0xC4220618"
+[[patches]]
+address = "0x0022F10C"
+value = "0x00000000"
+# their lights: how far seen (0x6061C the two in front, 0x60624 the blinking one) and the blinking one's size (0x60620)
+[[patches]]
+address = "0x0022CC60"
+value = "0x3C010006"
+[[patches]]
+address = "0x0022CC64"
+value = "0xC436061C"
+[[patches]]
+address = "0x0022CD28"
+value = "0x3C010006"
+[[patches]]
+address = "0x0022CD2C"
+value = "0xC436061C"
+[[patches]]
+address = "0x0022CE34"
+value = "0x3C010006"
+[[patches]]
+address = "0x0022CE38"
+value = "0xC42C0620"
+[[patches]]
+address = "0x0022CE60"
+value = "0x3C010006"
+[[patches]]
+address = "0x0022CE64"
+value = "0xC42D0624"

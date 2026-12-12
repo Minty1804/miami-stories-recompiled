@@ -477,7 +477,9 @@ dropped on uploads (lazy render-target patching).
 - [x] **The player's list of 2026-12-12** (game-internals.md 6r, 6ac, 12m - 12o): more car models in the traffic (12.9
       at once, was 6.7); rain splashes, wet-road lights and litter further (Effects distance); the last-drawn buildings
       in the fog; ships' cables whole and single from afar (pictures of the ship before / after); start-up artworks 3 s
-      at least (hidden boot with 15 s: loadsc10 6 s, then 5 s each). Splashes on far cars not seen in a picture. Open: the
+      each, while the save loads too (hidden boot with 15 s: eight in a row, a picture a second). Airliners twice as often
+      and seen to 2 km (12p; pictures at 480 - 1550 m by day and night; game thread 6.2 - 6.5 ms with or without; nine
+      planes leave 15 free vehicle slots). Splashes on far cars not seen in a picture. Open: the
       pointed tops of the ship's masts are still broken lines.
 - [x] **Empty cars pushed along by a running ped above 30 fps** (2026-12-10, a user report; game-internals.md 4 "A ped
       pushing a vehicle"): ApplyCollision gives a vehicle a ped is against a fresh impulse every frame (the ped's speed
@@ -1152,7 +1154,7 @@ dropped on uploads (lazy render-target patching).
     Off - nothing held, the card's messages as before.
   - **Longer loading screen** (the player's wish, 2026-12-02, after GTA IV's IV Longer Loading Screen): Game >
     Start-up > Loading screen: extra seconds (Off, 3 - 60 s); Enter / Space / Escape / Cross / Start end it. The
-    start-up loading screen only, its artworks changing every 5 s (the player's wish: "to see the artworks"): a
+    start-up loading screen only, its artworks changing every 5 s, 3 s since 2026-12-12 (the player's wish: "to see the artworks"): a
     30 s hold showed 5 more of the 12, then gameplay; Space at +8 s ended one (skips=1). Load Game from the menu
     shows "Loading..." over black in the game (no LoadingScreen drawn: `*0x51E4B0` set) and is not held. The game
     plays no music on its loading screens (VCS_MUSIC_LOG: no stream before the first game frame; the audio dump
@@ -1567,6 +1569,7 @@ Python scripts still usable on their own. docs/LAUNCHER.md has the whole of it; 
 | `VCS_FOG_ALL=0` | the entities drawn last without fog, as in the game (game-internals.md 6r) |
 | `VCS_THIN_WIRES=0` | wires thinner than a pixel not widened (game-internals.md 6ac) |
 | `PS2X_HW_SKY_COPY=0` | the frame's copy onto its sky shifted by a PS2 pixel at any resolution (game-internals.md 6ac) |
+| `VCS_AIRLINERS=3\|6\|9`, `VCS_AIRLINERS_DISTANCE=300\|2000` | World > Airliners and Airliners distance for this run (game-internals.md 12p) |
 | `VCS_LOADING_ARTWORKS=0` | the start-up's artworks as the game names them, under a second each |
 | `VCS_RAIN_MOVING_CARS=0` | rain splashes on cars below 20 km/h only, as in the game, for one run (src/game/vcs_rain_splash.cpp; on: at any speed, moving with the car) |
 | `VCS_DISTANT_LIGHTS=0\|1` | World > Details > Distant lights for this run (Project2DFX's far street lights at night; game-internals.md 7c) |

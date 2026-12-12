@@ -684,10 +684,82 @@ namespace
     };
     std::atomic<int> g_heldPicture{kPictureFree};
     std::atomic<int> g_heldPictureMaxMs{0};
+    // several in turn: how many, where the turning stands (main loop and game thread; the clock in ms)
+    std::atomic<int> g_addPicture{kPictureFree};
+    std::mutex g_turnMutex;
+    struct
+    {
+        int count = 0;
+        bool turning = false;
+        std::chrono::steady_clock::time_point next; // the first one's end
+        std::chrono::milliseconds every{0};
+        int stayed = 0;
+    } g_turn;
+
+    // the picture whose turn it is and for how long it has been on (g_turnMutex held)
+    int heldPictureNow(int &shownMs)
+    {
+        shownMs = -1;
+        if (!g_turn.turning || g_turn.count <= 0)
+            return g_turn.stayed;
+        const auto past = std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - g_turn.next);
+        if (past.count() < 0 || g_turn.every.count() <= 0)
+            return 0;
+        shownMs = static_cast<int>(past.count() % g_turn.every.count());
+        return static_cast<int>((past.count() / g_turn.every.count() + 1) % g_turn.count);
+    }
+
+    // a copy of a picture on our own texture (empty: there is none to copy)
+    present::Picture copyPicture(const present::Picture &from)
+    {
+        rhi::Device *device = present::device();
+        if (!device || !from.texture || from.texture->desc().samples != 1u)
+            return {};
+        rhi::TextureDesc desc = from.texture->desc();
+        desc.usage = rhi::UsageSampled | rhi::UsageRenderTarget;
+        desc.mipLevels = 1;
+        desc.name = "held picture";
+        std::shared_ptr<rhi::Texture> copy(device->createTexture(desc));
+        if (!copy)
+            return {};
+        device->copyTexture(*copy, 0, 0, *from.texture, 0, 0, desc.width, desc.height);
+        present::Picture to = from;
+        to.texture = std::move(copy);
+        return to;
+    }
+}
+
+bool ps2AddHeldPicture(int timeoutMs)
+{
+    g_addPicture.store(kPictureAsked, std::memory_order_release);
+    const auto until = std::chrono::steady_clock::now() + std::chrono::milliseconds(timeoutMs);
+    while (g_addPicture.load(std::memory_order_acquire) == kPictureAsked && std::chrono::steady_clock::now() < until)
+        std::this_thread::sleep_for(std::chrono::milliseconds(1));
+    return g_addPicture.exchange(kPictureFree, std::memory_order_acq_rel) == kPictureHeld;
+}
+
+void ps2TurnHeldPictures(int firstMs, int everyMs)
+{
+    std::lock_guard<std::mutex> lock(g_turnMutex);
+    g_turn.turning = true;
+    g_turn.next = std::chrono::steady_clock::now() + std::chrono::milliseconds(firstMs);
+    g_turn.every = std::chrono::milliseconds(everyMs);
+}
+
+int ps2StayOnHeldPicture(int &shownMs)
+{
+    std::lock_guard<std::mutex> lock(g_turnMutex);
+    g_turn.stayed = heldPictureNow(shownMs);
+    g_turn.turning = false;
+    return g_turn.stayed;
 }
 
 bool ps2HoldPicture(int timeoutMs, int maxMs)
 {
+    {
+        std::lock_guard<std::mutex> lock(g_turnMutex);
+        g_turn = {};
+    }
     g_heldPictureMaxMs.store(maxMs, std::memory_order_relaxed);
     g_heldPicture.store(kPictureAsked, std::memory_order_release);
     const auto until = std::chrono::steady_clock::now() + std::chrono::milliseconds(timeoutMs);
@@ -3305,53 +3377,59 @@ void PS2Runtime::run()
         float frameAspect = present::displayAspect(true);
         { // [gta-recomp] a held picture (ps2_present.h ps2HoldPicture): a copy of the one on screen when it was taken, at
           // its shape then, while the game draws on behind it
-            static present::Picture held;
+            static std::vector<present::Picture> held; // one, or several shown in turn (ps2AddHeldPicture)
             static float heldAspect = 0.0f, heldFrameAspect = 0.0f;
             static auto heldSince = std::chrono::steady_clock::now();
             const int state = g_heldPicture.load(std::memory_order_acquire);
             if (state == kPictureAsked)
             {
-                held = {};
-                rhi::Device *device = present::device();
-                if (device && shownTex.texture && shownTex.texture->desc().samples == 1u)
+                held.clear();
+                if (present::Picture copy = copyPicture(shownTex); copy.texture)
                 {
-                    rhi::TextureDesc desc = shownTex.texture->desc();
-                    desc.usage = rhi::UsageSampled | rhi::UsageRenderTarget;
-                    desc.mipLevels = 1;
-                    desc.name = "held picture";
-                    std::shared_ptr<rhi::Texture> copy(device->createTexture(desc));
-                    if (copy)
-                    {
-                        device->copyTexture(*copy, 0, 0, *shownTex.texture, 0, 0, desc.width, desc.height);
-                        held = shownTex;
-                        heldSince = std::chrono::steady_clock::now();
-                        held.texture = std::move(copy);
-                        heldAspect = aspect;
-                        heldFrameAspect = frameAspect;
-                    }
+                    held.push_back(std::move(copy));
+                    heldSince = std::chrono::steady_clock::now();
+                    heldAspect = aspect;
+                    heldFrameAspect = frameAspect;
                 }
-                std::fprintf(stderr, "[present] picture %s\n", held.texture ? "held" : "not held (none to copy)");
+                std::fprintf(stderr, "[present] picture %s\n", !held.empty() ? "held" : "not held (none to copy)");
                 int asked = kPictureAsked;
-                g_heldPicture.compare_exchange_strong(asked, held.texture ? kPictureHeld : kPictureFailed, std::memory_order_acq_rel);
+                g_heldPicture.compare_exchange_strong(asked, !held.empty() ? kPictureHeld : kPictureFailed, std::memory_order_acq_rel);
             }
-            if (held.texture && g_heldPicture.load(std::memory_order_acquire) == kPictureHeld &&
+            else if (state == kPictureHeld && g_addPicture.load(std::memory_order_acquire) == kPictureAsked &&
+                     std::none_of(held.begin(), held.end(), [&](const present::Picture &p) { return p.texture == shownTex.texture; }))
+            {
+                int asked = kPictureAsked;
+                present::Picture copy = copyPicture(shownTex); // the game's own picture, behind the held ones
+                if (g_addPicture.compare_exchange_strong(asked, copy.texture ? kPictureHeld : kPictureFailed, std::memory_order_acq_rel) &&
+                    copy.texture)
+                {
+                    held.push_back(std::move(copy));
+                    std::lock_guard<std::mutex> lock(g_turnMutex);
+                    g_turn.count = static_cast<int>(held.size());
+                }
+            }
+            if (!held.empty() && g_heldPicture.load(std::memory_order_acquire) == kPictureHeld &&
                 std::chrono::steady_clock::now() - heldSince > std::chrono::milliseconds(g_heldPictureMaxMs.load(std::memory_order_relaxed)))
             {
                 int was = kPictureHeld;
                 g_heldPicture.compare_exchange_strong(was, kPictureFree, std::memory_order_acq_rel);
                 std::fprintf(stderr, "[present] the held picture let go (time limit)\n");
             }
-            if (g_heldPicture.load(std::memory_order_acquire) == kPictureHeld && held.texture)
+            if (g_heldPicture.load(std::memory_order_acquire) == kPictureHeld && !held.empty())
             {
-                shownTex = held;
-                presentWidth = static_cast<uint32_t>(held.width);
-                presentHeight = static_cast<uint32_t>(held.height);
+                int shownMs = 0;
+                std::unique_lock<std::mutex> lock(g_turnMutex);
+                const size_t now = std::min(static_cast<size_t>(heldPictureNow(shownMs)), held.size() - 1u);
+                lock.unlock();
+                shownTex = held[now];
+                presentWidth = static_cast<uint32_t>(shownTex.width);
+                presentHeight = static_cast<uint32_t>(shownTex.height);
                 aspect = heldAspect;
                 frameAspect = heldFrameAspect;
             }
-            else if (held.texture && state == kPictureFree)
+            else if (!held.empty() && state == kPictureFree)
             {
-                held = {};
+                held.clear();
                 std::fprintf(stderr, "[present] picture released\n");
             }
         }

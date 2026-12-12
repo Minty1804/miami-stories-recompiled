@@ -17,19 +17,24 @@
 // "Starting Game"'s arguments (no splash name), the postcard the card's screens had left in the slot (2026-12-09, the
 // player's report).
 //
-// Every artwork stays at least 3 s (2026-12-12, the player's wish): a start-up names three within the ~0.7 s its load
-// takes here (the disc took many times that on the PS2), so they only flashed past. One named before the shown one has
-// had its 3 s is not shown: the shown one goes on. Nothing waits for it, so the load takes as long as before, and the
-// artworks then change in the hold. VCS_LOADING_ARTWORKS=0: the game's own.
+// Every artwork is up for 3 s (2026-12-12, the player's wish): a start-up names three within the ~0.7 s its load takes
+// here (the disc took many times that on the PS2), so they only flashed past. They go into a list (g_show) and come on in
+// turn, the next one when the shown one has had its 3 s - in a LoadingScreen call, as long as the load makes them; nothing
+// waits for it. The save's load that follows draws nothing for seconds, so with a hold the turns go on in the window: at
+// "Starting Game" the next artworks (the list's, then the ones the game would come to next) are drawn behind the held
+// picture, kSlides in all, one after another by LoadingScreen itself, each added to it (ps2AddHeldPicture; ~0.1 s each),
+// and the runtime shows them in turn. VCS_LOADING_ARTWORKS=0: the game's own, no turns in the load.
 //
 // The hold: at "Starting Game" the window keeps the loading screen on it (ps2HoldPicture: the runtime shows a copy of
 // the picture on screen while the game goes on behind it - the card's messages and the save's load stay unseen) and the
 // theme starts. From the game's first frame on, for the chosen seconds, FUN_0021E950 is replaced by LoadingScreen with
 // the last artwork named (not the slot's postcard), as a guest tail call (DECISIONS.md, hooks) returning to the main
 // loop, which calls FUN_0021E950 again: the same loading screen as the one held goes on, its picture replacing the copy
-// once two of its frames have ended (FUN_0021DAD8(0)), and the game does not run (no time passes in it). Every 5 s
-// counted from the start of the held screen its artwork changes to the one the game would show at the next load (the
-// name as FUN_0021DEB0 makes it, passed as the splash argument: LoadingScreen loads it itself). The host waits out the
+// once two of its frames have ended (FUN_0021DAD8(0)), and the game does not run (no time passes in it). The turns of
+// 3 s go on: the rest of the list, then the artworks the game would show at the next loads (the name as FUN_0021DEB0
+// makes it, passed as the splash argument: LoadingScreen loads it itself); the hold ends with the last one's 3 s:
+// the game's first frame takes ~1.7 s to come (that artwork still on screen), so the game goes on 2 s before, and its
+// first frame, if ready sooner, waits for the time at its FUN_0021DAD8(1). The host waits out the
 // rest of a 60th of a second between calls (LoadingScreen draws only when its frame's time has come). A key pressed
 // after the hold began - Enter, Space, Escape, or Cross / Start on a gamepad - ends it, as the IV mod's SkipKey. 0
 // seconds: the game's own way (the default; nothing held). Load Game from the menu draws no LoadingScreen (*0x51E4B0
@@ -38,6 +43,7 @@
 // game's first frame.
 #include "game/vcs_loading_hold.h"
 
+#include "game/vcs_memory.h"
 #include "game/vcs_sound.h"
 
 #include "platform/platform.h"
@@ -55,6 +61,7 @@
 #include <cstdlib>
 #include <cstring>
 #include <string>
+#include <vector>
 
 namespace vcs::loadinghold
 {
@@ -73,10 +80,12 @@ namespace vcs::loadinghold
         constexpr uint32_t kArtTable = 0x00486E40u;
         constexpr uint32_t kArtSlot = 0x00486E4Cu;
         constexpr int kArtSlots = 6;
-        constexpr auto kArtEvery = std::chrono::seconds(5);         // a new artwork every 5 s of a held screen
-        constexpr auto kArtLeast = std::chrono::seconds(3);         // the least any artwork is shown
+        constexpr auto kArtEvery = std::chrono::seconds(3);         // how long every artwork is shown
+        constexpr size_t kSlides = 5;                               // artworks in turn while the save loads (15 s, then round again)
+        constexpr int kSlideFrames = 3;                             // LoadingScreen frames until a new artwork is on its way to the window
         constexpr int kHoldWaitMs = 250;                            // for the main loop to take the picture
         constexpr int kHoldMaxMs = 60000; // the runtime lets it go by itself after a minute (a card prompt behind it)
+        constexpr auto kFirstFrame = std::chrono::milliseconds(2000); // the game goes on this much before the end (below)
         constexpr auto kReleaseAfter = std::chrono::milliseconds(100); // the hold's own frames shown before the copy goes
 
         std::atomic<int> g_seconds{0};
@@ -84,12 +93,21 @@ namespace vcs::loadinghold
         // game thread
         bool g_sawLoading = false; // a LoadingScreen that would draw since the last game frame
         uint32_t g_args[4] = {};
-        char g_lastArt[16] = {};   // the last artwork LoadingScreen was given ("loadsc<n>"), the one on screen
+        std::vector<std::string> g_show; // this load's artworks in their order ("loadsc<n>"), and the one on screen
+        size_t g_at = 0;
+        bool g_started = false; // the first one is on
         bool g_holding = false, g_skipArmed = false;
         bool g_pictureHeld = false; // the window shows the held copy (ps2HoldPicture)
         int g_heldFrames = 0;       // the hold's LoadingScreen frames ended
         std::chrono::steady_clock::time_point g_until, g_lastCall, g_nextArt, g_heldAt, g_holdAt;
-        std::chrono::steady_clock::time_point g_artSince; // when g_lastArt came on
+        bool g_firstFrame = false; // the hold is over by its time and the game's first frame not yet shown: it waits for g_until
+        std::chrono::steady_clock::time_point g_artSince; // when it came on
+        // drawing the artworks to be shown in turn (from "Starting Game"): LoadingScreen returns to g_slidePc, a free address
+        uint32_t g_slidePc = 0, g_slideRa = 0, g_slideArgs[4] = {};
+        bool g_sliding = false;
+        int g_slideFrames = 0;
+        size_t g_slide = 0; // in g_show
+        std::chrono::steady_clock::time_point g_slideSince;
         uint32_t g_rand = 0x2545F491u;
         std::atomic<uint64_t> g_holds{0}, g_skips{0}, g_artworks{0}, g_pictures{0};
 
@@ -102,34 +120,45 @@ namespace vcs::loadinghold
         }
 
         // The game's next artwork, named as FUN_0021DEB0 names it (its slot moves on too, so the next load goes on from
-        // there); returns the name's address for LoadingScreen's third argument.
-        uint32_t nextArtwork(uint8_t *rdram)
+        // there), onto the end of the list; one of the list's last few is passed over.
+        void listNextArtwork(uint8_t *rdram)
         {
-            int32_t slot;
-            std::memcpy(&slot, rdram + kArtSlot, 4);
-            if (slot < 0 || slot >= kArtSlots)
-                slot = static_cast<int32_t>(nextRand() % kArtSlots);
-            const int number = rdram[kArtTable + slot * 2 + (nextRand() & 1)];
-            slot = slot + 1 == kArtSlots ? 0 : slot + 1;
-            std::memcpy(rdram + kArtSlot, &slot, 4);
-            char name[16];
-            const int n = std::snprintf(name, sizeof(name), "loadsc%d", number);
-            std::memcpy(rdram + kArtName, name, static_cast<size_t>(n) + 1);
-            std::memcpy(g_lastArt, name, static_cast<size_t>(n) + 1);
-            g_artSince = ps2x::hostNow();
-            g_artworks.fetch_add(1, std::memory_order_relaxed);
-            std::fprintf(stderr, "[loading] artwork %s\n", name);
+            std::string name;
+            for (int tries = 0; tries < 24; ++tries)
+            {
+                int32_t slot;
+                std::memcpy(&slot, rdram + kArtSlot, 4);
+                if (slot < 0 || slot >= kArtSlots)
+                    slot = static_cast<int32_t>(nextRand() % kArtSlots);
+                name = "loadsc" + std::to_string(rdram[kArtTable + slot * 2 + (nextRand() & 1)]);
+                slot = slot + 1 == kArtSlots ? 0 : slot + 1;
+                std::memcpy(rdram + kArtSlot, &slot, 4);
+                const auto from = g_show.end() - static_cast<std::ptrdiff_t>(std::min<size_t>(g_show.size(), 8));
+                if (std::find(from, g_show.end(), name) == g_show.end())
+                    break;
+            }
+            g_show.push_back(name);
+        }
+
+        // An artwork of the list as LoadingScreen's third argument. (With no name it draws whatever the splash slot holds,
+        // which after the card's screens is their postcard.)
+        uint32_t artwork(uint8_t *rdram, size_t at)
+        {
+            while (g_show.size() <= at)
+                listNextArtwork(rdram);
+            std::memcpy(rdram + kArtName, g_show[at].c_str(), g_show[at].size() + 1);
             return kArtName;
         }
 
-        // The artwork on screen again, for the hold's first frame: LoadingScreen with no name draws whatever the splash
-        // slot holds, which after the card's screens is their postcard.
-        uint32_t shownArtwork(uint8_t *rdram)
+        uint32_t turnTo(uint8_t *rdram, size_t at, std::chrono::steady_clock::time_point since)
         {
-            if (!g_lastArt[0])
-                return nextArtwork(rdram);
-            std::memcpy(rdram + kArtName, g_lastArt, std::strlen(g_lastArt) + 1);
-            return kArtName;
+            const uint32_t name = artwork(rdram, at);
+            g_at = at;
+            g_artSince = since;
+            g_started = true;
+            g_artworks.fetch_add(1, std::memory_order_relaxed);
+            std::fprintf(stderr, "[loading] artwork %s\n", g_show[at].c_str());
+            return name;
         }
         std::atomic<int> g_lastHeldMs{0};
 
@@ -186,37 +215,100 @@ namespace vcs::loadinghold
             std::fprintf(stderr, "[loading] the held picture released (%s)\n", why);
         }
 
+        void waitFrame() // a 60th of a second between loading frames (LoadingScreen draws only when its time has come)
+        {
+            const auto now = ps2x::hostNow(), next = g_lastCall + std::chrono::microseconds(16667);
+            if (now < next)
+                platform::delayPrecise(static_cast<uint64_t>(std::chrono::duration_cast<std::chrono::nanoseconds>(next - now).count()));
+            g_lastCall = ps2x::hostNow();
+        }
+
+        void callLoadingScreen(R5900Context *ctx, const uint32_t (&args)[4], uint32_t ra)
+        {
+            for (int i = 0; i < 4; ++i)
+                SET_GPR_U32(ctx, 4 + i, args[i]);
+            SET_GPR_U32(ctx, 31, ra);
+            ctx->pc = kLoadingScreen; // a guest tail call
+        }
+
+        void drawSlide(uint8_t *rdram, R5900Context *ctx, size_t at)
+        {
+            g_slide = at;
+            g_slideFrames = 0;
+            g_slideSince = ps2x::hostNow();
+            uint32_t args[4] = {g_slideArgs[0], g_slideArgs[1], artwork(rdram, at), g_slideArgs[3]};
+            callLoadingScreen(ctx, args, g_slidePc);
+        }
+
+        // LoadingScreen has drawn a frame of the next artwork behind the held picture
+        PS2_GUEST_CC void slideDrawn(uint8_t *rdram, R5900Context *ctx, PS2Runtime *runtime)
+        {
+            const auto now = ps2x::hostNow();
+            bool more = !runtime->isStopRequested() && now - g_slideSince < std::chrono::seconds(1);
+            if (more && (g_slideFrames < kSlideFrames || now - g_slideSince < kReleaseAfter))
+            {
+                waitFrame();
+                themeVolume(rdram, g_lastCall);
+                uint32_t args[4] = {g_slideArgs[0], g_slideArgs[1], artwork(rdram, g_slide), g_slideArgs[3]};
+                callLoadingScreen(ctx, args, g_slidePc);
+                return;
+            }
+            more = more && ps2AddHeldPicture(kHoldWaitMs);
+            if (more && g_slide + 1 < g_at + kSlides)
+            {
+                drawSlide(rdram, ctx, g_slide + 1);
+                return;
+            }
+            const auto left = g_artSince + kArtEvery - ps2x::hostNow();
+            ps2TurnHeldPictures(std::max(0, static_cast<int>(std::chrono::duration_cast<std::chrono::milliseconds>(left).count())),
+                                static_cast<int>(std::chrono::duration_cast<std::chrono::milliseconds>(kArtEvery).count()));
+            std::fprintf(stderr, "[loading] %zu artworks in turn while the save loads\n", g_slide - g_at + (more ? 1 : 0));
+            g_sliding = false;
+            callLoadingScreen(ctx, g_slideArgs, g_slideRa); // "Starting Game" itself
+        }
+
         PS2_GUEST_CC void loadingScreen(uint8_t *rdram, R5900Context *ctx, PS2Runtime *runtime)
         {
             uint32_t off;
             std::memcpy(&off, rdram + kLoadingOff, 4);
-            if (off == 0 && !g_holding)
+            if (off == 0 && !g_holding && !g_sliding)
             {
-                g_sawLoading = true;
+                static const bool turns = [] { const char *e = std::getenv("VCS_LOADING_ARTWORKS"); return !(e && e[0] == '0'); }();
+                if (!g_sawLoading) // a new load
+                {
+                    g_sawLoading = true;
+                    g_show.clear();
+                    g_at = 0;
+                    g_started = false;
+                }
                 for (int i = 0; i < 4; ++i)
                     g_args[i] = GPR_U32(ctx, 4 + i);
                 const uint32_t splash = g_args[2] & 0x01FFFFFFu;
-                if (splash != 0 && splash < 0x01FFFFF0u && std::memcmp(rdram + splash, "loadsc", 6) == 0)
+                const bool named = splash != 0 && splash < 0x01FFFFF0u && std::memcmp(rdram + splash, "loadsc", 6) == 0;
+                if (named)
                 {
-                    static const bool least = [] { const char *e = std::getenv("VCS_LOADING_ARTWORKS"); return !(e && e[0] == '0'); }();
-                    char named[sizeof(g_lastArt)] = {};
-                    std::memcpy(named, rdram + splash, sizeof(named) - 1);
-                    const auto now = ps2x::hostNow();
-                    if (std::strcmp(named, g_lastArt) != 0)
+                    char name[16] = {};
+                    std::memcpy(name, rdram + splash, sizeof(name) - 1);
+                    if (std::find(g_show.begin(), g_show.end(), name) == g_show.end())
                     {
-                        const bool keep = least && g_lastArt[0] && now - g_artSince < kArtLeast;
-                        std::fprintf(stderr, "[loading] the game names %s%s%s\n", named, keep ? ", kept: " : "", keep ? g_lastArt : "");
-                        if (keep)
+                        g_show.emplace_back(name);
+                        std::fprintf(stderr, "[loading] the game names %s\n", name);
+                        if (!turns)
                         {
-                            g_args[2] = shownArtwork(rdram);
-                            SET_GPR_U32(ctx, 6, g_args[2]);
-                        }
-                        else
-                        {
-                            std::memcpy(g_lastArt, named, sizeof(g_lastArt));
-                            g_artSince = now;
+                            g_at = g_show.size() - 1;
+                            g_artSince = ps2x::hostNow();
                         }
                     }
+                }
+                if (const auto now = ps2x::hostNow(); turns && !g_show.empty() && !g_pictureHeld)
+                {
+                    if (!g_started)
+                        g_args[2] = turnTo(rdram, 0, now);
+                    else if (g_at + 1 < g_show.size() && now - g_artSince >= kArtEvery)
+                        g_args[2] = turnTo(rdram, g_at + 1, now);
+                    else if (named)
+                        g_args[2] = artwork(rdram, g_at);
+                    SET_GPR_U32(ctx, 6, g_args[2]);
                 }
                 // the load's end: its screen held while the card's messages and the save's load go on behind it
                 if (GPR_U32(ctx, 31) == kStartingGame && !g_pictureHeld && g_seconds.load(std::memory_order_relaxed) > 0)
@@ -227,12 +319,21 @@ namespace vcs::loadinghold
                         g_heldAt = ps2x::hostNow();
                         g_pictures.fetch_add(1, std::memory_order_relaxed);
                         std::fprintf(stderr, "[loading] the loading screen held on screen (%s) until the game has loaded\n",
-                                     g_lastArt[0] ? g_lastArt : "no artwork yet");
+                                     g_at < g_show.size() ? g_show[g_at].c_str() : "no artwork yet");
                         if (!g_music)
                         {
                             g_ending = false;
                             g_start = g_heldAt;
                             startTheme();
+                        }
+                        if (turns && g_slidePc && g_at < g_show.size())
+                        {
+                            g_rand ^= static_cast<uint32_t>(g_heldAt.time_since_epoch().count());
+                            g_sliding = true;
+                            g_slideRa = GPR_U32(ctx, 31);
+                            for (int i = 0; i < 4; ++i)
+                                g_slideArgs[i] = g_args[i];
+                            drawSlide(rdram, ctx, g_at + 1);
                         }
                     }
                     else
@@ -244,8 +345,18 @@ namespace vcs::loadinghold
 
         PS2_GUEST_CC void frameEnd(uint8_t *rdram, R5900Context *ctx, PS2Runtime *runtime)
         {
-            if (g_holding && GPR_U32(ctx, 4) == 0)
-                ++g_heldFrames; // one of the hold's LoadingScreen frames is done
+            if (GPR_U32(ctx, 4) == 0) // a LoadingScreen frame is done
+            {
+                g_heldFrames += g_holding;
+                g_slideFrames += g_sliding;
+            }
+            // the game's first frame, ready: shown when the last artwork has had its time (a key: at once)
+            if (g_firstFrame && GPR_U32(ctx, 4) == 1)
+            {
+                g_firstFrame = false;
+                while (ps2x::hostNow() < g_until && !skipPressed() && !runtime->isStopRequested())
+                    platform::delayPrecise(5'000'000);
+            }
             g_origFrameEnd(rdram, ctx, runtime);
         }
 
@@ -261,11 +372,17 @@ namespace vcs::loadinghold
                     g_ending = g_endByKey = false;
                     g_holdAt = now;
                     g_heldFrames = 0;
-                    g_until = now + std::chrono::seconds(setting);
-                    // the artworks go round from the held screen's start (the card's screens and the save's load behind
-                    // it count), the one already shown not before its time
-                    g_nextArt = std::max((g_pictureHeld ? g_heldAt : now) + kArtEvery, g_artSince + kArtLeast);
-                    g_args[2] = shownArtwork(rdram);
+                    // on with the artwork the window shows: the load's, or the one whose turn it is of those held
+                    int shownMs = -1;
+                    const int turn = g_pictureHeld ? ps2StayOnHeldPicture(shownMs) : 0;
+                    if (!g_started || shownMs >= 0)
+                        g_args[2] = turnTo(rdram, g_at + static_cast<size_t>(turn), now - std::chrono::milliseconds(std::max(shownMs, 0)));
+                    else
+                        g_args[2] = artwork(rdram, g_at);
+                    g_nextArt = g_artSince + kArtEvery;
+                    g_until = g_nextArt; // the chosen time, and on to the end of the artwork then shown
+                    while (g_until < now + std::chrono::seconds(setting))
+                        g_until += kArtEvery;
                     g_rand ^= static_cast<uint32_t>(now.time_since_epoch().count());
                     g_skipArmed = !skipPressed(); // a key still held from before (the menu's Enter) does not end it
                     g_holds.fetch_add(1, std::memory_order_relaxed);
@@ -291,7 +408,7 @@ namespace vcs::loadinghold
                     const bool skip = g_skipArmed && pressed;
                     g_skipArmed = g_skipArmed || !pressed;
                     const bool quit = runtime->isStopRequested() || g_seconds.load(std::memory_order_relaxed) <= 0;
-                    if (!g_ending && (skip || quit || now >= g_until - (g_music ? kFadeOutTime : std::chrono::milliseconds(0))))
+                    if (!g_ending && (skip || quit || now >= g_until - kFirstFrame - (g_music ? kFadeOutTime : std::chrono::milliseconds(0))))
                     {
                         g_ending = true;
                         g_endByKey = skip;
@@ -305,21 +422,14 @@ namespace vcs::loadinghold
                     // (the copy held, the hold's own frames not yet shown: on until they are, even past the end)
                     if (!quit && (!g_ending || now < g_fadeFrom + g_fadeLen || g_pictureHeld))
                     {
-                        // a 60th of a second between loading frames (LoadingScreen draws only when its time has come)
-                        const auto next = g_lastCall + std::chrono::microseconds(16667);
-                        if (now < next)
-                            platform::delayPrecise(static_cast<uint64_t>(std::chrono::duration_cast<std::chrono::nanoseconds>(next - now).count()));
-                        g_lastCall = ps2x::hostNow();
+                        waitFrame();
                         themeVolume(rdram, g_lastCall);
-                        // the artworks go round as from load to load (the time left long enough to see the next one)
-                        if (!g_ending && g_lastCall >= g_nextArt && g_until - g_lastCall >= kArtLeast)
+                        if (!g_endByKey && g_lastCall >= g_nextArt && g_nextArt < g_until)
                         {
-                            g_args[2] = nextArtwork(rdram);
-                            g_nextArt = g_lastCall + kArtEvery;
+                            g_args[2] = turnTo(rdram, g_at + 1, g_lastCall);
+                            g_nextArt += kArtEvery;
                         }
-                        for (int i = 0; i < 4; ++i)
-                            SET_GPR_U32(ctx, 4 + i, g_args[i]);
-                        ctx->pc = kLoadingScreen; // a guest tail call: back to the main loop, which calls us again
+                        callLoadingScreen(ctx, g_args, GPR_U32(ctx, 31)); // back to the main loop, which calls us again
                         return;
                     }
                     releasePicture("the hold is over");
@@ -333,6 +443,7 @@ namespace vcs::loadinghold
                     }
                     g_lastHeldMs.store(static_cast<int>(std::chrono::duration_cast<std::chrono::milliseconds>(now - g_holdAt).count()),
                                        std::memory_order_relaxed);
+                    g_firstFrame = !quit && !g_endByKey;
                     std::fprintf(stderr, "[loading] hold over (%s)\n", g_endByKey ? "a key" : quit ? "stopped" : "time");
                 }
                 g_holding = false;
@@ -356,7 +467,7 @@ namespace vcs::loadinghold
         s.page = "Game";
         s.section = "Start-up";
         s.label = "Loading screen: extra seconds";
-        s.help = "Keeps the start-up loading screen up longer once the game has loaded, its artworks changing every 5 s and the "
+        s.help = "Keeps the start-up loading screen up longer once the game has loaded, a new artwork every 3 s and the "
                  "game's theme playing; the memory card's messages stay behind it. "
                  "Enter, Space, Escape, or Cross / Start on a gamepad ends it. Off is the original game. (After IV Longer "
                  "Loading Screen for GTA IV.)";
@@ -376,6 +487,11 @@ namespace vcs::loadinghold
             runtime.replaceFunction(kLoadingScreen, &loadingScreen);
             runtime.replaceFunction(kFrame, &frame);
             runtime.replaceFunction(kFrameEnd, &frameEnd);
+            if (!(g_slidePc = memory::freeGuestAddress(runtime)) || !runtime.registerFunction(g_slidePc, &slideDrawn))
+            {
+                g_slidePc = 0;
+                std::fprintf(stderr, "[loading] no free guest address: one artwork while the save loads\n");
+            }
         }
         else
             std::fprintf(stderr, "[loading] LoadingScreen, the frame function or its end not found: no loading screen hold\n");

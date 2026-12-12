@@ -124,6 +124,14 @@ namespace vcs::fog
         }
     }
 
+    bool gameRange(float &start, float &end)
+    {
+        std::lock_guard<std::mutex> lock(g_lastMutex);
+        start = g_last[0];
+        end = g_last[1];
+        return end > start;
+    }
+
     void registerSettings()
     {
         using settings::Type;
