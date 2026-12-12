@@ -49,6 +49,7 @@
 // 30 s of real time.
 #include "game/vcs_effects_timing.h"
 
+#include "game/vcs_effect_distance.h"
 #include "game/vcs_framerate.h"
 #include "game/vcs_particle_timing.h"
 #include "ps2_runtime.h"
@@ -281,14 +282,8 @@ namespace vcs
                     v = c.tick ? nextRand(rdram) : 0xFF;   // >= 0x20: the burst goes on
                 else if (ra == kRubbishPick)
                 {
-                    v = nextRand(rdram);
-                    if (!c.tick) // a sheet that is not lying ready (state 1): none starts blowing
-                        for (int32_t i = 0; i < 32; ++i)
-                            if (rd<uint8_t>(rdram, 0x00746D1Cu + static_cast<uint32_t>(i) * 0x48u) != 1u)
-                            {
-                                v = (v & ~0x1F) | i;
-                                break;
-                            }
+                    v = nextRand(rdram); // between ticks a sheet that never lies ready: none starts blowing
+                    v = c.tick ? effect_distance::litterPick(rdram, v) : effect_distance::kNoSheet;
                 }
                 else
                 {

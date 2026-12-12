@@ -1230,7 +1230,8 @@ disc (`FUN_003A5FD8`) and keeps the sprite at `0x4FF868`. `FUN_0021DEB0` names t
 of them: it is `splash1`, which `FUN_003BA478` loads into the splash slot (0x3BA530) for the memory card's screens
 (cleared to black by `FUN_0021CD20`, text by `FUN_003B6918`, frames ended by `FUN_0021DAD8(1)`; LoadingScreen's end
 is `FUN_0021DAD8(0)`) and none of them draws; a LoadingScreen called after them with no name shows it (2026-12-09).
-**Start-up with a save on the card** (2026-12-09, logged with times): "Loading the Game" calls LoadingScreen
+**Every artwork stays 3 s at least** (2026-12-12): the start-up names three in ~0.7 s; one named too early is not shown
+(`vcs_loading_hold.cpp`; `VCS_LOADING_ARTWORKS=0`: the game's). **Start-up with a save on the card** (2026-12-09, logged with times): "Loading the Game" calls LoadingScreen
 ~20 times in ~0.7 s (loadsc10 at the audio, loadsc1 at "Setup game variables", loadsc2 at "Start script"), the
 main loop's "Starting Game" (0x21EDD4) last; then the card's screens ("Loading data. Do not remove..." ~1.4 s,
 "Loading...", "Load Successful.") and the save's load, drawing nothing for ~2.5 s, and only then the first
@@ -2214,6 +2215,15 @@ module `src/game/vcs_fog.cpp` was brought in as it is (docs/FORK_IMPORTS.md item
     clearly at 175 %, and the far land still fades out.
 - Switches: `VCS_FOG_DISTANCE` and `VCS_FOG_START` set the two settings for one run. `VCS_FOG_HOOK=0` leaves the
   setter alone. `VCS_TRACE_FOG=1` logs the ranges the game asks for, every 5 s.
+- **Buildings the fog left out** (2026-12-12, the player's captures): opaque-looking far pieces stood brown and clear
+  before the fogged skyline. They are the entities kept for last (the translucent list, `0x746C80`, count `0x4CD5A0`),
+  drawn by `FUN_0035D0D0`: it switches the fog on (RwRenderStateSet `FUN_00175198(0xB, 1)`) and then calls
+  `FUN_0019B118`, the default render states, the fog OFF among them - the game's own slip, on the PS2 too. Found by
+  leaving out draw groups: the pieces were the last 21 world draws of the frame, the only ones with FGE 0. The hook is
+  on what draws each of them, `FUN_0035D610(entity, 0)`, when called from there ($ra `0x35D174`, `0x35D224`,
+  `0x35D2C0`): the fog on first, as `FUN_002F5F10` does it (bit 2 of `0x742B14`, PRIM's FGE in `0x742AE4` / `0x742AEC`,
+  dirty bit 8 of `0x4882A0`; `0x488314` nonzero = no fog at all). Its one caller (0x21F158) resets the render states after
+  it, so the fog does not stay on. Looked at by day and at 22:30. Always on; `VCS_FOG_ALL=0`: the game's.
 
 ### 6s. Exposure of the shown picture (2026-11-19, Graphics > Image quality > Exposure)
 
@@ -2686,6 +2696,25 @@ The player's wish: water less see-through and a little darker, as GTA San Andrea
 - World > Details > **Water** (`enhance.water`): Deep writes RGB x 0.70 and alpha at least 240 before FUN_002705C8 runs
   (the values it wrote are remembered, so a frame without a new timecycle is not darkened twice; the other readers see
   whatever is there when they run). `VCS_WATER_SHADE` / `VCS_WATER_ALPHA` tune the two for a run.
+
+### 6ac. Wires thinner than a pixel, and their double against the sky (2026-12-12, this fork)
+
+The player's report: the cables of some ships are see-through or flicker from afar (the ship with the red funnel, seen
+from (-783, -725)). Two causes.
+- **Too thin to be drawn.** The rigging is geometry: ribbons 7 - 10 cm wide, and masts that are cones on a diamond
+  0.89 x 0.22 m. At 80 m that is under a pixel, and a triangle that covers no pixel's centre is not drawn there: dots
+  and dashes that crawl with the camera (on the PS2 too). `src/game/vcs_thin_wires.cpp` finds wires by shape in each
+  world packet (connected pieces whose edges are short across and at least 6 times longer along; radius up to 0.15 m
+  for a strip, 0.30 m for a tube) and packs the wire's direction and each vertex's place across it into the vertex's
+  four spare bytes. `gs_draw.hlsl` `widenWire` then moves the vertices apart on the screen, square to the wire, until
+  it is 1.5 pixels of the target wide; nearer, nothing changes. Not covered: the ends of the masts (a single point).
+  Native world draws only. `VCS_THIN_WIRES=0`: off. Cost, LTO, the ship's view, off / on twice: game_ms 5.1, 5.1 /
+  5.5, 5.0, worker_ms 6.1, 6.2 / 6.5, 6.2. Checked on D3D11 only (Vulkan and Metal share the HLSL).
+- **Drawn twice.** The self-copy 140 -> 140 after the 3D (6f): the picture copied onto itself 0.94 texels to the left
+  and up, only where depth is 0 (the sky). On the PS2 that is at most one pixel; at 4x it is 4, so cables, masts and
+  railings before the sky had a second copy beside them. Found by dumping the frame between draws
+  (`PS2X_HW_DUMP_STEPS=1`). The shift is now one pixel of the picture (`blendCPremul.z == 2`, `vs_main`).
+  Always on above 1x; `PS2X_HW_SKY_COPY=0`: as before.
 
 ## 7. Textures: `.XTX`
 
@@ -4960,6 +4989,56 @@ The player walked through the timber on a Flatbed (model 220).
   0.92, 1.22 and 1.80 m), in guest memory at 0x60200 - 0x605FF. Cars, shots and empty Flatbeds keep the game's.
   `VCS_FLATBED_LOAD=0`: the game's. Dropped on the load he stood 1.18 m up (on the bed, inside the planks) and now
   2.67 m; on an empty bed 1.15 m either way (`tools/vehicle_load_check.py`).
+
+### 12m. Which cars are in the traffic (2026-12-12, this fork)
+
+The player's report: the same cars over and over, whatever the traffic density. Read from the MIPS:
+- CStreaming (`*0x489FF8`): +0x18 vehicle models loaded, **+0x1C the most wanted, 12** (the police's and the scripts'
+  included), +0x20 the list (room for 20). `FUN_003C8CD8` lists a model whose file has come and, with 12, removes an unused
+  one first; `FUN_003C8618` is RemoveModel. `FUN_003C90E8` reads another zone car every 350 frames (`0x48A014`).
+- 13 traffic classes: `0x74D4F0` loaded models per class, `0x74DA40` which (25 a class), `0x74D528` their frequencies
+  added up, `0x749130` requests. `FUN_00432A38(class)` picks a loaded model by frequency.
+So 6 to 9 models drive at a time. `src/game/vcs_traffic_models.cpp`: with Streaming memory above the PS2's (a heap over
+8 MB, `0x51F420`), models stay while 3 MB are free, one is read every 1.5 s until the zone's are in, and the spawner
+prefers models not on the street. The zones' own mix stays the game's. An AI drive before / after: different models at
+once 6.7 / 12.9, most cars of one model 5.0 / 2.4, different over the drive 9 / 24; heap used 9.7 / 13.3 of 31 MB.
+The extra models are kept beside the game's list, which stays at 12 of its 20. Checked with 21 loaded: 8 other models
+spawned by script all came, and mission 50's cutscene played with its car (27 loaded, 13 of 31 MB).
+`VCS_TRAFFIC_MODELS=0`: the game's; `trafficmodels` on the control channel.
+
+### 12n. How far small effects are seen (2026-12-12, this fork)
+
+World > Draw distance > **Effects distance** (Far by default; Original), `src/game/vcs_effect_distance.cpp`, with
+patches in `game/vcs/overrides.toml` that turn the game's constants into loads from `0x60600`..`0x60617`.
+- **Rain splashes on cars**: a particle type's own reach, squared, at +0x18 of its record (0x84 bytes from
+  `*0x70F318`, 38 = RAIN_SPLASHUP): 15 m -> 50, thinned out with the distance (the pool is 750).
+- **Lights on the wet road**: CCoronas::RenderReflections `FUN_0027CFB8`, whole up to half of min(0.75 x the corona's
+  range, 55 m) and gone at it -> 160.
+- **Litter** (newspapers, palm leaves; CRubbish: Update `FUN_0036AFD0`, Render `FUN_0036B7E0`): 32 sheets laid on a ring
+  23 - 24 m round the camera, fading from 20 -> 59 m, fading from 45, with 255 sheets (a new array at `0x70000`) so it
+  is as dense as before. Laid only where there is ground: at two spots by the sea all lay at z 10 - 12, none on the
+  water (z 6); those on the sea wall's top stick out behind it and look as if they did.
+- **Shell casings are grey on the PS2 too**: particle types 69 - 72 (GUNSHELL) have the colour 0x6C6C6C over a texture
+  that is white. Nothing changed.
+
+### 12o. Planes in the sky (2026-12-12)
+
+- **Three airliners** (model 280, "FakePlane", as GTA III / VC's CPlane): made by `FUN_0022D098`, kept in the path
+  object `*0x486F64`: +0 the three, +0xC the path's length (19,940 m), +0x10 where it lands, +0x14 takes off, +0x1C
+  their places along it, +0x34 speeds, +0x40 / +0x44 260 points of 20 bytes (x, y, z, distance, on the ground).
+  One closed path: the airport's runway (-1639, -1048 to -1438), up over the south sea to 346 m, over both islands, 450 m
+  in the west and north, and back down. `FUN_0022D1F8` sets the places from the clock alone (`0x4CD104` & 0x7FFFF:
+  a lap is 524 s, about 55 m/s in the air), a third of a lap apart; `FUN_0022D418` puts each plane on the path, banked by its curve.
+  They carry nobody and collide with nothing on their way; +0x3C0 set (hit) runs an explosion sequence.
+- **Scripts switch them**: ALLOW_PLANES_TO_MOVE (opcode 0x0534, `FUN_003D9320`) writes `0x48A678`, nonzero = they stand
+  still and are not drawn (`FUN_0022CF80`, their Render, returns). Off in a save of the story's start; the main script
+  switches them off and on by a stage it is given (its 0x219FE / 0x21AF7; which missions set it was not looked up);
+  mission 95 (GON_C4) stops them for its own length.
+- **Far planes without a model**: `FUN_00245B48` moves three points on large loops round the map (reaching 1590 x 1200 m from the
+  middle at 550 m high, 1000 x 1600 at 500, 1100 x 700 at 600; 131 s a round, from the clock), from 7 to 21 - 23 h only their trail (6k), at
+  night a blinking light (red, pale yellow and white coronas, on and off every 0.5 s).
+- No light aircraft flies by itself: 100 s of sampling the vehicle pool above z 25 found the three airliners only, and
+  the branch for a second, smaller model in `FUN_0022D418` reads its path from address 0 (left over, never used).
 
 ## 13. Open questions / next research targets
 

@@ -41,6 +41,7 @@
 #include "game/vcs_input.h"
 #include "game/vcs_prompts.h"
 #include "game/vcs_volume.h"
+#include "game/vcs_effect_distance.h"
 #include "game/vcs_world_detail.h"
 #include "game/vcs_memory.h"
 #include "game/vcs_world_hd.h"
@@ -835,6 +836,7 @@ namespace
         vcs::input::registerSettings(); // the Keyboard & mouse and Gamepad pages (game/vcs_input.h)
         vcs::prompts::registerSettings(); // Game > Button prompts: button prompts by device (game/vcs_prompts.h)
         vcs::world::registerSettings();   // World: density, draw distance (game/vcs_world_detail.h)
+        vcs::effect_distance::registerSettings(); // World > Draw distance: Effects distance (game/vcs_effect_distance.h)
         vcs::world_hd::registerSettings(); // World > Draw distance: Detailed city distance (game/vcs_world_hd.h)
         vcs::memory::registerSettings();   // World > Memory: Streaming memory (game/vcs_memory.h)
         vcs::lodlights::registerSettings(); // World > Details: distant lights (game/vcs_lod_lights.h)

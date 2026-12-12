@@ -2187,6 +2187,7 @@ namespace
                         {"POSITION", 0, rhi::VertexFormat::Float3, 0},
                         {"TEXCOORD", 0, rhi::VertexFormat::Float3, 12},
                         {"COLOR", 0, rhi::VertexFormat::UInt1, 24},
+                        {"TEXCOORD", 1, rhi::VertexFormat::UInt1, 28}, // a thin wire's vertex: its place across it, else 0
                     };
                     d.stride = 32;
                     d.topology = rhi::Topology::TriangleStrip;
@@ -3144,15 +3145,11 @@ namespace
             {
                 vertices = m_nativeVb.get();
                 vertexOffset = native->transientOffset;
-                if (vertices)
-                    updateConstants(*m_worldCb, native->constants, sizeof(native->constants), m_worldCbLast, 1);
             }
             else if (native)
             {
                 auto mesh = m_meshes.find(native->meshKey);
                 vertices = mesh != m_meshes.end() ? mesh->second.get() : nullptr;
-                if (vertices)
-                    updateConstants(*m_worldCb, native->constants, sizeof(native->constants), m_worldCbLast, 1);
             }
             if (!count || !vertices)
                 return;
@@ -3185,6 +3182,17 @@ namespace
                 targetW = static_cast<float>(rt.w);
                 targetH = static_cast<float>(rt.h);
                 targetScale = rt.scale;
+            }
+            if (native)
+            {
+                // [gta-recomp] nat[29]: the target's pixels per PS2 pixel and half the least width of a wire in them
+                // (gs_draw.hlsl vs_world; the game marks the vertices, vcs_thin_wires.cpp)
+                float k[std::size(native->constants)];
+                std::memcpy(k, native->constants, sizeof(k));
+                k[116] = target ? target->scaleX : targetScale.x;
+                k[117] = target ? target->scaleY : targetScale.y;
+                k[118] = 0.75f;
+                updateConstants(*m_worldCb, k, sizeof(k), m_worldCbLast, 1);
             }
 
             // texture: decoded VRAM, another render target, or this target itself (sampled from a copy)
@@ -3424,6 +3432,14 @@ namespace
             // removed geometry
             c.blendCPremul[2] = (s.filterSpare == 2u && b.enable && !zwrite) ? 1 : 0;
             c.blendCPremul[3] = s.filterSpare == 1u ? 1 : 0;
+            // [gta-recomp] The frame copied onto itself about a pixel to the left and up, only where nothing was drawn (GEQUAL
+            // at Z 0: the sky), so what stands before the sky grows by a pixel there (VCS after its 3D). One of the PS2's
+            // pixels is 3 or 4 on a larger picture: cables, masts and railings came out twice. The shift is a pixel of the
+            // picture instead (gs_draw.hlsl vs_main). PS2X_HW_SKY_COPY=0: the PS2's
+            static const bool skyCopy = [] { const char *e = std::getenv("PS2X_HW_SKY_COPY"); return !(e && e[0] == '0'); }();
+            if (skyCopy && !native && s.tme && s.texIsRt && !plainTexture && s.rtFbp == s.fbp && s.rtFull == 1u && s.fst && !s.abe &&
+                s.zte && s.ztst == 2u && s.zmsk)
+                c.blendCPremul[2] = 2;
 
             // pass 1: pixels passing the alpha test (or all of them)
             auto submit = [&](rhi::Pipeline &pipeline)

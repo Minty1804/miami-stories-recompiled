@@ -305,3 +305,122 @@ value = "0x3C010008"
 [[patches]]
 address = "0x003DA1A0"
 value = "0xC421FF68"
+
+# [Minty1804 fork] How far small effects reach (src/game/vcs_effect_distance.cpp, World > Draw distance > Effects distance;
+# game-internals.md 12n). The distances are constants in the code: `lui $at, K; mtc1 $at, $fN` becomes `lui $at, 6; lwc1 $fN,
+# off($at)`, floats the port keeps at 0x60600 (written before the litter's update, the first reader in a frame).
+#   0x60600 55 m: the reflections' reach; 0x60604 23 m: the ring litter is laid on; 0x60608 576 = 24 m squared: lifted beyond;
+#   0x6060C 23 m: drawn to; 0x60610 20 m: fading from; 0x60614 1/3: one over the fade's length
+# and the litter's array, 32 sheets at 0x746D00, becomes 255 at 0x70000 (free guest memory): the same litter per square metre
+# out to 60 m. The 256th (state 0 for ever) is what the port picks for "no sheet blows off this frame".
+# The wet road's reflections of lights
+[[patches]]
+address = "0x0027D28C"
+value = "0x3C010006"
+[[patches]]
+address = "0x0027D290"
+value = "0xC4210600"
+# Litter: how far it lies and is drawn
+[[patches]]
+address = "0x0036B09C"
+value = "0x3C010006"
+[[patches]]
+address = "0x0036B0A0"
+value = "0xC4210604"
+[[patches]]
+address = "0x0036B714"
+value = "0x3C010006"
+[[patches]]
+address = "0x0036B718"
+value = "0xC4340608"
+[[patches]]
+address = "0x0036BB78"
+value = "0x3C010006"
+[[patches]]
+address = "0x0036BB7C"
+value = "0xC420060C"
+[[patches]]
+address = "0x0036BB94"
+value = "0x3C010006"
+[[patches]]
+address = "0x0036BB98"
+value = "0xC4200610"
+[[patches]]
+address = "0x0036BC18"
+value = "0x3C010006"
+[[patches]]
+address = "0x0036BC1C"
+value = "0xC42C0610"
+[[patches]]
+address = "0x0036BC20"
+value = "0x3C010006"
+[[patches]]
+address = "0x0036BC24"
+value = "0x00000000"
+[[patches]]
+address = "0x0036BC28"
+value = "0xC4200614"
+# Litter: 255 sheets at 0x70000
+[[patches]]
+address = "0x0036AE10"
+value = "0x3C0D0007"
+[[patches]]
+address = "0x0036AE18"
+value = "0x25A30000"
+[[patches]]
+address = "0x0036AE28"
+value = "0x3C020007"
+[[patches]]
+address = "0x0036AE40"
+value = "0x2447FFB8"
+[[patches]]
+address = "0x0036AE60"
+value = "0x288200FE"
+[[patches]]
+address = "0x0036AE98"
+value = "0x288200FF"
+[[patches]]
+address = "0x0036AEA4"
+value = "0x25AD0000"
+[[patches]]
+address = "0x0036AEAC"
+value = "0x25A74770"
+[[patches]]
+address = "0x0036B54C"
+value = "0x305600FF"
+[[patches]]
+address = "0x0036B550"
+value = "0x3C030007"
+[[patches]]
+address = "0x0036B558"
+value = "0x24740000"
+[[patches]]
+address = "0x0036B6A0"
+value = "0x27C30000"
+[[patches]]
+address = "0x0036B6E4"
+value = "0x00022900"
+[[patches]]
+address = "0x0036B6E8"
+value = "0x00033100"
+[[patches]]
+address = "0x0036B704"
+value = "0x3C030007"
+[[patches]]
+address = "0x0036B70C"
+value = "0x24630000"
+[[patches]]
+address = "0x0036B988"
+value = "0x001E1D80"
+[[patches]]
+address = "0x0036B994"
+value = "0x00021180"
+[[patches]]
+address = "0x0036B9F8"
+value = "0x3C020007"
+[[patches]]
+address = "0x0036BA00"
+value = "0x24420000"
+[[patches]]
+address = "0x0036BFD0"
+value = "0x00051180"

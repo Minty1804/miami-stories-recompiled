@@ -2529,3 +2529,16 @@ player chose bright, the look the game has most of the time. Always on, as a fix
   distance* next to *Fog distance* (the player's names); the keys in vcs.ini stay (`fog.distance`, `fog.start`).
 - **Solid far palms give way to the fog**: solid up to 65 % fog, gone at 95 %. Drawn solid past that they were pale
   cut-outs. The game's own fade would have brought the ghost rows back.
+
+## 2026-12-12 - More cars, effects further, fog on everything, wires
+
+- **More different cars: always on, not a setting** (the player's wish): it needs Streaming memory above the PS2's, so
+  the original memory keeps the original traffic. The zones' choice of cars stays the game's.
+- **Effects distance is a setting, Far by default** (the player asked for each of its three distances). Litter got more
+  sheets (255) instead of the same 32 spread thin.
+- **The fog on the last-drawn buildings, the single copy of things before the sky: always on**, each with a switch: slips
+  of the game or of drawing it larger than the PS2 that nobody would want back.
+- **Wires widened to 1.5 pixels, not thickened in the model**: near, they keep their size; from afar they stay whole.
+- **Shell casings stay grey**: they are in the original.
+- **Artworks: the shown one kept rather than the load delayed.** Waiting 3 s for each would have made every start 7 s
+  longer; with the extra seconds on, the others follow during the hold.

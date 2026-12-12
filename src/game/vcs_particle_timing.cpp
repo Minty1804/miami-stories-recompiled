@@ -21,6 +21,7 @@
 // VCS_PARTICLE_LOG=1 prints the AddParticle calls per second by return address every 10 s (which sites run per frame).
 #include "game/vcs_particle_timing.h"
 
+#include "game/vcs_effect_distance.h"
 #include "game/vcs_framerate.h"
 #include "game/vcs_rain_splash.h"
 #include "ps2_runtime.h"
@@ -382,7 +383,8 @@ namespace vcs
         PS2_GUEST_CC void addParticle(uint8_t *rdram, R5900Context *ctx, PS2Runtime *runtime)
         {
             const uint32_t ra = GPR_U32(ctx, 31);
-            const bool passes = !enabled() || emitterPasses(rdram, ra, GPR_U32(ctx, 7));
+            const bool passes = (!enabled() || emitterPasses(rdram, ra, GPR_U32(ctx, 7))) &&
+                                (ra != 0x00143D94u || effect_distance::rainSplashPasses(rdram, ctx));
             logCall(rdram, ra, passes);
             if (!passes)
             {

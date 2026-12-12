@@ -474,6 +474,11 @@ dropped on uploads (lazy render-target patching).
       `framerate_audit.py --only rotor` (new: a Maverick in an alley narrower than its rotor): 375 / 391 / 377 / 389 /
       395 a second at 1/30 / 60 / 100 / 144 / 240. Seen on the way: the health that falls is the vehicle's +0x27C, not
       the +0x278 the trainer's vehicle invincibility / repair and the F3 panel use - to look at.
+- [x] **The player's list of 2026-12-12** (game-internals.md 6r, 6ac, 12m - 12o): more car models in the traffic (12.9
+      at once, was 6.7); rain splashes, wet-road lights and litter further (Effects distance); the last-drawn buildings
+      in the fog; ships' cables whole and single from afar (pictures of the ship before / after); start-up artworks 3 s
+      at least (hidden boot with 15 s: loadsc10 6 s, then 5 s each). Splashes on far cars not seen in a picture. Open: the
+      pointed tops of the ship's masts are still broken lines.
 - [x] **Empty cars pushed along by a running ped above 30 fps** (2026-12-10, a user report; game-internals.md 4 "A ped
       pushing a vehicle"): ApplyCollision gives a vehicle a ped is against a fresh impulse every frame (the ped's speed
       comes back from its animation each frame), and the player counts a parked car's plain mass, not ten times it.
@@ -1557,6 +1562,12 @@ Python scripts still usable on their own. docs/LAUNCHER.md has the whole of it; 
 | `VCS_HEADSHOTS_KILL=0\|1` | Game > Combat > Headshots always kill for this run (game-internals.md 12c) |
 | `VCS_HEADSHOT_HOOKS=0` | CPed::InflictDamage left alone: headshots as in the original game (the setting then does nothing) |
 | `VCS_SOLID_FAR_PALMS=0` | solid far palms off for one run (always on, no setting since 2026-12-09): the far vegetation's distance fade back (on: off, native draw only; game-internals.md 7b) |
+| `VCS_EFFECTS_DISTANCE=0\|1` | World > Draw distance > Effects distance for this run (0 Original, 1 Far; game-internals.md 12n) |
+| `VCS_TRAFFIC_MODELS=0` | the game's 12 vehicle models at most, for one run (game-internals.md 12m); `trafficmodels` on the control channel |
+| `VCS_FOG_ALL=0` | the entities drawn last without fog, as in the game (game-internals.md 6r) |
+| `VCS_THIN_WIRES=0` | wires thinner than a pixel not widened (game-internals.md 6ac) |
+| `PS2X_HW_SKY_COPY=0` | the frame's copy onto its sky shifted by a PS2 pixel at any resolution (game-internals.md 6ac) |
+| `VCS_LOADING_ARTWORKS=0` | the start-up's artworks as the game names them, under a second each |
 | `VCS_RAIN_MOVING_CARS=0` | rain splashes on cars below 20 km/h only, as in the game, for one run (src/game/vcs_rain_splash.cpp; on: at any speed, moving with the car) |
 | `VCS_DISTANT_LIGHTS=0\|1` | World > Details > Distant lights for this run (Project2DFX's far street lights at night; game-internals.md 7c) |
 | `VCS_LODLIGHTS_FILE=<path>` | The light table to read (default `project2dfx/lodl.c` next to vcs.exe, fetched by the build) |

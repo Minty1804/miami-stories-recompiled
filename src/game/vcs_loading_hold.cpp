@@ -17,6 +17,11 @@
 // "Starting Game"'s arguments (no splash name), the postcard the card's screens had left in the slot (2026-12-09, the
 // player's report).
 //
+// Every artwork stays at least 3 s (2026-12-12, the player's wish): a start-up names three within the ~0.7 s its load
+// takes here (the disc took many times that on the PS2), so they only flashed past. One named before the shown one has
+// had its 3 s is not shown: the shown one goes on. Nothing waits for it, so the load takes as long as before, and the
+// artworks then change in the hold. VCS_LOADING_ARTWORKS=0: the game's own.
+//
 // The hold: at "Starting Game" the window keeps the loading screen on it (ps2HoldPicture: the runtime shows a copy of
 // the picture on screen while the game goes on behind it - the card's messages and the save's load stay unseen) and the
 // theme starts. From the game's first frame on, for the chosen seconds, FUN_0021E950 is replaced by LoadingScreen with
@@ -47,6 +52,7 @@
 #include <atomic>
 #include <chrono>
 #include <cstdio>
+#include <cstdlib>
 #include <cstring>
 #include <string>
 
@@ -68,7 +74,7 @@ namespace vcs::loadinghold
         constexpr uint32_t kArtSlot = 0x00486E4Cu;
         constexpr int kArtSlots = 6;
         constexpr auto kArtEvery = std::chrono::seconds(5);         // a new artwork every 5 s of a held screen
-        constexpr auto kArtFirstAfter = std::chrono::seconds(2);    // ... and not in the hold's first 2 s
+        constexpr auto kArtLeast = std::chrono::seconds(3);         // the least any artwork is shown
         constexpr int kHoldWaitMs = 250;                            // for the main loop to take the picture
         constexpr int kHoldMaxMs = 60000; // the runtime lets it go by itself after a minute (a card prompt behind it)
         constexpr auto kReleaseAfter = std::chrono::milliseconds(100); // the hold's own frames shown before the copy goes
@@ -83,6 +89,7 @@ namespace vcs::loadinghold
         bool g_pictureHeld = false; // the window shows the held copy (ps2HoldPicture)
         int g_heldFrames = 0;       // the hold's LoadingScreen frames ended
         std::chrono::steady_clock::time_point g_until, g_lastCall, g_nextArt, g_heldAt, g_holdAt;
+        std::chrono::steady_clock::time_point g_artSince; // when g_lastArt came on
         uint32_t g_rand = 0x2545F491u;
         std::atomic<uint64_t> g_holds{0}, g_skips{0}, g_artworks{0}, g_pictures{0};
 
@@ -109,6 +116,7 @@ namespace vcs::loadinghold
             const int n = std::snprintf(name, sizeof(name), "loadsc%d", number);
             std::memcpy(rdram + kArtName, name, static_cast<size_t>(n) + 1);
             std::memcpy(g_lastArt, name, static_cast<size_t>(n) + 1);
+            g_artSince = ps2x::hostNow();
             g_artworks.fetch_add(1, std::memory_order_relaxed);
             std::fprintf(stderr, "[loading] artwork %s\n", name);
             return kArtName;
@@ -190,8 +198,25 @@ namespace vcs::loadinghold
                 const uint32_t splash = g_args[2] & 0x01FFFFFFu;
                 if (splash != 0 && splash < 0x01FFFFF0u && std::memcmp(rdram + splash, "loadsc", 6) == 0)
                 {
-                    std::memcpy(g_lastArt, rdram + splash, sizeof(g_lastArt) - 1);
-                    g_lastArt[sizeof(g_lastArt) - 1] = 0;
+                    static const bool least = [] { const char *e = std::getenv("VCS_LOADING_ARTWORKS"); return !(e && e[0] == '0'); }();
+                    char named[sizeof(g_lastArt)] = {};
+                    std::memcpy(named, rdram + splash, sizeof(named) - 1);
+                    const auto now = ps2x::hostNow();
+                    if (std::strcmp(named, g_lastArt) != 0)
+                    {
+                        const bool keep = least && g_lastArt[0] && now - g_artSince < kArtLeast;
+                        std::fprintf(stderr, "[loading] the game names %s%s%s\n", named, keep ? ", kept: " : "", keep ? g_lastArt : "");
+                        if (keep)
+                        {
+                            g_args[2] = shownArtwork(rdram);
+                            SET_GPR_U32(ctx, 6, g_args[2]);
+                        }
+                        else
+                        {
+                            std::memcpy(g_lastArt, named, sizeof(g_lastArt));
+                            g_artSince = now;
+                        }
+                    }
                 }
                 // the load's end: its screen held while the card's messages and the save's load go on behind it
                 if (GPR_U32(ctx, 31) == kStartingGame && !g_pictureHeld && g_seconds.load(std::memory_order_relaxed) > 0)
@@ -238,8 +263,8 @@ namespace vcs::loadinghold
                     g_heldFrames = 0;
                     g_until = now + std::chrono::seconds(setting);
                     // the artworks go round from the held screen's start (the card's screens and the save's load behind
-                    // it count), the hold's first seconds on the one already shown
-                    g_nextArt = std::max((g_pictureHeld ? g_heldAt : now) + kArtEvery, now + kArtFirstAfter);
+                    // it count), the one already shown not before its time
+                    g_nextArt = std::max((g_pictureHeld ? g_heldAt : now) + kArtEvery, g_artSince + kArtLeast);
                     g_args[2] = shownArtwork(rdram);
                     g_rand ^= static_cast<uint32_t>(now.time_since_epoch().count());
                     g_skipArmed = !skipPressed(); // a key still held from before (the menu's Enter) does not end it
@@ -287,7 +312,7 @@ namespace vcs::loadinghold
                         g_lastCall = ps2x::hostNow();
                         themeVolume(rdram, g_lastCall);
                         // the artworks go round as from load to load (the time left long enough to see the next one)
-                        if (!g_ending && g_lastCall >= g_nextArt && g_until - g_lastCall > std::chrono::seconds(2))
+                        if (!g_ending && g_lastCall >= g_nextArt && g_until - g_lastCall >= kArtLeast)
                         {
                             g_args[2] = nextArtwork(rdram);
                             g_nextArt = g_lastCall + kArtEvery;

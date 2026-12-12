@@ -34,7 +34,8 @@ cbuffer Draw : register(b0)
     float4 rtOrigin;       // xy: texture origin inside the render target (PS2 pixels); z: pixel-centre offset (0.5: the
                            // GS samples pixel X at X, D3D at X + 0.5 - geometry moves by z to sample where the GS does);
                            // w: render-target texel scale y
-    int4 blendCPremul;     // C (0 As, 1 Ad, 2 FIX), premultiply (0 none, 1 rgb *= C, 2 rgb *= 1 + C)
+    int4 blendCPremul;     // C (0 As, 1 Ad, 2 FIX), premultiply (0 none, 1 rgb *= C, 2 rgb *= 1 + C),
+                           // z: 2 = the frame's copy onto its own sky (vs_main)
     float4 fogColor;       // rgb 0..255
     float4 filterSize;     // a filtered read (atstArefAfailRt.w == 3, sampleRtFiltered): xy the footprint of one target
                            // PS2 pixel in source texels (the tent's half-width), zw the source's size in texels (clamp)
@@ -99,7 +100,10 @@ VSOut vs_main(VSIn i)
     o.zRule = float3(0.0, 0.0, 0.0);
     o.view = float3(0.0, 0.0, 0.0);
     o.stq = i.stq;
-    o.stqC = i.stq;
+    // the frame's copy onto its own sky (gs_hw.cpp skyCopy): shifted by a pixel of the picture, not of the PS2
+    [branch] if (blendCPremul.z == 2)
+        o.stq.xy = i.pos.xy + (i.stq.xy - i.pos.xy) / max(float2(targetRtFix.z, rtOrigin.w), 1.0);
+    o.stqC = o.stq;
     o.col = i.col;
     o.colFlat = i.col;
     o.fog = i.fog;
@@ -112,7 +116,7 @@ VSOut vs_main(VSIn i)
 
 // Native draws (packet-level HLE, docs/NATIVE_RENDERER.md stage 4+): the VU1 work on the GPU. One constant block
 // for every kind; nat[31] = GS XYOFFSET in pixels (xy), Z format scale (z), the facing bias in Z units (w: ps_main),
-// filled by the renderer.
+// nat[29] = the target's pixels per GS pixel (xy), half the least width of a thin wire in them (z), filled by the renderer.
 cbuffer Native : register(b1)
 {
     float4 nat[32];
@@ -173,13 +177,52 @@ struct WorldIn
     float3 pos : POSITION;  // VU ITOF0 of the unpacked V3-16 position
     float3 uv : TEXCOORD0;  // ITOF0 of the V2-8 texture coordinate qword (x, y, z lanes)
     uint col : COLOR0;      // the V4-5 colour's expanded bytes
+    uint wire : TEXCOORD1;  // [Minty1804 fork] a thin wire's vertex: the wire's direction and its place across it, packed; else 0
 };
+
+// [Minty1804 fork] A wire narrower than a pixel misses most pixels' centres and came out as crawling dashes: its vertices
+// move away from its middle on the screen, square to it, until it is 2 x nat[29].z target pixels wide (nat[29].xy: those per
+// PS2 pixel). The packing is vcs_thin_wires.cpp's: direction (octahedral, 8 + 8 bits), turn round it (6), distance (10).
+float3 rowsTo(float3 v)
+{
+    return nat[0].xyw * v.x + nat[1].xyw * v.y + nat[2].xyw * v.z;
+}
+
+float2 widenWire(float4 S, uint wire)
+{
+    const float2 e = float2(wire & 0xFFu, (wire >> 8) & 0xFFu) / 255.0 * 2.0 - 1.0;
+    float3 a = float3(e, 1.0 - abs(e.x) - abs(e.y));
+    const float t = max(-a.z, 0.0);
+    a.x += a.x >= 0.0 ? -t : t;
+    a.y += a.y >= 0.0 ? -t : t;
+    a = normalize(a);
+    const float3 u = normalize(cross(a, abs(a.z) < 0.7 ? float3(0.0, 0.0, 1.0) : float3(1.0, 0.0, 0.0)));
+    const float3 v = cross(a, u);
+    const float turn = float((wire >> 16) & 63u) * (6.2831853 / 64.0);
+    const float size = 0.25 * exp2((float(wire >> 22) - 1.0) / 64.0);
+    const float3 M = S.xyw - rowsTo((u * cos(turn) + v * sin(turn)) * size); // the wire's middle (x, y, w)
+    const float3 N = M + rowsTo(a * size);                                    // and a little further along it
+    if (S.w <= 0.0 || M.z <= 0.0 || N.z <= 0.0)
+        return S.xy;
+    const float2 m = M.xy / M.z;
+    const float2 from = (S.xy / S.w - m) * nat[29].xy;
+    const float2 along = (N.xy / N.z - m) * nat[29].xy;
+    if (dot(along, along) < 1e-10) // seen end on
+        return S.xy;
+    const float2 n = normalize(float2(-along.y, along.x));
+    const float d = dot(from, n);
+    if (abs(d) >= nat[29].z)
+        return S.xy;
+    return S.xy + n * ((d < 0.0 ? -nat[29].z : nat[29].z) - d) / nat[29].xy * S.w;
+}
 
 // VCS prelit world (VU1 0x0030 with stages 0x0da / 0x4e0 / 0x2b6): see docs/game-internals.md
 VSOut vs_world(WorldIn i)
 {
     VSOut o = (VSOut)0;
-    const float4 S = nat[0] * i.pos.x + nat[1] * i.pos.y + nat[2] * i.pos.z + nat[3];
+    float4 S = nat[0] * i.pos.x + nat[1] * i.pos.y + nat[2] * i.pos.z + nat[3];
+    [branch] if (i.wire != 0u && nat[29].z > 0.0)
+        S.xy = widenWire(S, i.wire);
     const float4 C = nat[11] * i.pos.x + nat[12] * i.pos.y + nat[13] * i.pos.z + nat[14];
     nativePosition(S, C, nat[4].xyz * i.uv.x + nat[5].xyz * i.uv.y + nat[6].xyz * i.uv.z, o);
     const float4 c = float4(i.col & 0xFF, (i.col >> 8) & 0xFF, (i.col >> 16) & 0xFF, i.col >> 24);

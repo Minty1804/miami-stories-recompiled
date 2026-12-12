@@ -99,6 +99,29 @@ namespace vcs::fog
             }
             g_original(rdram, ctx, runtime);
         }
+
+        // [Minty1804 fork] FUN_0035D0D0 draws the entities kept for last (translucent ones, the list 0x746C80), far pieces
+        // of buildings among them. It switches the fog on and then sets the default render states (FUN_0019B118), which
+        // switch it off again: those pieces stood dark and clear in front of a skyline lost in the fog. The fog on before
+        // each of them is drawn (FUN_0035D610), as RwRenderStateSet(fog, 1) does it (FUN_002F5F10; game-internals.md 6r).
+        constexpr uint32_t kRenderEntity = 0x0035D610u;
+        PS2Runtime::RecompiledFunction g_renderEntity = nullptr;
+
+        PS2_GUEST_CC void renderEntity(uint8_t *rdram, R5900Context *ctx, PS2Runtime *runtime)
+        {
+            constexpr uint32_t kState = 0x00742AE0u, kNoFog = 0x00488314u, kDirty = 0x004882A0u;
+            constexpr uint32_t kFge = 1u << 20; // PRIM's FGE in the GIFtag's upper word
+            const uint32_t ra = getRegU32(ctx, 31);
+            const auto word = [rdram](uint32_t at) -> uint32_t & { return *reinterpret_cast<uint32_t *>(rdram + at); };
+            if ((ra == 0x0035D174u || ra == 0x0035D224u || ra == 0x0035D2C0u) && !word(kNoFog) && !(word(kState + 0x34u) & 2u))
+            {
+                word(kState + 0x34u) |= 2u;
+                word(kState + 0x04u) |= kFge;
+                word(kState + 0x0Cu) |= kFge;
+                word(kDirty) |= 8u;
+            }
+            g_renderEntity(rdram, ctx, runtime);
+        }
     }
 
     void registerSettings()
@@ -153,6 +176,10 @@ namespace vcs::fog
         }
         g_trace = std::getenv("VCS_TRACE_FOG") != nullptr;
         runtime.replaceFunction(kSetFogRange, &setFogRange);
+        if (const char *e = std::getenv("VCS_FOG_ALL"); e && *e == '0')
+            std::fprintf(stderr, "[fog] the entities drawn last left without fog, as the game does (VCS_FOG_ALL=0)\n");
+        else if ((g_renderEntity = runtime.lookupFunction(kRenderEntity)))
+            runtime.replaceFunction(kRenderEntity, &renderEntity);
         // fogstate -> ok game=<start>,<end> used=<start>,<end> (the last camera update; tools/fog_check.py)
         ps2control::addCommand("fogstate", [](const std::string &, ps2control::Reply reply) {
             float last[4];

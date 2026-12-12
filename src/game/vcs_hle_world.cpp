@@ -18,6 +18,7 @@
 #include "debug/rsl_shadow.h"
 #include "game/vcs_hle_world.h"
 #include "game/vcs_lod_lights.h"
+#include "game/vcs_thin_wires.h"
 
 #include <algorithm>
 #include <atomic>
@@ -2185,6 +2186,13 @@ namespace
                                       ((uint32_t(col.v[3]) & 0xFF) << 24);
                 std::memcpy(v + 24, &rgba, 4);
                 std::memset(v + 28, 0, 4);
+            }
+            {
+                // [Minty1804 fork] the cables among them (vcs_thin_wires.h); the packet's scale from the depth's row
+                Vec4 toWindow[4];
+                foldMatrix(vu, 28, toWindow);
+                const float w[3] = {toWindow[0].v[3], toWindow[1].v[3], toWindow[2].v[3]};
+                vcs::thin_wires::mark(verts.data(), count, nloop, key, std::sqrt(w[0] * w[0] + w[1] * w[1] + w[2] * w[2]));
             }
             d.vertices = verts.data();
             if (vcs::hleworld::WorldMesh *capture = t_meshCapture) // recording a block for the RSL world replay
