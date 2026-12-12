@@ -108,7 +108,7 @@ namespace vcs::fog
         s.key = "fog.distance";
         s.page = "Graphics";
         s.section = "Fog";
-        s.label = "How far you can see";
+        s.label = "Fog distance";
         s.help = "How far you can see before the fog covers the city completely, in percent of the original distance. 100 is "
                  "the original. Lower: the wall of fog comes closer (25: a foggy day). Higher: you see further.";
         s.type = Type::Integer;
@@ -124,7 +124,7 @@ namespace vcs::fog
         s.key = "fog.start";
         s.page = "Graphics";
         s.section = "Fog";
-        s.label = "Where the haze begins";
+        s.label = "Haze distance";
         s.help = "How far from the camera the first haze appears, in percent of the original distance. 100 is the original. "
                  "Lower: haze right in front of you (0: from the camera on). Higher: everything near stays clear. It does not "
                  "change how far you can see: that is the option above.";

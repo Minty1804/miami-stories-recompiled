@@ -2525,7 +2525,7 @@ player chose bright, the look the game has most of the time. Always on, as a fix
 - **The driver's circle is the game's crosshair**, the one free aim on foot shows, not ours.
 - **The Flatbed's timber is solid for people on foot only** (always on, `VCS_FLATBED_LOAD=0`): a gap in the model's
   collision on the PS2 too, but nobody would turn the fix off. Cars and shots stay the game's, so missions do too.
-- **Fog options renamed** (the player could not tell what they do): *How far you can see* (`fog.distance`) and *Where the
-  haze begins* (`fog.start`); the keys in vcs.ini stay.
+- **Fog options explained** (the player could not tell what they do): new help texts, and *Fog start* is now *Haze
+  distance* next to *Fog distance* (the player's names); the keys in vcs.ini stay (`fog.distance`, `fog.start`).
 - **Solid far palms give way to the fog**: solid up to 65 % fog, gone at 95 %. Drawn solid past that they were pale
   cut-outs. The game's own fade would have brought the ghost rows back.

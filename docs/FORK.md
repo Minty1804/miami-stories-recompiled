@@ -24,7 +24,7 @@ versions easily.
 | | Upstream | This fork |
 |---|---|---|
 | **Texture packs** | Not supported | HD packs made for PCSX2 work as they are (below). *Graphics > Texture packs*, on by default |
-| **Fog** | The game's fog as it is | *Graphics > Fog*: **How far you can see** 10-175% (175% by default: the city further, the world's edge still hidden; 100% is the original) and **Where the haze begins** 0-300% (100%) |
+| **Fog** | The game's fog as it is | *Graphics > Fog*: **Fog distance** 10-175% (175% by default: the city further, the world's edge still hidden; 100% is the original) and **Haze distance** 0-300% (100%) |
 | **Exposure** | The game's brightness as it is | *Graphics > Image quality > Exposure*, 50-200% (100%, the original): shadows open up, white stays white, the HUD keeps its colours |
 | **Sky at dusk** | The sky's gradient shows colour bands | Broken up by a fine dither (always on) |
 | **Trails** | The blurred trails / colour pass at the PS2's resolution | *Graphics > Effects > Sharp trails*: drawn at full resolution, without the blur (off by default) |
