@@ -55,8 +55,8 @@ change.
 ## What's different
 
 Compared with [gothamor's port](https://github.com/gothamor/gta-vcs-recomp) 0.3.0, the version this one grew from. The
-**From** column says whose work it is: **here** is made for this project; a name is someone else's work brought over, or
-their idea; both, theirs taken further. Each setting and its default, and how the original behaves:
+**From** column says whose work it is: **here** is made for this project; a name is someone else's work brought over;
+both, theirs taken further. Each setting and its default, and how the original behaves:
 [docs/FORK.md](docs/FORK.md).
 
 Part of this is newer than release 0.4.0: build from git to have all of it.
@@ -93,8 +93,8 @@ Part of this is newer than release 0.4.0: build from git to have all of it.
 |---|---|
 | The **PC games' keyboard scheme**, every key rebindable | SkipperSkipTR + here |
 | Keyboard and gamepad set **by action**, as in San Andreas, with aircraft controls of their own | here |
-| **Weapon / radio wheel** as in GTA V, with the game's own icons | here (idea: LSDCXX) |
-| **Manual drive-by**: aim freely from cars, motorcycles, the BMX, the quad and the jet ski; Vic leans out with the game's own animations | ChrisM-Pek + here (idea: batinium) |
+| **Weapon / radio wheel** as in GTA V, with the game's own icons | here |
+| **Manual drive-by**: aim freely from cars, motorcycles, the BMX, the quad and the jet ski; Vic leans out with the game's own animations | ChrisM-Pek + here |
 | A reload key, one tap to get out of a moving car, a camera that stays where the mouse left it | here |
 | Headshots that kill, faster aim, smaller aiming circles, aim that isn't lost when you are hit | here |
 | Free aim that hits the circle up close and straight up, and fires at once | here |
@@ -110,7 +110,7 @@ Part of this is newer than release 0.4.0: build from git to have all of it.
 | Radar range up to 300 %, and a key that zooms it out | here |
 | Cutscenes in the PS2's framing on a wide screen; the sky fades in with the scene | willzmkv |
 | Sharp subtitles in Oswald, with size, outline and background | willzmkv |
-| Loading artworks that stay 3 s; optionally a longer loading screen with the game's theme | here (idea: IV Longer Loading Screen) |
+| Loading artworks that stay 3 s; optionally a longer loading screen with the game's theme | here |
 
 ### Mods
 
@@ -118,7 +118,7 @@ Part of this is newer than release 0.4.0: build from git to have all of it.
 |---|---|
 | **Mod loader** as PC GTA's: `modloader/`, priorities, switched in F2 while you play | willzmkv + here |
 | PC Vice City cars and VC / SA weapons converted while the game loads; the game's own files replaced ([docs/MODS.md](docs/MODS.md)) | willzmkv |
-| **Cutscene characters**: Vic and 22 story characters in gameplay with their cutscene faces and hands, made from your disc | here (idea: willzmkv's HD Hands) |
+| **Cutscene characters**: Vic and 22 story characters in gameplay with their cutscene faces and hands, made from your disc | here |
 
 ### Speed, fixes and menus
 
@@ -198,7 +198,7 @@ original commit and what was done with it here, is in [docs/FORK_IMPORTS.md](doc
     DDS packs and their cache.
   - *Game*: cutscene framing and the fade-in sky, the sniper scope's bars, Oswald subtitles and Kenney's prompts; the
     fixes to the taxi tip, sirens, radio name, car aim, BMX camera, mission titles, RC cars and the stick's dead zone.
-  - *Mods*: the mod loader, game files from mods, PC car and weapon mods; the idea for cutscene characters (HD Hands).
+  - *Mods*: the mod loader, game files from mods, PC car and weapon mods.
   - *The rest*: downloads through curl, the menus' earlier look, this README's first layout.
 - **[olaftnt](https://github.com/olaftnt)**: the GPS route and quick save (gothamor's PRs #183 and #184).
 - **[SkipperSkipTR](https://github.com/SkipperSkipTR)**: the PC keyboard scheme (PR #78).
@@ -213,16 +213,6 @@ original commit and what was done with it here, is in [docs/FORK_IMPORTS.md](doc
 - **[aap](https://github.com/aap)**: [sharptrails](https://github.com/aap/sharptrails) (MIT), re-done for this game.
 - **[ThirteenAG](https://github.com/ThirteenAG)** and the Project2DFX authors: the distant lights' table and rules, from
   [WidescreenFixesPack](https://github.com/ThirteenAG/WidescreenFixesPack) (MIT; downloaded by the build).
-
-### Ideas and references (no code or images taken)
-
-- **LSDCXX**'s Weapon Wheel for PC Vice City, and GTA V's: the weapon / radio wheel.
-- **IV Longer Loading Screen** ([Nexus Mods](https://www.nexusmods.com/gta4/mods/1394)): the longer loading screen.
-- **batinium**'s [gta-sa-ps2-recompiled](https://github.com/batinium/gta-sa-ps2-recompiled): the driver aiming with a
-  passenger's drive-by.
-- **zro**'s [Ignition](https://github.com/zro-zro-zro-zro/Ignition) and the Rockstar Games Launcher: the menus' and the
-  launcher's look.
-- **PCSX2**: the texture packs' file names and layout. **Sanny Builder Library**: the script commands' names.
 
 ### Art and libraries
 

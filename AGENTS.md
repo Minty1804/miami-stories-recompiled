@@ -290,7 +290,8 @@ commit, then tag - only when the user asks for a release.
   write down why.
 - **Credit everyone** (the user's rule, 2026-11-18): work taken from another fork, PR, mod or library keeps its author
   on the commit (`--author`, or Co-Authored-By when we change it a lot) and gets a line in the README's
-  **Credits** section and in docs/FORK_IMPORTS.md, in the same change.
+  **Credits** section and in docs/FORK_IMPORTS.md, in the same change. Only an idea, with no code, data or art taken:
+  no line in the Credits (the user's rule, 2026-12-14), only its row in FORK_IMPORTS.md.
 - Don't pause for routine decisions; record decisions in DECISIONS.md, open bugs and unchecked things in PROGRESS.md (and
   take them out when they are done), speed numbers in PERFORMANCE.md, what the player gets in FORK.md.
 - **Documents describe the present** (the user's rule, 2026-12-14): no plans or diaries left behind when the work is done,
