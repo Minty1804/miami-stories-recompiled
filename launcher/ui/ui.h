@@ -49,7 +49,6 @@ namespace ui
         double time = 0;          // animation clock, seconds
         double wall = 0;          // wall clock, seconds (timers)
         uint64_t frame = 0;
-        float motion = 1;         // 0: reduced motion, everything snaps
 
         Id hot = 0, hotNext = 0;  // under the mouse (last frame's decision, this frame's candidate)
         Id active = 0;            // being pressed

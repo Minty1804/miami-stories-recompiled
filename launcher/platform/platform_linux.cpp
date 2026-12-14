@@ -7,7 +7,6 @@
 //   snapping and tiling stay the desktop's.
 // - File dialogs: the desktop portal (the desktop's own dialog, right on Wayland and in sandboxes), else zenity, else
 //   kdialog. They block the caller like Windows' do, with the launcher still drawing behind them.
-// - Desktop settings: the portal's colour scheme and animation setting; on X11 also XSETTINGS (XFCE, MATE, Cinnamon).
 #include "platform.h"
 
 #include "platform/linux/backend.h"
@@ -41,7 +40,7 @@ namespace platform
         linux_::Shape g_shape = linux_::Shape::Arrow;
         void (*g_modalFrame)() = nullptr;
         bool g_inModalFrame = false, g_inDialog = false;
-        double g_lastClickTime = -1, g_lastCaptionClick = -1, g_lastSettingsRead = -1;
+        double g_lastClickTime = -1, g_lastCaptionClick = -1;
         float g_pointerX = 0, g_pointerY = 0; // where the pointer is, chrome included
         bool g_pointerIn = false;
         float g_lastClickX = 0, g_lastClickY = 0;
@@ -408,8 +407,6 @@ namespace platform
             window.needsRedraw = true;
             if (!focused)
                 releaseInput();
-            else if (now() - g_lastSettingsRead > 2.0)
-                readPortalSettings(); // the desktop's style may have changed meanwhile
         }
 
         void dropEnter(float x, float y)
@@ -498,33 +495,6 @@ namespace platform
         }
 
         void redraw() { window.needsRedraw = true; }
-
-        bool g_portalScheme = false;
-        bool portalHasColorScheme() { return g_portalScheme; }
-
-        void readPortalSettings()
-        {
-            g_lastSettingsRead = now();
-            const dbus::Setting scheme = dbus::portalSetting("org.freedesktop.appearance", "color-scheme");
-            g_portalScheme = scheme.kind == dbus::Setting::Number && scheme.number != 0;
-            if (g_portalScheme)
-                window.darkMode = scheme.number == 1;
-            else
-            {
-                // no preference: the GTK theme's name says it (Adwaita-dark, Mint-Y-Dark...)
-                const dbus::Setting theme = dbus::portalSetting("org.gnome.desktop.interface", "gtk-theme");
-                if (theme.kind == dbus::Setting::Text && !theme.text.empty())
-                {
-                    std::string lower = theme.text;
-                    std::transform(lower.begin(), lower.end(), lower.begin(), [](unsigned char c) { return char(std::tolower(c)); });
-                    window.darkMode = lower.find("dark") != std::string::npos;
-                }
-            }
-            const dbus::Setting animations = dbus::portalSetting("org.gnome.desktop.interface", "enable-animations");
-            if (animations.kind == dbus::Setting::Boolean)
-                window.reducedMotion = animations.number == 0;
-            window.needsRedraw = true;
-        }
     }
 
     bool init(const char *title, int logicalWidth, int logicalHeight, int minLogicalWidth, int minLogicalHeight,
@@ -532,8 +502,6 @@ namespace platform
     {
         now();
         ensureWakeFd();
-        window.darkMode = true; // until the desktop says otherwise
-        linux_::readPortalSettings();
         const char *forced = std::getenv("VCS_LAUNCHER_VIDEO");
         const std::string choice = forced ? forced : "";
         const bool waylandSession = std::getenv("WAYLAND_DISPLAY") && *std::getenv("WAYLAND_DISPLAY");
@@ -666,7 +634,6 @@ namespace platform
             g_backend->toggleMaximize();
     }
 
-    void setDarkFrame(bool) {} // we draw the whole frame ourselves; no border of the desktop's to colour
 
     void restoreAndRaise()
     {

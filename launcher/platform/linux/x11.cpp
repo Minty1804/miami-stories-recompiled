@@ -1,7 +1,6 @@
 // The X11 half of the Linux platform layer (Xlib): an undecorated window whose title bar we draw, moved and resized
 // by the window manager through _NET_WM_MOVERESIZE (so its snapping and tiling stay), text through the input method,
-// files dropped through XDND, the scale from Xft.dpi and the desktop's style from XSETTINGS (XFCE, MATE, Cinnamon
-// keep their theme, animation and double-click settings there).
+// files dropped through XDND, the scale from Xft.dpi and the double-click time from XSETTINGS.
 #include "backend.h"
 
 #include "launcher_icon.h" // make_icon.py --header: 32, 64 and 128 px
@@ -342,8 +341,7 @@ namespace platform::linux_
                 return hz > 1 ? hz : 60;
             }
 
-            // XSETTINGS: the GTK theme's name (dark or not), animations, double-click time, scale - and a
-            // notification when they change
+            // XSETTINGS: the desktop's double-click time, and a notification when it changes
             void readXSettings()
             {
                 m_settingsOwner = XGetSelectionOwner(m_display, m_atoms.xsettingsSelection);
@@ -389,9 +387,7 @@ namespace platform::linux_
                             return;
                         const int32_t value = int32_t(u32(at));
                         at += 4;
-                        if (name == "Gtk/EnableAnimations")
-                            window.reducedMotion = value == 0;
-                        else if (name == "Net/DoubleClickTime" && value > 0)
+                        if (name == "Net/DoubleClickTime" && value > 0)
                             window.doubleClickSeconds = float(value) / 1000.0f;
                     }
                     else if (type == 1) // string
@@ -401,14 +397,7 @@ namespace platform::linux_
                         const size_t len = u32(at);
                         if (at + 4 + pad4(len) > size)
                             return;
-                        std::string value(reinterpret_cast<const char *>(p + at + 4), len);
                         at += 4 + pad4(len);
-                        if (name == "Net/ThemeName" && !value.empty() && !portalHasColorScheme())
-                        {
-                            std::transform(value.begin(), value.end(), value.begin(),
-                                           [](unsigned char c) { return char(std::tolower(c)); });
-                            window.darkMode = value.find("dark") != std::string::npos;
-                        }
                     }
                     else if (type == 2) // colour
                         at += 8;

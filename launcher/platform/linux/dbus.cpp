@@ -133,47 +133,6 @@ namespace dbus
             }
             return out;
         }
-
-        // a variant's value, through any number of nested variants (Settings.Read wraps it twice)
-        Setting variantValue(DBusMessageIter *it)
-        {
-            while (dbus_message_iter_get_arg_type(it) == DBUS_TYPE_VARIANT)
-            {
-                DBusMessageIter inner;
-                dbus_message_iter_recurse(it, &inner);
-                *it = inner;
-            }
-            Setting out;
-            DBusBasicValue v{};
-            switch (dbus_message_iter_get_arg_type(it))
-            {
-            case DBUS_TYPE_STRING:
-                dbus_message_iter_get_basic(it, &v);
-                out.kind = Setting::Text;
-                out.text = v.str ? v.str : "";
-                break;
-            case DBUS_TYPE_BOOLEAN:
-                dbus_message_iter_get_basic(it, &v);
-                out.kind = Setting::Boolean;
-                out.number = v.bool_val ? 1 : 0;
-                break;
-            case DBUS_TYPE_UINT32:
-                dbus_message_iter_get_basic(it, &v);
-                out.kind = Setting::Number;
-                out.number = v.u32;
-                break;
-            case DBUS_TYPE_INT32:
-                dbus_message_iter_get_basic(it, &v);
-                out.kind = Setting::Number;
-                out.number = v.i32;
-                break;
-            default:
-                break;
-            }
-            return out;
-        }
-
-        bool g_noPortal = false; // asked once and nobody answered: don't wait again
     }
 
     bool showItems(const char *const *uris, int count)
@@ -222,39 +181,6 @@ namespace dbus
         }
         dbus_connection_unref(c);
         return fd;
-    }
-
-    Setting portalSetting(const char *ns, const char *key)
-    {
-        Setting result;
-        if (g_noPortal)
-            return result;
-        DBusConnection *c = bus(DBUS_BUS_SESSION);
-        if (!c)
-            return result;
-        bool answered = false;
-        for (const char *method : {"ReadOne", "Read"}) // ReadOne: portal 2; Read (deprecated) everywhere
-        {
-            DBusMessage *m = dbus_message_new_method_call("org.freedesktop.portal.Desktop", "/org/freedesktop/portal/desktop",
-                                                          "org.freedesktop.portal.Settings", method);
-            dbus_message_append_args(m, DBUS_TYPE_STRING, &ns, DBUS_TYPE_STRING, &key, DBUS_TYPE_INVALID);
-            DBusMessage *reply = call(c, m, 500);
-            if (!reply)
-                continue;
-            answered = true;
-            DBusMessageIter it;
-            if (dbus_message_get_type(reply) == DBUS_MESSAGE_TYPE_METHOD_RETURN && dbus_message_iter_init(reply, &it))
-                result = variantValue(&it);
-            const bool unknownMethod = dbus_message_get_type(reply) == DBUS_MESSAGE_TYPE_ERROR &&
-                                       dbus_message_is_error(reply, DBUS_ERROR_UNKNOWN_METHOD);
-            dbus_message_unref(reply);
-            if (result.kind != Setting::None || !unknownMethod)
-                break;
-        }
-        if (!answered)
-            g_noPortal = true;
-        dbus_connection_unref(c);
-        return result;
     }
 
     int fileChooser(ChooserKind kind, const std::string &parent, const std::string &title,

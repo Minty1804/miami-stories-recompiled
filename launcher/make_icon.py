@@ -1,9 +1,7 @@
 #!/usr/bin/env python3
-"""Draws the launcher's icon (launcher.ico): Vice City at dusk in a rounded square - a striped Rockstar-orange
-sun going down behind the art deco towers of the beach, a line of light on the horizon and the sun on the sea. Colours
-are the dark palette's (launcher/ui/theme.h). And the game's (src/vcs.ico, vcs.exe's): the same scene by day, in the
-light palette's warm tones with a golden sun and no stars, so the two programs don't look alike in Explorer or the taskbar.
-Standard library only.
+"""Draws the launcher's icon (launcher.ico): a black palm on a tile of the UI's orange (launcher/ui/theme.h), flat as the
+launcher itself. And the game's (src/vcs.ico, vcs.exe's): a striped golden sun going down behind the art deco towers of the
+beach, by day, so the two programs don't look alike in Explorer or the taskbar. Standard library only.
 
     python launcher/make_icon.py            writes launcher/launcher.ico (16, 20, 24, 32, 40, 48, 64, 256 px),
                                             launcher/launcher.png (256 px: the Linux .desktop entry's icon) and
@@ -14,9 +12,9 @@ Standard library only.
     python launcher/make_icon.py --icns OUT.icns  only the macOS app icon (PNG entries 16 - 256 px) - the
                                             launcher's CMakeLists.txt runs it on macOS for VCSLauncher.app
 
-Drawn here rather than kept as artwork, so the repository holds the source of every byte. Small sizes draw less (no
-windows or stars below 128 px, no towers below 24) and up to 64 px put the scene's edges and the sun's stripes on whole
-pixels so they stay sharp.
+Drawn here rather than kept as artwork, so the repository holds the source of every byte. Small sizes draw less: the palm
+has fewer, thicker leaves; the game's scene no windows below 128 px, no towers below 24, and up to 64 px its edges and the
+sun's stripes on whole pixels so they stay sharp.
 """
 import math
 import os
@@ -33,30 +31,22 @@ def mix(a, b, t):
     return tuple(x + (y - x) * t for x, y in zip(a, b))
 
 
-WHITE = rgb(0xFFFFFF)
-
-
 class Palette:
-    def __init__(self, night, sky, horizon, sea, accent, accent_hi, skyline, lights, sun_top, far, sea_far, stars,
-                 haze=1.0):
-        self.night, self.sky, self.horizon, self.sea = rgb(night), rgb(sky), rgb(horizon), rgb(sea)
-        self.accent, self.accent_hi, self.skyline, self.lights = rgb(accent), rgb(accent_hi), rgb(skyline), rgb(lights)
-        self.sun_top = sun_top(self)
-        self.far = mix(self.skyline, self.horizon, far)  # the towers in the haze
-        self.sea_far = rgb(sea_far)                      # the sea at the icon's bottom edge
-        self.stars = stars
-        self.haze = haze  # the orange glow around the sun and just above the horizon (0: none)
+    def __init__(self, sky, sea, accent, accent_hi, skyline, lights, sun_top, far, sea_far):
+        self.sky, self.sea, self.accent, self.accent_hi = rgb(sky), rgb(sea), rgb(accent), rgb(accent_hi)
+        self.skyline, self.lights = rgb(skyline), rgb(lights)
+        self.sun_top = mix(rgb(sun_top), self.accent_hi, 0.35)
+        self.far = mix(self.skyline, self.sky, far)  # the towers in the haze
+        self.sea_far = rgb(sea_far)                  # the sea at the icon's bottom edge
 
 
-# The launcher: dusk, theme.h's kDarkPalette
-DUSK = Palette(night=0x000000, sky=0x110B03, horizon=0x3D2406, sea=0x0B0803, accent=0xFFAB00, accent_hi=0xFFC23F,
-               skyline=0x070604, lights=0xFFD58A, sun_top=lambda p: mix(p.accent_hi, p.lights, 0.35),
-               far=0.55, sea_far=0x000000, stars=True)
-# The game (vcs.exe): the same scene by day, from kLightPalette's warm tones - a plain white sky (the user's choice),
-# amber towers, a sea that keeps enough colour at the bottom edge to stand apart from a white desktop or Explorer window
-DAY = Palette(night=0xFFFFFF, sky=0xFFFFFF, horizon=0xFFFFFF, sea=0xFFC95C, accent=0xE59400, accent_hi=0xFFAB00,
-              skyline=0x7A4A06, lights=0xFFF5DC, sun_top=lambda p: mix(rgb(0xFFE08A), p.accent_hi, 0.35),
-              far=0.4, sea_far=0xE08A00, stars=False, haze=0.0)
+ORANGE, BLACK = rgb(0xFFAB00), rgb(0x131418)  # the launcher: theme.h's kAccent and kPage
+
+# The game (vcs.exe): a plain white sky (the user's choice), amber towers, a sea that keeps enough colour at the bottom
+# edge to stand apart from a white desktop or Explorer window
+DAY = Palette(sky=0xFFFFFF, sea=0xFFC95C, accent=0xE59400, accent_hi=0xFFAB00, skyline=0x7A4A06, lights=0xFFF5DC,
+              sun_top=0xFFE08A, far=0.4, sea_far=0xE08A00)
+RADIUS = 0.19  # the rounded square's corners
 
 
 def hash01(n):
@@ -71,14 +61,13 @@ def hash01(n):
 
 
 class Scene:
-    """The icon's shapes for one size, in [0, 1) units; edges on whole pixels when the icon is small."""
+    """The game icon's shapes for one size, in [0, 1) units; edges on whole pixels when the icon is small."""
 
-    def __init__(self, size, pal=DUSK):
+    def __init__(self, size, pal=DAY):
         self.size = size
         self.p = pal
         small = size <= 64
         q = (lambda v: round(v * size) / size) if small else (lambda v: v)
-        self.radius = 0.19  # the rounded square's corners
         self.horizon = q(0.70)
         self.sun = (0.5, self.horizon - 0.15, 0.33)
         # the sun's stripes: gaps that widen toward the horizon
@@ -143,14 +132,6 @@ class Scene:
                             wx, wy = left + col * gx, y0 + 0.03 + row * gy
                             a = 0.55 + 0.45 * hash01(b * 977 + row * 31 + col + 5003)
                             self.windows.append((wx, wy, wx + ww, wy + wh, a))
-        # stars (large sizes): high in the sky, away from the sun
-        self.stars = []
-        if size >= 128 and pal.stars:
-            for i in range(28):
-                sx, sy = 0.06 + 0.88 * hash01(i * 3), 0.05 + 0.32 * hash01(i * 3 + 1) ** 1.4
-                if math.hypot(sx - cx, sy - cy) < r + 0.06:
-                    continue
-                self.stars.append((sx, sy, 0.003 + 0.0035 * hash01(i * 11), 0.3 + 0.5 * hash01(i * 3 + 2)))
         # the sun on the sea: short lines, narrowing and fading with depth
         lines = 2 if size <= 20 else 3 if size <= 32 else 5 if small else 6
         self.reflection = []
@@ -169,8 +150,8 @@ def inside(rect, x, y):
 
 
 def pixel(S, x, y):
-    """RGBA of the icon at (x, y) in [0, 1), as floats; supersampled by the caller."""
-    r = S.radius
+    """The game icon's colour at (x, y) in [0, 1), None outside its corners; supersampled by the caller."""
+    r = RADIUS
     cx, cy = min(max(x, r), 1 - r), min(max(y, r), 1 - r)
     if (x - cx) ** 2 + (y - cy) ** 2 > r * r:
         return None
@@ -178,17 +159,10 @@ def pixel(S, x, y):
     sx, sy, sr = S.sun
     d = math.hypot(x - sx, y - sy)
     P = S.p
-    NIGHT, SKY, HORIZON, SEA, ACCENT, ACCENT_HI = P.night, P.sky, P.horizon, P.sea, P.accent, P.accent_hi
+    SEA, ACCENT, ACCENT_HI = P.sea, P.accent, P.accent_hi
     SKYLINE, LIGHTS, SUN_TOP, FAR = P.skyline, P.lights, P.sun_top, P.far
     if y < h:
-        # the sky: dark up high, the horizon's glow below, an orange haze around the sun
-        t = y / h
-        colour = mix(mix(SKY, NIGHT, t * 0.5), HORIZON, max(0.0, (t - 0.35) / 0.65) ** 1.4)
-        glow = 0.22 * P.haze * math.exp(-(d - sr) / (0.07 if S.size >= 128 else 0.04)) if d >= sr else 0
-        colour = mix(colour, ACCENT, glow)
-        for (px, py, pr, a) in S.stars:
-            if (x - px) ** 2 + (y - py) ** 2 < pr * pr:
-                colour = mix(colour, WHITE, a)
+        colour = P.sky
         if d < sr and not any(g0 <= y < g1 for g0, g1 in S.gaps):
             colour = mix(SUN_TOP, ACCENT, (y - (sy - sr)) / (h - (sy - sr)))
         for rect in S.far:
@@ -200,12 +174,10 @@ def pixel(S, x, y):
         for (x0, y0, x1, y1, a) in S.windows:
             if x0 <= x < x1 and y0 <= y < y1:
                 colour = mix(SKYLINE, LIGHTS, a)
-        # the horizon's line of light, and its glow just above
+        # the horizon's line of light
         line = max(0.012, 1.0 / S.size)
         if y >= h - line:
             colour = mix(colour, ACCENT, 0.85)
-        elif y > h - 0.05:
-            colour = mix(colour, ACCENT, 0.25 * P.haze * (1 - (h - y) / 0.05) ** 2)
     else:
         t = (y - h) / (1 - h)
         colour = mix(SEA, P.sea_far, t)
@@ -216,12 +188,12 @@ def pixel(S, x, y):
     return colour
 
 
-def render(size, pixels_only=False, pal=DUSK):
-    S = Scene(size, pal)
+def render_game(size):
+    """The game's icon: (r, g, b, a) bytes, row by row."""
+    S = Scene(size)
     n = 8 if size <= 64 else 3  # supersampling per side
-    rows = []
+    out = bytearray()
     for py in range(size):
-        row = bytearray([0])  # PNG filter: none
         for px in range(size):
             acc = [0.0, 0.0, 0.0]
             cover = 0
@@ -232,12 +204,89 @@ def render(size, pixels_only=False, pal=DUSK):
                         for i in range(3):
                             acc[i] += c[i]
                         cover += 1
-            rgb_ = [int(min(1, acc[i] / cover) * 255 + 0.5) if cover else 0 for i in range(3)]
-            row += bytes(rgb_ + [int(cover * 255 / (n * n) + 0.5)])
-        rows.append(bytes(row))
-    raw = b"".join(rows)
-    if pixels_only:
-        return b"".join(r[1:] for r in rows)  # RGBA, no filter bytes
+            out += bytes([int(min(1, acc[i] / cover) * 255 + 0.5) if cover else 0 for i in range(3)])
+            out.append(int(cover * 255 / (n * n) + 0.5))
+    return bytes(out)
+
+
+def curve(a, b, c, t):
+    """A point of the quadratic curve from a to c, pulled toward b."""
+    return tuple((1 - t) ** 2 * p + 2 * t * (1 - t) * q + t * t * r for p, q, r in zip(a, b, c))
+
+
+def blade(a, b, c, width):
+    """A polygon along a curve, `width(t)` to each side of it."""
+    left, right = [], []
+    steps = 24
+    for i in range(steps + 1):
+        t = i / steps
+        x, y = curve(a, b, c, t)
+        x0, y0 = curve(a, b, c, max(0.0, t - 0.01))
+        x1, y1 = curve(a, b, c, min(1.0, t + 0.01))
+        d = math.hypot(x1 - x0, y1 - y0)
+        nx, ny, w = (y0 - y1) / d, (x1 - x0) / d, width(t)
+        left.append((x + nx * w, y + ny * w))
+        right.append((x - nx * w, y - ny * w))
+    return left + right[::-1]
+
+
+def palm(size):
+    """The palm's polygons: a leaning trunk that widens to its foot, leaves that rise from the crown and droop."""
+    small = size <= 24
+    crown = (0.535, 0.375)
+    # each leaf: where it is pulled to, its tip, its half width
+    leaves = [((0.36, 0.20), (0.155, 0.345), 0.052), ((0.72, 0.18), (0.880, 0.375), 0.052),
+              ((0.36, 0.34), (0.235, 0.585), 0.048), ((0.72, 0.34), (0.800, 0.610), 0.048)]
+    if small:
+        leaves += [((0.50, 0.22), (0.500, 0.130), 0.050)]
+    else:
+        leaves += [((0.46, 0.20), (0.325, 0.135), 0.044), ((0.60, 0.18), (0.725, 0.130), 0.044)]
+    grow = 1.35 if small else 1.15 if size <= 48 else 1.0
+    out = [blade(crown, pull, tip, lambda t, w=w: grow * w * (0.35 + 0.65 * math.sin(math.pi * (t * 1.25 + 0.1))
+                                                              if t < 0.32 else math.cos((t - 0.32) / 0.68 * math.pi / 2) ** 0.8))
+           for pull, tip, w in leaves]
+    foot = 0.048 * grow
+    out.append(blade(crown, (0.56, 0.62), (0.445, 0.87), lambda t: 0.020 * grow + (foot - 0.020 * grow) * t * t))
+    return out
+
+
+def render_launcher(size):
+    """The launcher's icon: (r, g, b, a) bytes, row by row."""
+    n = 8 if size <= 64 else 4  # supersampling per side
+    N = size * n
+    dark = bytearray(N * N)  # the palm, filled a line at a time
+    for polygon in palm(size):
+        for row in range(N):
+            y, crossings = (row + 0.5) / N, []
+            for (x0, y0), (x1, y1) in zip(polygon, polygon[1:] + polygon[:1]):
+                if (y0 <= y) != (y1 <= y):
+                    crossings.append((x0 + (y - y0) / (y1 - y0) * (x1 - x0), 1 if y1 > y0 else -1))
+            crossings.sort()
+            turns = 0
+            for (x, way), after in zip(crossings, crossings[1:]):
+                turns += way
+                a, b = max(0, math.ceil(x * N - 0.5)), min(N, math.ceil(after[0] * N - 0.5))
+                if turns and b > a:
+                    dark[row * N + a:row * N + b] = b"\1" * (b - a)
+    out = bytearray()
+    for py in range(size):
+        for px in range(size):
+            tile = ink = 0
+            for sy in range(py * n, py * n + n):
+                for sx in range(px * n, px * n + n):
+                    x, y = (sx + 0.5) / N, (sy + 0.5) / N
+                    cx, cy = min(max(x, RADIUS), 1 - RADIUS), min(max(y, RADIUS), 1 - RADIUS)
+                    if (x - cx) ** 2 + (y - cy) ** 2 <= RADIUS * RADIUS:
+                        tile += 1
+                        ink += dark[sy * N + sx]
+            colour = mix(ORANGE, BLACK, ink / tile) if tile else (0, 0, 0)
+            out += bytes([int(c * 255 + 0.5) for c in colour])
+            out.append(int(tile * 255 / (n * n) + 0.5))
+    return bytes(out)
+
+
+def png(size, rgba):
+    raw = b"".join(b"\0" + rgba[y * size * 4:(y + 1) * size * 4] for y in range(size))  # each row's filter: none
 
     def chunk(kind, data):
         return struct.pack(">I", len(data)) + kind + data + struct.pack(">I", zlib.crc32(kind + data) & 0xFFFFFFFF)
@@ -251,7 +300,7 @@ def write_header(path):
     each size."""
     words = []
     for s in (32, 64, 128):
-        rgba = render(s, pixels_only=True)
+        rgba = render_launcher(s)
         words += [s, s]
         for i in range(0, len(rgba), 4):
             r, g, b, a = rgba[i:i + 4]
@@ -271,7 +320,7 @@ def write_icns(path):
     """Apple's icon container: 'icns', its length, then (type, length, PNG) entries."""
     entries = b""
     for kind, size in ((b"icp4", 16), (b"icp5", 32), (b"icp6", 64), (b"ic07", 128), (b"ic08", 256)):
-        data = render(size)
+        data = png(size, render_launcher(size))
         entries += kind + struct.pack(">I", 8 + len(data)) + data
     tmp = path + ".tmp"
     with open(tmp, "wb") as f:
@@ -288,9 +337,10 @@ def main():
         return
     here = os.path.dirname(os.path.abspath(__file__))
     sizes = [16, 20, 24, 32, 40, 48, 64, 256]
-    for name, pal, out, png in (("launcher", DUSK, os.path.join(here, "launcher.ico"), os.path.join(here, "launcher.png")),
-                                ("game", DAY, os.path.join(here, "..", "src", "vcs.ico"), None)):
-        images = [render(s, pal=pal) for s in sizes]
+    for name, draw, out, single in (
+            ("launcher", render_launcher, os.path.join(here, "launcher.ico"), os.path.join(here, "launcher.png")),
+            ("game", render_game, os.path.join(here, "..", "src", "vcs.ico"), None)):
+        images = [png(s, draw(s)) for s in sizes]
         if "--png" in sys.argv:
             folder = sys.argv[sys.argv.index("--png") + 1]
             os.makedirs(folder, exist_ok=True)
@@ -307,10 +357,10 @@ def main():
         with open(out, "wb") as f:
             f.write(header + entries + b"".join(images))
         print("wrote " + out)
-        if png:
-            with open(png, "wb") as f:
+        if single:
+            with open(single, "wb") as f:
                 f.write(images[-1])
-            print("wrote " + png)
+            print("wrote " + single)
 
 
 if __name__ == "__main__":

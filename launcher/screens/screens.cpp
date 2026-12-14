@@ -20,7 +20,6 @@ namespace screens
         int g_forcedMode = -1; // --screen: a mode shown whatever the model says
         bool g_checkedUpdates = false;
         bool g_wasPlaying = false;
-        float g_dark = -1; // the palette, 1 dark, 0 light: fades across when it changes
 
         bool hasWarnings(const App &app) { return app.doctor["folder"]["warnings"].size() > 0; }
 
@@ -276,17 +275,6 @@ namespace screens
         return out;
     }
 
-    // the launcher's own setting, off until the player turns it on. Not Windows' "Animate controls and elements inside
-    // windows": that one is off on many PCs tuned for speed (this one too), and new installs started without motion
-    bool reduceMotion(const App &app) { return app.settings.reduceMotion; }
-
-    bool darkTheme(const App &app)
-    {
-        if (app.settings.theme == "light" || app.settings.theme == "dark")
-            return app.settings.theme == "dark";
-        return platform::window.darkMode;
-    }
-
     bool setupNeeded(const App &app)
     {
         if (!app.disc.ok)
@@ -529,18 +517,6 @@ namespace screens
         shell.app = &app;
         const platform::Input &in = platform::input;
         const Rect window{0, 0, float(platform::window.width), float(platform::window.height)};
-        // the launcher's own setting decides, both ways (Windows' "Animate controls and elements inside windows" is
-        // off on many PCs tuned for speed - it only gives the starting value)
-        ui::state.motion = reduceMotion(app) ? 0.0f : 1.0f;
-
-        // light or dark: the whole palette crossfades (a quarter of a second), the window's frame switches with it
-        const bool dark = darkTheme(app);
-        if (g_dark < 0)
-            g_dark = dark ? 1.0f : 0.0f;
-        ui::animate(g_dark, dark ? 1.0f : 0.0f, 14);
-        theme::apply(g_dark);
-        platform::setDarkFrame(dark);
-
         // files dropped on the window: a disc
         for (const fs::path &file : in.dropped)
         {
@@ -623,7 +599,7 @@ namespace screens
             shell.viewKey = key;
             shell.viewSince = ui::state.time;
         }
-        const float shown = ui::state.motion > 0 ? core::clamp01(float((ui::state.time - shell.viewSince) / 0.2)) : 1.0f;
+        const float shown = core::clamp01(float((ui::state.time - shell.viewSince) / 0.2));
         if (shown < 1)
             ui::keepAnimating();
         render::pushOpacity(shown);

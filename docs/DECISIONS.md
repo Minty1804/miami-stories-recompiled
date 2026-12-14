@@ -571,16 +571,8 @@ purpose-built PC utility - multi-platform in design, built the way uppies is.
 - **Zero cost when idle**: the frame loop sleeps in the OS; tool output and process exit wake it (Process's reader
   thread and a thread-pool wait); clocks on screen ask for a frame once a second; nothing animates continuously except
   while a task runs (spinners) - never while the game plays (the game wants the GPU).
-- **Motion is optional**: the launcher's own *Reduce motion* makes everything snap; off until the player turns it on,
-  Windows' animation setting ignored.
 - **Tests stay hidden**: `--screenshot` renders offscreen on a fixed clock (same arguments, same picture), with
   `--frames` for transitions; `--hidden --quit-after` runs the real window loop unshown and reports its cost.
-
-## 2026-11-01 - The launcher in light and dark
-
-Light and dark follow Windows (System / Light / Dark in Settings). Colours are fields of a palette struct, so the two
-blend field by field: switching crossfades. Overlays (hover tints, lines) are `theme::ink(a)`. Screenshots default to dark
-(`--theme`), so docs and tests give the same picture on any PC. (The colours themselves: 2026-12-14.)
 
 ## 2026-11-01 - Pricedown in the launcher only when the player has it installed
 
@@ -1925,7 +1917,12 @@ of its Settings page), and for the *MS* tile at the top left to go, in the launc
   thing over again.
 - **Home's moving scene is gone** (the sun, the towers, the jets), with the glows, gradients and shadows: a picture is the
   opposite of what was asked. Nothing moves when nothing happens now, on any page - 16 ms of CPU in 20 s idle. The scene
-  is in git (`launcher/screens/backdrop.cpp` at 4068199), and the exe's icon still shows it, still.
+  is in git (`launcher/screens/backdrop.cpp` at 4068199).
 - **Rows take their actions with them**: what Home's three cards only linked to (update the build, back up, the new
   version) is done from the row.
 - **No mark in its place**: the name in text is enough, and a tile of initials read as a logo.
+- **Always dark, always animated** (the player's wish, the same day): no light palette, no *Theme*, no *Reduce motion*;
+  Windows' and the desktop's settings for either are not read. The motion left is short fades.
+- **No heading that repeats the page's name**: the sidebar starts with the entries; only *Setup* has one, over its steps.
+- **A new icon**: a black palm on an orange tile, flat like the launcher. The sun behind the towers is the game's alone
+  now (`src/vcs.ico`), so the two are told apart at a glance.

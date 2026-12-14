@@ -139,10 +139,6 @@ namespace platform
 
         void readSettings()
         {
-            NSAppearanceName best = [[NSApp effectiveAppearance]
-                bestMatchFromAppearancesWithNames:@[ NSAppearanceNameAqua, NSAppearanceNameDarkAqua ]];
-            window.darkMode = [best isEqualToString:NSAppearanceNameDarkAqua];
-            window.reducedMotion = [[NSWorkspace sharedWorkspace] accessibilityDisplayShouldReduceMotion];
             window.doubleClickSeconds = float([NSEvent doubleClickInterval]);
             if (NSScreen *screen = g_window ? [g_window screen] : [NSScreen mainScreen])
             {
@@ -333,10 +329,6 @@ using namespace platform;
 {
     [super viewDidChangeBackingProperties];
     updateSize();
-}
-- (void)viewDidChangeEffectiveAppearance
-{
-    readSettings();
 }
 - (void)setFrameSize:(NSSize)size
 {
@@ -680,6 +672,7 @@ namespace platform
         [g_window setReleasedWhenClosed:NO];
         [g_window setTitle:[NSString stringWithUTF8String:title]];
         [g_window setTitlebarAppearsTransparent:YES];
+        [g_window setAppearance:[NSAppearance appearanceNamed:NSAppearanceNameDarkAqua]]; // the traffic lights, the panels
         [g_window setTitleVisibility:NSWindowTitleHidden];
         [g_window setContentMinSize:NSMakeSize(minLogicalWidth, minLogicalHeight)];
         [g_window setCollectionBehavior:NSWindowCollectionBehaviorFullScreenPrimary];
@@ -822,11 +815,6 @@ namespace platform
             [g_window deminiaturize:nil];
         [g_window makeKeyAndOrderFront:nil];
         [NSApp activateIgnoringOtherApps:YES];
-    }
-
-    void setDarkFrame(bool dark)
-    {
-        [g_window setAppearance:[NSAppearance appearanceNamed:dark ? NSAppearanceNameDarkAqua : NSAppearanceNameAqua]];
     }
 
     void releaseInput()

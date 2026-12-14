@@ -74,12 +74,15 @@ namespace screens
             int step = -1; // its state at the right end
         };
 
-        // a heading and its entries; returns the one clicked, or -1
+        // entries, under a heading when they need one; returns the one clicked, or -1
         int group(Rect bar, float &y, std::string_view heading, const std::vector<Item> &items)
         {
             const float x = bar.x + px(34), w = bar.w - px(34) - px(20);
-            ui::label(kFontSemibold, px(14), {x, y, w, px(24)}, theme::kText, heading);
-            y += px(34);
+            if (!heading.empty())
+            {
+                ui::label(kFontSemibold, px(14), {x, y, w, px(24)}, theme::kText, heading);
+                y += px(34);
+            }
             int clicked = -1;
             for (size_t i = 0; i < items.size(); ++i)
             {
@@ -129,7 +132,7 @@ namespace screens
                     const bool updates = shell.page == Page::Settings && i == 1 && (app.updateInfo["newer"].boolean() || !app.updatedTo.empty());
                     items.push_back({names[i], section == int(i), true, updates});
                 }
-                if (const int i = group(bar, y, pageHeading(shell.page), items); i >= 0)
+                if (const int i = group(bar, y, "", items); i >= 0)
                     openPage(shell.page, i);
                 return;
             }
@@ -138,7 +141,7 @@ namespace screens
                 group(bar, y, app.task->finished ? "Finished" : "In progress", {{app.task->title, true}});
                 return;
             }
-            if (group(bar, y, "Game", {{"Play", shell.mode == Mode::Home, !setupNeeded(app)}}) >= 0)
+            if (group(bar, y, "", {{"Play", shell.mode == Mode::Home, !setupNeeded(app)}}) >= 0)
                 openPage(Page::Game, 0);
             std::vector<Item> steps;
             for (int i = 0; i < kStepCount; ++i)
@@ -157,11 +160,6 @@ namespace screens
         static const std::vector<const char *> none, saves = {"Memory card", "Backups"}, settings = {"General", "Updates"},
                                                help = {"Troubleshooting", "Keyboard", "About"};
         return page == Page::Saves ? saves : page == Page::Settings ? settings : page == Page::Help ? help : none;
-    }
-
-    const char *pageHeading(Page page)
-    {
-        return page == Page::Saves ? "Saves" : page == Page::Settings ? "Launcher settings" : page == Page::Help ? "Help" : "Game";
     }
 
     void drawFrame(Rect window)

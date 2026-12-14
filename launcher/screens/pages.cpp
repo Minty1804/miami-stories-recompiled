@@ -102,17 +102,6 @@ namespace screens
                     changed = true;
                 }
             }
-            {
-                static const char *const values[3] = {"system", "light", "dark"};
-                int selected = indexOf(values, app.settings.theme);
-                if (choice(r, y, "#theme", "Theme", selected == 0 ? (launcher::os::kWindows ? "Follows Windows' app mode" : "Follows the desktop's style") : "The launcher's colours",
-                           {"System", "Light", "Dark"}, selected))
-                {
-                    app.settings.theme = values[selected];
-                    changed = true;
-                }
-            }
-            changed |= checkRow(r, y, "#reduce-motion", "Reduce motion", "Everything changes at once instead of moving", app.settings.reduceMotion);
             if (buttonRow(r, y, "Desktop shortcut", "Start the launcher from the desktop", "Add"))
             {
                 std::string error;

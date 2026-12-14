@@ -461,7 +461,7 @@ namespace ui
         }
         if (w.t < 1)
         {
-            w.t = state.motion > 0 ? std::min(1.0f, w.t + state.dt / 0.35f) : 1.0f;
+            w.t = std::min(1.0f, w.t + state.dt / 0.35f);
             keepAnimating();
         }
         drawStatus(status, cx, cy, radius, w.t);
@@ -563,10 +563,7 @@ namespace ui
         if (followEnd && s.stick && !s.dragging && in.wheel == 0)
             s.target = maxScroll; // following the end while it is there
         s.target = std::clamp(s.target, 0.0f, maxScroll);
-        if (state.motion <= 0)
-            s.pos = s.target;
-        else
-            animate(s.pos, s.target, 18);
+        animate(s.pos, s.target, 18);
         s.stick = followEnd && s.target >= maxScroll - px(2);
         pushClip(view);
         pushOffset(0, -std::round(s.pos));

@@ -15,7 +15,6 @@
 //                                       (virtual-key codes), as a player would
 //       [--frames N]                    N consecutive frames from the start (or from --then): F-000.png...
 //       [--size WxH] [--scale K]        logical size (1100x700) and pixels per unit (1)
-//       [--theme light|dark]            the palette (dark when not given, whatever launcher.ini or Windows say)
 //       [--action build --every S] [--iso X] [--wait S] [--pick-build-dir PATH]
 //   VCSLauncher.exe --stats             the window with a frame-time overlay (also Ctrl+Shift+F11)
 //   VCSLauncher.exe --after-update PID  (the Restart button after an update) wait for the old launcher to end, then
@@ -196,7 +195,7 @@ namespace
     struct Shots
     {
         std::vector<std::string> input; // --input: "click X,Y", "key N"
-        std::string path, screen, demo, then, action, iso, pickBuildDir, theme;
+        std::string path, screen, demo, then, action, iso, pickBuildDir;
         double wait = 3.0, every = 0, at = 1.0;
         int frames = 0;
         int width = 1100, height = 700;
@@ -235,8 +234,7 @@ namespace
         std::snprintf(lines[1], sizeof(lines[1]), "%d instances, %d draw, %zu B up", rendererStats.instances,
                       rendererStats.drawCalls, rendererStats.uploadBytes);
         std::snprintf(lines[2], sizeof(lines[2]), "atlas %d, %s", atlas.size, rendererStats.warp ? "WARP" : "GPU");
-        std::snprintf(lines[3], sizeof(lines[3]), "%.0f Hz, scale %.2f%s", platform::window.refreshHz, s,
-                      platform::window.reducedMotion ? ", reduced motion" : "");
+        std::snprintf(lines[3], sizeof(lines[3]), "%.0f Hz, scale %.2f", platform::window.refreshHz, s);
         for (int i = 0; i < 4; ++i)
             drawText(kFontMono, 11.5f * s, box.x + 10 * s, box.y + (20 + 19 * i) * s, core::rgb(0xD8F5EE), lines[i]);
         setLayer(previous);
@@ -393,8 +391,6 @@ namespace
             platform::window.height = int(float(shots->height) * shots->scale);
             platform::window.dpiScale = shots->scale;
             platform::window.refreshHz = 60;
-            platform::window.reducedMotion = false;
-            app.settings.theme = shots->theme == "light" ? "light" : "dark";
             if (!shots->iso.empty())
                 app.chooseDisc(pathFrom(shots->iso));
         }
@@ -599,7 +595,6 @@ int launcherMain(const std::vector<std::string> &argsIn)
         shots.path = argValue(args, "--screenshot");
         shots.screen = argValue(args, "--screen");
         shots.demo = argValue(args, "--demo");
-        shots.theme = argValue(args, "--theme");
         shots.then = argValue(args, "--then");
         shots.action = argValue(args, "--action");
         for (std::string list = argValue(args, "--input"); !list.empty();)

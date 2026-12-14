@@ -188,8 +188,8 @@ namespace screens
         {
             const Toast &toast = *it;
             const float age = float(now - toast.since);
-            const float in = ui::state.motion > 0 ? core::clamp01(age / 0.2f) : 1.0f;
-            const float out = ui::state.motion > 0 ? core::clamp01(float(kLife - age) / 0.2f) : 1.0f;
+            const float in = core::clamp01(age / 0.2f);
+            const float out = core::clamp01(float(kLife - age) / 0.2f);
             if (age < 0.2f || kLife - age < 0.2f)
                 ui::keepAnimating();
             ui::wakeAt(toast.since + kLife - 0.2);

@@ -118,21 +118,16 @@ them: a name, a line about it, and its control at the right end.
 - **Dialogs** (`overlays.cpp`: restore a backup, cancel a task, quit during a task, the chosen build folder's check) and
   **toasts** (bottom right, 6 s).
 - Keyboard: Enter is the orange button, Escape closes a dialog or a list and goes back to the game's page, F1 Help,
-  Ctrl+L the log, Tab / Shift+Tab walk the controls with a focus ring, the arrows change a dropdown's choice. *Reduce
-  motion* in Settings: everything snaps. Off until the player turns it on (`reduce_motion` in launcher.ini). Windows'
-  "Animate controls and elements inside windows" has no say: it is off on many PCs tuned for speed.
+  Ctrl+L the log, Tab / Shift+Tab walk the controls with a focus ring, the arrows change a dropdown's choice.
 - **The look** (`ui/theme.h`): flat - no gradients, shadows or pictures. The Rockstar launcher's dark greys (the sidebar a
   step lighter than the page), white and grey text, outlined pill buttons in spaced capitals, square checkboxes filled
   with orange, outlined dropdowns. Rockstar orange (#FFAB00, black on it) is only the thing to do and the thing selected;
   green only for done, yellow and red only for attention. Colours and arrangement only: no logo or artwork of theirs.
-  *Theme* in Settings: System (the default: Windows' app mode, `AppsUseLightTheme`, followed live on `WM_SETTINGCHANGE`),
-  Light or Dark (`theme=` in launcher.ini). Every colour is a field of a palette; the two palettes crossfade when the
-  choice or Windows' mode changes, and the window's own frame (DWM dark mode, Windows 11's border) switches with them.
-- **The exe's icon** (`launcher/make_icon.py`, which writes `launcher.ico`): a striped orange sun behind the beach's
-  towers, the horizon's line and the sun on the sea, in a rounded square. Each size is drawn for itself: 16 and 20 px only
-  the sun, its stripes and the sea; towers from 24 px; up to 64 px every edge and stripe on whole pixels; lit windows and
-  stars only at 256. The same script draws vcs.exe's icon (`src/vcs.ico`): the scene by day, so the game and the launcher
-  don't look alike in Explorer or on the taskbar.
+  Always dark, the window's own frame too.
+- **The exe's icon** (`launcher/make_icon.py`, which writes `launcher.ico`): a black palm on a tile of the UI's orange,
+  flat. Up to 24 px the palm has fewer, thicker leaves. The same script draws vcs.exe's icon (`src/vcs.ico`): a striped
+  sun behind the beach's towers by day, up to 64 px every edge and stripe on whole pixels, towers from 24 px, lit windows
+  only at 256 - so the game and the launcher don't look alike in Explorer or on the taskbar.
 - The first frame: the last doctor answer (`build/launcher_state.json`) gives the right mode at once; while this run's
   check is out, only "fine" is believed (anything else shows as checking) and the big button waits.
 
@@ -167,8 +162,7 @@ What each step and page holds:
   5 no window / graphics / sound; `0xC...` a crash, with the log).
 - **Saves**: the card's folder, Back up now, the backups with Restore (asks first; tools/backup.py). The list includes
   the game's own `auto-*` backups, made before it deletes or overwrites a save (game-internals.md 10f).
-- **Settings**: *General* - what the launcher does when the game starts, Theme (System / Light / Dark), Reduce motion, a
-  desktop shortcut; *Updates* - check now, check at start, Update now when one is found.
+- **Settings**: *General* - what the launcher does when the game starts and a desktop shortcut; *Updates* - check now, check at start, Update now when one is found.
 - **Restart after an update** (2026-11-04): the update's done card offers **Restart** (Enter; the primary button) and
   *Later*. Restart starts the new launcher - `VCSLauncher.exe` in the release folder (this one now runs as
   `VCSLauncher.exe.old`), or `$APPIMAGE` on Linux (the new image renamed over the file) - detached, its output to
@@ -252,9 +246,7 @@ repository root, ~1 MB stripped, 27 s from scratch on the dev laptop.
 - **Input**: keys as Windows virtual keys (platform.h's contract) from the unshifted keysym; text through the X input
   method or xkbcommon with compose (dead keys); key repeat Wayland's own rate. Pointer shapes: Xcursor's theme on X11,
   cursor-shape-v1 on Wayland (else libwayland-cursor). Dropped files: XDND / `wl_data_device` (`text/uri-list`).
-- **Desktop settings**: dark / light from the portal's `color-scheme`, else the GTK theme's name (portal, or XSETTINGS'
-  `Net/ThemeName` on X11 - XFCE, MATE, Cinnamon); animations (`Gtk/EnableAnimations`, `enable-animations`) and the
-  double-click time likewise. Read at start and when the window gets focus (XSETTINGS: when it changes).
+- **Desktop settings**: only the double-click time, from XSETTINGS on X11 (read at start and when it changes).
 - **Rendering**: Vulkan 1.1+, opened with `dlopen("libvulkan.so.1")` (no link to the loader; no driver: a message). One
   pipeline, the instance buffer as a per-instance vertex buffer, push constants, the atlas by its dirty rectangle
   through a staging buffer; two frames in flight with persistently mapped buffers; FIFO with vsync, else MAILBOX /
@@ -387,7 +379,7 @@ exe prints to the terminal that started it only through AttachConsole; `--out` f
 `firstlink`, `error`, `done`, `playing`, `update`, `updated` - an update in place with Restart / Later, `gameerror`,
 `stale` - Home with the build out of date), `--after-update PID` waits for PID to end first (the Restart button's), `--then S --at T` switches after T seconds and `--frames N` saves N
 consecutive frames (a transition, frame by frame), `--scale K` / `--size WxH` the pixels per unit and the logical size,
-`--theme light|dark` the palette (dark when not given, whatever launcher.ini or Windows say), `--input "click 937,250; key 40"` clicks (logical
+`--input "click 937,250; key 40"` clicks (logical
 units) and keys (virtual-key codes) from `--at` on, half a second each, as a player would - on the real settings and
 saves: a changed setting is written -, `--action build --every S`, `--iso X`, `--wait S`, `--pick-build-dir PATH`. Screenshots run on a fixed 60 Hz clock, so the same arguments give the same picture. `--hidden --quit-after S`
 runs the real window and frame loop without showing it and prints the frames drawn and the CPU used (the idle cost);
@@ -403,7 +395,6 @@ runs the real window and frame loop without showing it and prints the frames dra
 | A frame | 0.67 ms CPU on average (the first ones, rasterising glyphs: up to 14 ms); one draw call, a few hundred instances |
 | Linux AppImage | 36 MB; made in 37 s; first start puts 174 MB in place in ~3 s; the game built from it in 18 min (laptop, ThinLTO); an update's start + rebuild 1.7 s |
 | Linux: build from scratch (laptop, clang 20, ThinLTO) | **27 s**; `VCSLauncher` 1.0 MB stripped (the X11 icon is 0.17 MB of it) |
-| Linux: idle (reduce motion, `--hidden --quit-after 20`) | 7 frames in 20 s (the entrance and the doctor's answer), then none; **5 ms of CPU in all** |
 | `doctor.py` | 0.8 s |
 | Release zip | 82 MB; 1 min to make with the libraries cached, +17 s to fetch them |
 | First build from the release, through the hidden launcher (i7-7700K, 8 threads, ThinLTO, offline) | **8 min 42 s**: configure 52 s (with the recompiler), MIPS -> C++ 36 s, configure again 41 s, compile + link 6 min 25 s (786 steps) |

@@ -117,8 +117,6 @@ namespace screens
     std::string buildSummary(const App &app); // "Standard · built 2 days ago"
     bool canPlay(const App &app);
     bool setupNeeded(const App &app); // something is missing before the game can be played
-    bool reduceMotion(const App &app); // the launcher's setting (off until set)
-    bool darkTheme(const App &app);    // the player's choice, else Windows' app mode
 
     // ---- actions shared by several screens -------------------------------------------------------------------------
     void chooseIso();                        // the file dialog
@@ -154,5 +152,4 @@ namespace screens
 
     // the sidebar's entries on a page that has sections
     const std::vector<const char *> &pageSections(Page page);
-    const char *pageHeading(Page page);
 }

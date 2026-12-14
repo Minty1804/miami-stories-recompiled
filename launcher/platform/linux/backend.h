@@ -99,8 +99,4 @@ namespace platform::linux_
     Region regionAt(float x, float y); // where a press at (x, y) lands, from the chrome the UI set
     Shape shapeFor(Region region);     // the pointer shape there (the UI's own over the client area)
     float edgeWidth();                 // resize edges, physical pixels
-
-    // desktop settings both backends start from (the portal); X11 refines them from XSETTINGS
-    void readPortalSettings();
-    bool portalHasColorScheme(); // the portal said light or dark (then XSETTINGS' theme name doesn't decide)
 }

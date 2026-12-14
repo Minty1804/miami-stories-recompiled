@@ -67,7 +67,6 @@ namespace ui
         state.time += dt;
         state.wall = wall;
         state.frame++;
-        state.motion = platform::window.reducedMotion ? 0.0f : 1.0f;
         state.hot = state.hotNext;
         state.hotNext = 0;
         state.topLayer = state.topLayerNext;
@@ -150,7 +149,7 @@ namespace ui
 
     float animate(float &value, float target, float speed)
     {
-        if (state.motion <= 0 || std::fabs(value - target) < 0.002f)
+        if (std::fabs(value - target) < 0.002f)
         {
             value = target;
             return value;
@@ -166,11 +165,6 @@ namespace ui
     bool spring(core::Spring &s, float target, float stiffness, float damping)
     {
         s.target = target;
-        if (state.motion <= 0)
-        {
-            s.snap(target);
-            return false;
-        }
         const bool moving = s.update(state.dt, stiffness, damping);
         if (moving)
             state.animating = true;
