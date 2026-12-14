@@ -1,6 +1,6 @@
 # Every feature and change, in detail
 
-This fork's name is **Miami Stories Recompiled** (since 2026-12-09: the README's title, the game's and the launcher's
+The project's name is **Miami Stories Recompiled** (since 2026-12-09: the README's title, the game's and the launcher's
 windows, the release files; the folders, `vcs.exe`, `vcs.ini` and the save folder `VCSRecomp` kept their names).
 
 Every change since the port this grew from ([gothamor/gta-vcs-recomp](https://github.com/gothamor/gta-vcs-recomp),
@@ -13,14 +13,14 @@ followed (DECISIONS.md).
 
 ## The settings menu (F2)
 
-| Change | Upstream | This fork |
+| Change | Upstream | Here |
 |---|---|---|
 | **Its look** | A light window | Black and Rockstar orange, laid out like a launcher's settings (the Rockstar Games Launcher and zro's [Ignition](https://github.com/zro-zro-zro-zro/Ignition) as references: colours and arrangement only): a black sidebar with the pages in groups - *Video* (Display, Graphics, World Detail), *Game* (Gameplay, Audio), *Controls* (Keyboard & Mouse, Gamepad), *Extras* (Mods, Advanced) -, the page's title and what it holds, each section a card of rows; switches, segmented choices (the chosen one filled orange), sliders, key fields with *Primary* / *Secondary* over them, the presets as a grid of tiles; the selected setting's help in a fixed panel and the keys as key caps (the gamepad's when one is connected). F5's trainer and the weapon wheel in the same colours (2026-12-09) |
 | **Its order** | - | *Presets* first on Display; *When in the background* under *Display > Screen*; *Weapon and radio switching* and *Wheel slows the game* under *Game > Weapon wheel* (the wheel's key stays in *Keyboard > Shortcuts*). The pages' names in the menu are its own (Game is *Gameplay*, World *World Detail*, Keyboard *Keyboard & Mouse*); vcs.ini and the tools keep the registry's |
 
 ## Graphics
 
-| | Upstream | This fork |
+| | Upstream | Here |
 |---|---|---|
 | **Texture packs** | Not supported | HD packs made for PCSX2 work as they are (below). *Graphics > Texture packs*, on by default |
 | **Fog** | The game's fog as it is | *Graphics > Fog*: **Fog distance** 10-175% (175% by default: the city further, the world's edge still hidden; 100% is the original) and **Haze distance** 0-300% (100%) |
@@ -41,7 +41,7 @@ PCSX2's region (`-r<w>x<h>-`) and mip-level (`-mip<n>`) file names (skipped and 
 
 ## World and draw distance
 
-| | Upstream | This fork |
+| | Upstream | Here |
 |---|---|---|
 | **Detailed city distance** | Past the nearest cells the city is its low-detail model | *World > Draw distance*: the detailed buildings of neighbouring cells instead, in memory beyond the PS2's 32 MB (Original by default) |
 | **Pedestrian distance** | People appear 35-60 m away | *World > Draw distance*, up to 200% (100% by default); people are drawn as far as they live: the game's 70 m draw cut for peds grows with this setting when it is above the draw distance (`VCS_PED_DRAW_FOLLOW=0`: the cut follows the draw distance only) |
@@ -72,7 +72,7 @@ PCSX2's region (`-r<w>x<h>-`) and mip-level (`-mip<n>`) file names (skipped and 
 
 ## Controls
 
-| | Upstream | This fork |
+| | Upstream | Here |
 |---|---|---|
 | **Keyboard scheme** | A key per PS2 button (Shift for Cross, Q for L1...) | The PC games' scheme: an action per key by situation (W walks on foot and accelerates in a car, Shift sprints / honks), Vice City's default keys, every key rebindable |
 | **Controls menu** | Keys and buttons set by PS2 button | By action, as in San Andreas, for keyboard and gamepad: *On foot*, *Fighting*, *Vehicle*, *Aircraft* (helicopters and planes have their own: climb, turn, bank), *All situations*, *Mouse*, *Menus and pause*, *Shortcuts* |
@@ -85,7 +85,7 @@ PCSX2's region (`-r<w>x<h>-`) and mip-level (`-mip<n>`) file names (skipped and 
 
 ## Combat
 
-| | Upstream | This fork |
+| | Upstream | Here |
 |---|---|---|
 | **Shooting while driving** | The PS2's drive-by: SMGs only, to the side you look | *Game > Combat > Drive-by aiming*: Manual (the default, with free aim) - hold the right mouse button (fixed) to aim a pistol or SMG from the driver's seat of a car, a motorcycle, the BMX, the quad or the jet ski (in a car Vic leans out of the window with the game's own passenger animations, the gun on the aim all the way round; on the others he holds the gun out toward the aim), with the circle of free aim on foot, Look left / right off there; Original - the PS2's, with its look keys shown under the choice. The wheel switches guns (or the radio: *Keyboard > Mouse > Mouse wheel in a vehicle*) |
 | **Headshots** | Most guns need several shots to the head | *Game > Combat > Headshots always kill* (on by default); other hits as before |
@@ -99,7 +99,7 @@ PCSX2's region (`-r<w>x<h>-`) and mip-level (`-mip<n>`) file names (skipped and 
 
 ## Cutscenes, map and saving
 
-| | Upstream | This fork |
+| | Upstream | Here |
 |---|---|---|
 | **Cutscenes in widescreen** | People the scene keeps off screen stand waiting at the edges; the sky dark grey while a scene fades in | *Display > Cutscenes > Cutscene framing*: the PS2's framing by default (PS2 / Wide); the sky fades in with the scene (always on) |
 | **GPS route** | Only the blip to follow | *Game > Map and saving*: a line along the roads to the mission's target, and a red one to your own target on the pause map, on the radar and the map; avoids water, picks the right level where roads cross over (Off / In a vehicle / Always; off by default) - [game-internals 12e](game-internals.md) |
@@ -150,7 +150,7 @@ PCSX2's region (`-r<w>x<h>-`) and mip-level (`-mip<n>`) file names (skipped and 
 
 ## Mods
 
-| | Upstream | This fork |
+| | Upstream | Here |
 |---|---|---|
 | **Mod loader** | None | `modloader/` next to the game, one folder per mod, PC GTA's Mod Loader `modloader.ini` (priorities, ignores); *Mods* in F2: Load mods, a switch and a priority per mod, applied while the game runs (on by default; with no mods it does nothing) |
 | **What a mod can hold** | - | PCSX2-named textures (as a texture pack); VCS's own files by name (`admiral.mdl`, `ENGLISH.GXT`, `MAIN.SCM`), any size; PC Vice City cars (`.dff` + `.txd`) and VC / SA weapons, converted while the game loads - [MODS.md](MODS.md) |
