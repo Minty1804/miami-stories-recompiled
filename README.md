@@ -55,8 +55,6 @@ Compared with [gothamor's port](https://github.com/gothamor/gta-vcs-recomp) 0.3.
 both, theirs taken further. Each setting and its default, and how the original behaves:
 [docs/FORK.md](docs/FORK.md).
 
-Part of this is newer than release 0.4.0: build from git to have all of it.
-
 ### World and draw distance
 
 | What | From |
