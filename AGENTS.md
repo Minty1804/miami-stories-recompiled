@@ -295,7 +295,8 @@ commit, then tag - only when the user asks for a release.
   docs/FORK_IMPORTS.md (its row, and "Full credits"), in the same change. The README's **Credits** name only people
   whose code is a unique or large part of the project (the user's rule, 2026-12-14). Only an idea, with no code, data or
   art taken: only its row.
-- **The README is minimal** (the user's rule, 2026-12-14): the biggest features only, one line each, no repetition;
+- **The README is minimal** (the user's rule, 2026-12-14): the biggest features only, one line each, no repetition
+  (draw distance is the exception: a paragraph naming the main things seen further, no table);
   installing from the releases, no building from source; no mention of macOS. Everything else goes in docs/FORK.md.
 - Don't pause for routine decisions; record decisions in DECISIONS.md, open bugs and unchecked things in PROGRESS.md (and
   take them out when they are done), speed numbers in PERFORMANCE.md, what the player gets in FORK.md.

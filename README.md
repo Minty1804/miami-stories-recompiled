@@ -11,10 +11,16 @@ up to 8x the PS2's resolution. A fork of [gothamor/gta-vcs-recomp](https://githu
 
 ## Features
 
+**Draw distance**
+
+The whole city can be seen much further away than on the PS2: its detailed buildings reach almost three times as far, and
+so do the businesses you can own. Traffic, parked cars and people appear up to twice as far, and cars keep their full
+detail for longer. The small things follow too: the shadows under cars, lights reflected on wet roads, the leaves and
+litter on the ground, the airliners in the sky, and some 4,400 street lights glowing across the city at night.
+
 **World**
-- The detailed city, people and traffic drawn much further away
 - About twice as many different cars in traffic
-- Some 4,400 street lights glowing across the city at night
+- People and cars still there when you look away and back
 
 **Gameplay**
 - A weapon and radio wheel, as in GTA V
@@ -24,11 +30,11 @@ up to 8x the PS2's resolution. A fork of [gothamor/gta-vcs-recomp](https://githu
 
 **Graphics**
 - HD texture packs made for PCSX2
+- Car reflections at the game's full resolution, instead of the PS2's 128x128
 - Direct3D 12 on Windows, besides Direct3D 11; Vulkan on Linux
 
 **Mods**
 - A mod loader like the PC games', switched on and off while you play
-- Cars from PC Vice City, and weapons from PC Vice City and San Andreas
 - The story characters with their cutscene faces and hands
 
 Some of these are off until you turn them on in the settings (**F2**).
