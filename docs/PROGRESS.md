@@ -1572,7 +1572,7 @@ Python scripts still usable on their own. docs/LAUNCHER.md has the whole of it; 
 | `VCS_FOG_ALL=0` | the entities drawn last without fog, as in the game (game-internals.md 6r) |
 | `VCS_THIN_WIRES=0` | wires thinner than a pixel not widened (game-internals.md 6ac) |
 | `PS2X_HW_SKY_COPY=0` | the frame's copy onto its sky shifted by a PS2 pixel at any resolution (game-internals.md 6ac) |
-| `VCS_AIRLINERS=3\|6\|9`, `VCS_AIRLINERS_DISTANCE=300\|2000` | World > Airliners and Airliners distance for this run (game-internals.md 12p) |
+| `VCS_AIRLINERS=3\|6\|9` | World > Airliners for this run (game-internals.md 12p) |
 | `VCS_LOADING_ARTWORKS=0` | the start-up's artworks as the game names them, under a second each |
 | `VCS_RAIN_MOVING_CARS=0` | rain splashes on cars below 20 km/h only, as in the game, for one run (src/game/vcs_rain_splash.cpp; on: at any speed, moving with the car) |
 | `VCS_DISTANT_LIGHTS=0\|1` | World > Details > Distant lights for this run (Project2DFX's far street lights at night; game-internals.md 7c) |

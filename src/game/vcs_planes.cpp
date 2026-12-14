@@ -11,6 +11,7 @@
 // Seen from far they also need the game's own fog (2000 m), whatever Fog distance is set to: the sky behind has none.
 #include "game/vcs_planes.h"
 
+#include "game/vcs_effect_distance.h"
 #include "game/vcs_fog.h"
 #include "game/vcs_memory.h"
 #include "ps2_runtime.h"
@@ -37,7 +38,7 @@ namespace vcs::planes
         constexpr uint32_t kHeader = 0x100u, kPlanes = 0x100u, kPlaces = 0x140u, kBefore = 0x180u, kSpeeds = 0x1C0u,
                            kMore = 0x200u, kPathSize = 0x240u;
         constexpr uint32_t kLapTime = 0x18u, kLines = 0x48u, kLineSize = 0x14u, kLineCount = 6u; // the last one ends the lap
-        constexpr int kOriginal = 3, kMost = 9, kOriginalReach = 300;
+        constexpr int kOriginal = 3, kMost = 9, kOriginalReach = 300, kFarReach = 2000;
         constexpr uint32_t kLapMs = 0x80000u;
         constexpr uint32_t kVehiclePool = 0x00487A98u, kVehicleSize = 0x8C0u, kVtable = 0x5Cu, kPlaneVtable = 0x004901C8u,
                            kIndex = 0x3B0u, kFarAway = 0x3B2u, kModel = 0x50u, kPosition = 0x30u;
@@ -45,7 +46,7 @@ namespace vcs::planes
         constexpr uint32_t kFogZ = 0x00742B28u, kFogW = 0x00742B2Cu, kStateDirty = 0x004882A0u; // FUN_002F6008
         constexpr uint32_t kLists[2][2] = {{0x00742B80u, 0x004CD598u}, {0x00744AC0u, 0x004CD59Cu}}; // the scan's: entities, count
 
-        std::atomic<int> g_wanted{kOriginal}, g_distance{kOriginalReach};
+        std::atomic<int> g_wanted{kOriginal};
         PS2Runtime::RecompiledFunction g_setPath = nullptr, g_create = nullptr, g_render = nullptr, g_preRender = nullptr,
                                        g_preRenderList = nullptr;
         uint32_t g_drawnPc = 0, g_lightsPc = 0; // free guest addresses: where the game's code returns to the hooks below
@@ -61,7 +62,7 @@ namespace vcs::planes
         }
         template <typename T> void wr(uint8_t *ram, uint32_t at, T v) { std::memcpy(ram + (at & PS2_RAM_MASK), &v, sizeof v); }
 
-        bool far() { return g_distance.load(std::memory_order_relaxed) > kOriginalReach; }
+        bool far() { return effect_distance::far(); } // World > Draw distance > Effects distance
 
         // the planes the game has: their pointers, filled one after another by FUN_0022D098
         int count(const uint8_t *ram)
@@ -123,7 +124,7 @@ namespace vcs::planes
         // once a frame: each plane's place and speed from the clock
         PS2_GUEST_CC void update(uint8_t *rdram, R5900Context *ctx, PS2Runtime *)
         {
-            const float metres = static_cast<float>(g_distance.load(std::memory_order_relaxed));
+            const float metres = static_cast<float>(far() ? kFarReach : kOriginalReach);
             wr(rdram, kNear2, metres * metres);
             wr(rdram, kFrontReach, far() ? metres : 240.0f);
             wr(rdram, kBlinkReach, far() ? metres : 120.0f);
@@ -271,20 +272,6 @@ namespace vcs::planes
 
     void registerSettings()
     {
-        settings::Spec s;
-        s.key = "world.airliners_distance";
-        s.page = "World";
-        s.section = "Draw distance";
-        s.label = "Airliners distance";
-        s.help = "How far off the big airliners flying over the city are seen. Original: they appear and vanish 300 metres away. "
-                 "Far: 2 kilometres, through the fog of the city below.";
-        s.type = settings::Type::Choice;
-        s.choices = {{"Original", kOriginalReach}, {"Far", 2000}};
-        s.defaultValue = 2000; // [Minty1804 fork] the player's wish (2026-12-12, DECISIONS.md)
-        s.env = "VCS_AIRLINERS_DISTANCE";
-        s.onChange = [](int v) { g_distance.store(v, std::memory_order_relaxed); };
-        settings::add(s);
-
         settings::Spec n;
         n.key = "world.airliners";
         n.page = "World";

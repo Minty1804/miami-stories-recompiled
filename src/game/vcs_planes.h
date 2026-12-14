@@ -1,4 +1,4 @@
-// The airliners over the city (World > Draw distance > Airliners distance, World > Traffic and people > Airliners;
+// The airliners over the city (World > Draw distance > Effects distance, World > Traffic and people > Airliners;
 // docs/game-internals.md 12o).
 #pragma once
 

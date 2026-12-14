@@ -48,7 +48,6 @@ namespace vcs::effect_distance
         }
         void wr(uint8_t *ram, uint32_t at, float v) { std::memcpy(ram + (at & PS2_RAM_MASK), &v, sizeof v); }
 
-        bool far() { return g_far.load(std::memory_order_relaxed) != 0; }
 
         float random01()
         {
@@ -131,6 +130,8 @@ namespace vcs::effect_distance
         return d <= kOriginal.splash || random01() * d < kOriginal.splash;
     }
 
+    bool far() { return g_far.load(std::memory_order_relaxed) != 0; }
+
     void registerSettings()
     {
         settings::Spec s;
@@ -138,8 +139,9 @@ namespace vcs::effect_distance
         s.page = "World";
         s.section = "Draw distance";
         s.label = "Effects distance";
-        s.help = "How far off small effects are seen: rain splashing on cars, car lights and lamps mirrored on a wet road, "
-                 "newspapers and palm leaves on the ground. Original: 15, 55 and 23 metres. Far: 50, 160 and 60.";
+        s.help = "How far off these are seen: rain splashing on cars, car lights and lamps mirrored on a wet road, newspapers and "
+                 "palm leaves on the ground, and the big airliners over the city. Original: 15, 55, 23 and 300 metres. Far: 50, "
+                 "160, 60 and 2000, the airliners clear of the city's fog.";
         s.type = settings::Type::Choice;
         s.choices = {{"Original", 0}, {"Far", 1}};
         s.defaultValue = 1; // [Minty1804 fork] the player's wish (2026-12-11, DECISIONS.md)

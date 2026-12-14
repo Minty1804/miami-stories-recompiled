@@ -2543,6 +2543,7 @@ player chose bright, the look the game has most of the time. Always on, as a fix
 - **Artworks: 3 s each without delaying the load** (the player's wish: all of them). Waiting for each would have made every
   start 7 s longer. The next ones are drawn ahead behind the held picture and shown in turn while the save loads; the
   hold ends with a whole artwork, so it may last up to 3 s more than chosen. With the extra seconds Off nothing is held.
-- **Airliners: twice as often and to 2 km by default** (the player asked for both), each a setting with Original. Evenly
+- **Airliners: twice as often and to 2 km by default** (the player asked for both), each with Original. The distance is
+  part of Effects distance (the player's wish, 2026-12-14: one option, not two). Evenly
   apart on the game's own path and timetable: no new route, no faster planes. Clear of the fog in the air: with the
   player's Fog distance (26 %) they would be gone at 520 m whatever the draw distance.

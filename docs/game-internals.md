@@ -5017,7 +5017,7 @@ spawned by script all came, and mission 50's cutscene played with its car (27 lo
 
 ### 12n. How far small effects are seen (2026-12-12, this fork)
 
-World > Draw distance > **Effects distance** (Far by default; Original), `src/game/vcs_effect_distance.cpp`, with
+World > Draw distance > **Effects distance** (Far by default; Original; the airliners' distance too, 12p), `src/game/vcs_effect_distance.cpp`, with
 patches in `game/vcs/overrides.toml` that turn the game's constants into loads from `0x60600`..`0x60617`.
 - **Rain splashes on cars**: a particle type's own reach, squared, at +0x18 of its record (0x84 bytes from
   `*0x70F318`, 38 = RAIN_SPLASHUP): 15 m -> 50, thinned out with the distance (the pool is 750).
@@ -5070,7 +5070,7 @@ The planes, their path and their switch are in 12o; here what limits how far the
   240, seen from in front) and a red one blinking (time & 0x200; size 1, range 120). `CCoronas::RegisterCorona`
   `FUN_0027DD10`, array `0x512560`, 56 x 0x90 (id +0x20, size +0x2C, range +0x34).
 - **Ours**: 3, 6 or 9 planes (nearest two: 122, 94, 94 m) in tables of our own at 0x60700 (the path's 0x100-byte head, then
-  five tables of 16 words), the instructions that read the game's tables patched (`overrides.toml`); seen to 2000 m, the
+  five tables of 16 words), the instructions that read the game's tables patched (`overrides.toml`); with Effects distance on Far seen to 2000 m, the
   lights as far and the red one larger with distance at night (it would be under a pixel). The 56 light slots are
   shared with the street (up to 35 in use at 23:00 in the test's busiest spot): far planes take what is left, nearest first,
   ten always kept. In the air a plane takes the
