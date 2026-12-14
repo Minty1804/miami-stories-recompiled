@@ -12,11 +12,10 @@ up to 8x the PS2's resolution. A fork of [gothamor/gta-vcs-recomp](https://githu
 ## Features
 
 **Draw distance**
-
-The whole city can be seen much further away than on the PS2: its detailed buildings reach almost three times as far, and
-so do the businesses you can own. Traffic, parked cars and people appear up to twice as far, and cars keep their full
-detail for longer. The small things follow too: the shadows under cars, lights reflected on wet roads, the leaves and
-litter on the ground, the airliners in the sky, and some 4,400 street lights glowing across the city at night.
+- Detailed buildings and the businesses you can own up to almost three times as far, traffic, parked cars and people up
+  to twice as far
+- Car shadows, lights reflected on wet roads, leaves and litter on the ground, airliners, and some 4,400 street lights at
+  night, all seen from further away
 
 **World**
 - About twice as many different cars in traffic
