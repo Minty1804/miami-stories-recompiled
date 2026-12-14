@@ -15,11 +15,7 @@
 
 ---
 
-**Miami Stories Recompiled** is a native port of **Grand Theft Auto: Vice City Stories**: the game's PS2 code recompiled
-to C++ and run on the PC, the world drawn by a native renderer. It grew from
-[gothamor/gta-vcs-recomp](https://github.com/gothamor/gta-vcs-recomp), gathers the best work of the other builds made
-from it (each [credited](#credits)), and adds its own on top. **The original is the baseline**: most of what changes how
-the game looks or plays is a setting in the F2 menu; plain fixes are always on.
+**Miami Stories Recompiled** is a fork of [gothamor/gta-vcs-recomp](https://github.com/gothamor/gta-vcs-recomp).
 
 > [!IMPORTANT]
 > **No game code or game data is in this repository.** You need your own **USA (SLUS-21590)** disc as an `.iso`: the
