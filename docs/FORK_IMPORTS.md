@@ -9,7 +9,8 @@ release's `lcs-recomp-kit-0.3.0.zip`, GPL-3.0) compared with ours on 2026-11-26:
 one-frame queue) is ours, ported to LCS; its decal fix is our game-internals 6w done another way. Not checked: its
 smooth time step (ours feeds whole milliseconds), scrolling signs, the radar's circular clip and HD font seams. This project
 no longer follows upstream (2026-12-14): a change from anywhere is re-done on our code, or merged where that is simpler.
-Every item taken keeps its author on the commit and a line in the README's Credits. Items keep their numbers (commits
+Every item taken keeps its author on the commit and is credited here; the README's Credits name those whose part is
+unique or large, "Full credits" below the rest. Items keep their numbers (commits
 and docs refer to them). "Size": S hours, M a day or so, L several days, XL a project of its own.
 
 ## Done
@@ -116,3 +117,28 @@ by default, free aim on and the Dot reticle by default (0952147), the Game Langu
 pool only). Already ours: fire on AMD (upstream since 2026-11-04), draw
 distance through the game's LOD scale, traffic / pedestrian density, mission timers above 30 fps, the pause menu with
 the mouse, HD HUD through the pack, Project2DFX's distant lights.
+
+## Full credits
+
+The README's Credits name the people whose code is a unique or large part of the project. Besides them:
+
+- **[PerikiyoXD](https://github.com/PerikiyoXD)**: skipping glow that adds nothing to the picture (row 5).
+- **[aap](https://github.com/aap)**: [sharptrails](https://github.com/aap/sharptrails) (MIT), re-done for this game
+  (row 37).
+- The contributors of [PS2Recomp](https://github.com/ran-j/PS2Recomp).
+- The distant lights' table and rules come from ThirteenAG's
+  [WidescreenFixesPack](https://github.com/ThirteenAG/WidescreenFixesPack) (MIT; downloaded by the build).
+
+Art and libraries:
+
+- **Oswald** (SIL Open Font License), the subtitles' font; **[Kenney](https://kenney.nl)**'s Input Prompts (CC0), the
+  button icons.
+- [SDL3](https://github.com/libsdl-org/SDL), [Dear ImGui](https://github.com/ocornut/imgui),
+  [FFmpeg](https://ffmpeg.org), [stb](https://github.com/nothings/stb), [bcdec](https://github.com/iOrange/bcdec),
+  [xxHash](https://github.com/Cyan4973/xxHash), [sse2neon](https://github.com/DLTcollab/sse2neon),
+  [volk](https://github.com/zeux/volk),
+  [Vulkan Memory Allocator](https://github.com/GPUOpen-LibrariesAndSDKs/VulkanMemoryAllocator),
+  [glslang](https://github.com/KhronosGroup/glslang), [SPIRV-Cross](https://github.com/KhronosGroup/SPIRV-Cross),
+  [parallel-gs](https://github.com/Arntzen-Software/parallel-gs), [fmt](https://github.com/fmtlib/fmt),
+  [nlohmann/json](https://github.com/nlohmann/json), [toml11](https://github.com/ToruNiina/toml11),
+  [ELFIO](https://github.com/serge1/ELFIO) and [rabbitizer](https://github.com/Decompollaborate/rabbitizer).

@@ -3,7 +3,7 @@
 `VCSLauncher.exe` (Linux: `VCSLauncher`), shipped in every Windows release, takes a player from "extracted the zip" to "playing" without a
 terminal: it finds and checks the disc, installs what the build needs, recompiles and builds the game with a progress
 bar, and starts it. It is a front end over the Python tools in `tools/` - every button runs a script people can also
-run by hand - so the launcher and the README's manual install are one pipeline.
+run by hand - so the launcher and a build by hand (AGENTS.md "Build and run") are one pipeline.
 
 It is a native app of its own - its own window, renderer, text and animated UI, after uppies - on Windows (Direct3D 11,
 DirectWrite), Linux (X11 and Wayland, Vulkan, FreeType: "Linux" below) and macOS (Cocoa, Metal, Core Text: "macOS").
@@ -12,9 +12,9 @@ Why it is made this way: DECISIONS.md 2026-10-30 "A launcher for releases", 2026
 
 ## Why
 
-The manual install (README) is: Python with *Add to PATH*, Git (Visual Studio with two specific options until 2026-11-03), clone, copy
+A build by hand is: Python with *Add to PATH*, Git (Visual Studio with two specific options until 2026-11-03), clone, copy
 the `.iso` in under the right name, a terminal, `python tools/build.py --recompile`, then find `build\vcs.exe`. Each
-step loses players, and the README's *Problems* table is mostly those steps going wrong. Distribution is source-only
+step loses players. Distribution is source-only
 (DECISIONS.md 2026-10-21): the player's PC compiles the game, so the launcher is also a build front end.
 
 ## A release

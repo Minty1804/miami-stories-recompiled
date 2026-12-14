@@ -5,7 +5,7 @@ windows, the release files; the folders, `vcs.exe`, `vcs.ini` and the save folde
 
 Every change since the port this grew from ([gothamor/gta-vcs-recomp](https://github.com/gothamor/gta-vcs-recomp),
 *upstream* in the tables): what it was like there, what it is here, where the setting is (page > section > setting in the F2 menu) and its default. The
-README has the short list; who made what is in its Credits and in [FORK_IMPORTS.md](FORK_IMPORTS.md). How each change
+README has only the biggest; who made what is in [FORK_IMPORTS.md](FORK_IMPORTS.md). How each change
 works: [game-internals.md](game-internals.md) and [DECISIONS.md](DECISIONS.md).
 
 The project goes its own way since 2026-12-14: what upstream does next is looked at and taken when it is useful, not

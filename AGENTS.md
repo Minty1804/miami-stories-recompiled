@@ -18,7 +18,7 @@ detailed knowledge lives in `docs/`:
 | [docs/LINUX.md](docs/LINUX.md) | The Linux build: packages, flags, the Vulkan backend, what differs from Windows, the work list |
 | [docs/MACOS.md](docs/MACOS.md) | The macOS build (Apple Silicon): Apple's tools only, the Metal backend, sse2neon, what differs, the work list |
 | [docs/LAUNCHER.md](docs/LAUNCHER.md) | The launcher and releases: what a release holds, the player's flow, the tools behind each button, the `@vcs` events, what was checked |
-| [docs/FORK.md](docs/FORK.md) | Every feature and change, its setting and default (the README has the short list) |
+| [docs/FORK.md](docs/FORK.md) | Every feature and change, its setting and default (the README has only the biggest) |
 | [docs/FORK_IMPORTS.md](docs/FORK_IMPORTS.md) | This fork: what other forks have, what was taken from them (done / open / later), with their authors |
 | [docs/MODS.md](docs/MODS.md) | This fork: the mod loader (`modloader/`, modloader.ini), game files from mods, PC car and weapon mods converted (willzmkv's) |
 
@@ -175,7 +175,7 @@ player's card; `rig.default_save`).
 - Test output (screenshots, logs, card copies) goes under `build/<tool>/<name>`; it adds up (23 GB by 2026-10-23,
   mostly screenshots). Run `python tools/clean.py --apply --keep-days 7` after a session of test runs. A capture
   worth keeping as a reference goes to `build/scenes/reference` (scenes compare) or `build/regress/baseline`.
-- Optimisation (`--opt`): a fresh build directory is `lto` (ThinLTO: what players get from the README). `--quick`
+- Optimisation (`--opt`): a fresh build directory is `lto` (ThinLTO: what players get from the launcher). `--quick`
   (= `none`) for day-to-day work (fast relinks); the choice stays in the CMake cache, and the last line of a build says
   which one it is. `pgo` / `lto` relink slower and are for measuring and releases. A PGO profile from older code still
   builds; retrain (`--opt pgo --train`, ~30 min) after large changes. Never edit sources while a build or the PGO
@@ -291,9 +291,12 @@ commit, then tag - only when the user asks for a release.
   decode time, while uploading BC7 as stored was the better design. When the better design costs more, do it, and
   write down why.
 - **Credit everyone** (the user's rule, 2026-11-18): work taken from another fork, PR, mod or library keeps its author
-  on the commit (`--author`, or Co-Authored-By when we change it a lot) and gets a line in the README's
-  **Credits** section and in docs/FORK_IMPORTS.md, in the same change. Only an idea, with no code, data or art taken:
-  no line in the Credits (the user's rule, 2026-12-14), only its row in FORK_IMPORTS.md.
+  on the commit (`--author`, or Co-Authored-By when we change it a lot) and is credited in
+  docs/FORK_IMPORTS.md (its row, and "Full credits"), in the same change. The README's **Credits** name only people
+  whose code is a unique or large part of the project (the user's rule, 2026-12-14). Only an idea, with no code, data or
+  art taken: only its row.
+- **The README is minimal** (the user's rule, 2026-12-14): the biggest features only, one line each, no repetition;
+  installing from the releases, no building from source; no mention of macOS. Everything else goes in docs/FORK.md.
 - Don't pause for routine decisions; record decisions in DECISIONS.md, open bugs and unchecked things in PROGRESS.md (and
   take them out when they are done), speed numbers in PERFORMANCE.md, what the player gets in FORK.md.
 - **Documents describe the present** (the user's rule, 2026-12-14): no plans or diaries left behind when the work is done,

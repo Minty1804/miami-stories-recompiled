@@ -29,7 +29,7 @@ PROTECTED = [
     "textures",  # the player's texture packs and dumps next to vcs.exe (game/vcs_texture_pack.cpp)
     # the launcher's settings and state, and what it compares the build with (build.py, build_dir.py, doctor.py)
     "launcher.ini", "launcher_state.json", "build_info.json", "vcs_fresh.toml",
-    "build.log", "configure.log",  # the last build's output: the README's Problems and report.py point to them
+    "build.log", "configure.log",  # the last build's output: the launcher and report.py point to them
     "project2dfx",  # the distant lights' downloaded light table (vcs_lod_lights.cpp)
 ]
 

@@ -235,7 +235,7 @@ Chosen:
 
 ## 2026-10-27 - The optimised build is the default; `--quick` for development
 The user asked for installing to be as easy as possible. A fresh build directory now configures with ThinLTO
-(`PS2X_LTO=THIN`, `--opt lto`), so `python tools/build.py --recompile` from the README gives the game to play; `--quick`
+(`PS2X_LTO=THIN`, `--opt lto`), so `python tools/build.py --recompile` gives the game to play; `--quick`
 (= `--opt none`) is the fast-relink build for changing code. Not PGO as the default: training plays the rig's card
 copies (build/rig/saves), which a new checkout does not have, and takes ~30 min more. The choice stays in the CMake
 cache as before (one build directory: switching recompiles the game, and a non-sticky default would make every quick
@@ -437,7 +437,7 @@ their own.
   for an 82 MB zip instead of a few MB.
 - **Updates only when asked** (or at start when the player turns it on): the check is one request to GitHub's API.
 - The launcher's own settings live in `build/launcher.ini`; the game's stay in `vcs.ini` (F2 in the game).
-- Not done: code signing (SmartScreen warns about an unknown publisher; documented in the README).
+- Not done: code signing (SmartScreen warns about an unknown publisher).
 
 ## 2026-10-30 - 60 fps with frame-rate independent timing by default
 
@@ -1306,7 +1306,7 @@ that has diverged is re-done on our code.
 - **D3D11 state cache** (after willzmkv's 4fc7828): re-done in our backend rather than copied. Our backend differs from
   theirs: a blend constant set outside the pipeline, plus the viewport and scissor, which our renderer sets for every
   draw. Their approach and their reference switch (`VCS_D3D11_STATE_CACHE=0`) are kept.
-- **Credits**: every import keeps its author on the commit and gets a line in the fork README's Credits section (the
+- **Credits**: every import keeps its author on the commit and is credited in FORK_IMPORTS.md (the
   user's rule, AGENTS.md).
 
 ## 2026-11-19 - The controls by action and situation on both devices, with an Aircraft section (the user's request)
@@ -1513,7 +1513,7 @@ The willzmkv imports of 2026-11-23 took ~5 hours of checks, as every check plays
 ## 2026-11-24 - willzmkv's fixes of 2026-11-23 / 24 taken, re-done on our code (the user's request)
 
 - Our files differ from theirs by hundreds of lines (vcs_input, vcs_aim, vcs_world_hd), so each fix is written again on
-  ours with its switch back, its author on the commit and in the README's Credits.
+  ours with its switch back, its author on the commit and in FORK_IMPORTS.md.
 - **Not taken, and why**:
   - the step floor at 0.001 (theirs, for cutscenes above 240 fps): our floor is the ceiling the frame-rate audit
     measured (vcs_framerate.cpp), and our Unlimited stops at 240. Below it nothing changes; above it the whole game
@@ -1628,13 +1628,6 @@ The player asked for the characters' cutscene models in gameplay (after willzmkv
   match would open seams at the neck and shoulders. Limbs bend at the gameplay joints, a few cm from the cutscene's.
 - **A converter, not shipped files**: the models are the game's data, so the mod is made from the player's own disc
   (`tools/csped.py build` into `modloader/Cutscene characters`), for every character that has both models (30).
-
-## 2026-11-26 - A short README; the detail in docs/FORK.md
-
-The user asked for a minimal README showing only the main differences from upstream: the install from git, the
-no-game-data notice, one table of the main changes, the keys, the common problems, and the credits grouped by author
-with every name and licence. The settings with their defaults and the texture-pack instructions are in docs/FORK.md, the
-credits' commit hashes in FORK_IMPORTS.md.
 
 ## 2026-11-26 - releases after all, numbered from 0.4.0 (the user's request)
 
@@ -1932,5 +1925,12 @@ of its Settings page), and for the *MS* tile at the top left to go, in the launc
 The player asked for the fork to move to a repository only for Miami Stories Recompiled. Minty1804/miami-stories-recompiled
 is a new, standalone repository with the same name, so links go on
 working. Release 0.4.0 was built again there from its tag: the first files' `RELEASE.json` named the fork's first name
-(gta-vcs-recomp), so their *Updates* ends with the old fork. The whole history came along: it is what credits every author (README Credits, FORK_IMPORTS.md). The
+(gta-vcs-recomp), so their *Updates* ends with the old fork. The whole history came along: it is what credits every author (FORK_IMPORTS.md). The
 work is on `main`; of the tags only v0.4.0, the one release of its own.
+
+## 2026-12-14 - A minimal README
+
+The user asked for a README without repetition: the biggest features only, in four groups; the install from the
+releases, not from source (AGENTS.md "Build and run" has that); nothing about macOS, which has no release; and only the
+people whose code is a unique or large part of the project in the Credits. Everybody else, the art and the libraries are
+in FORK_IMPORTS.md "Full credits", the settings and their defaults in FORK.md.
