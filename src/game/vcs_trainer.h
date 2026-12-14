@@ -61,7 +61,6 @@ namespace vcs::trainer
     void setWanted(int stars);          // 0 clears it
     void giveWeapon(int type);          // one of weapons()
     int weaponModel(int type);          // [Minty1804 fork] a weapon type's model (0: none known; the wheel's icons)
-    void selectWeapon(int type);        // [Minty1804 fork] the weapon in hand, one the player has (the wheel)
     void giveLoadout(int which);        // one of loadouts()
     void removeWeapons();
     void spawnVehicle(int model);       // one of vehicles(): ahead of the player, who gets in (WarpIntoSpawned)

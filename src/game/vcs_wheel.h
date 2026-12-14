@@ -2,7 +2,7 @@
 // the idea of LSDCXX's Weapon Wheel for PC Vice City, a closed .asi - nothing taken from it but the idea). Hold its key
 // (Keyboard > Shortcuts > Weapon / radio wheel, Tab by default): on foot the player's ten weapon slots around a
 // ring, in a vehicle the radio's stations and Radio Off. The mouse points at one; letting the key go takes it - a
-// weapon by the game's SET_CURRENT_CHAR_WEAPON (vcs_trainer.h selectWeapon), a station by the game's own L1 after
+// weapon as the game's own weapon keys do (the slot asked for, ped +0xCC8), a station by the game's own L1 after
 // the vehicle's station is put one before it (the mouse wheel's radio step back, vcs_input.cpp). While it is open the
 // mouse does not turn the camera and the game runs at a quarter speed (CTimer::ms_fTimeScale, `0x4CD168`; Keyboard >
 // Shortcuts > Wheel slows the game). Drawn by the host's UI (ImGui) over the picture. docs/game-internals.md 12k.

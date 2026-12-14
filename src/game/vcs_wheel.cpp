@@ -50,6 +50,12 @@ namespace vcs::wheel
         constexpr uint32_t kPedWeapons = 0x578u; // 10 slots of 0x1C: type, state, ammo in clip, ammo total (vcs_trainer)
         constexpr uint32_t kWeaponSlotSize = 0x1Cu;
         constexpr uint32_t kPedSlot = 0x789u;    // the slot in hand (s8)
+        // the slot asked for (s8): the game's own weapon keys write it, and its weapon switch (FUN_00237048) puts it in
+        // hand once he can (not while he fires, aims or fights), leaving his animations alone (game-internals.md 12k)
+        constexpr uint32_t kPedWantedSlot = 0xCC8u;
+        constexpr uint32_t kPedHeldThing = 0x820u, kPedEntering = 0x858u; // nonzero: that switch takes no key
+        constexpr uint32_t kRampage = 0x004CD4CAu;                        // s16, 1: a rampage with its own weapon
+        constexpr uint32_t kDetonator = 0x24u;                            // in hand until it is used
         constexpr uint32_t kVehicleRadio = 0x2BAu; // the vehicle's station (u8): 0..8, 9 off (vcs_input.cpp)
         constexpr uint32_t kTimeScale = 0x004CD168u; // CTimer::ms_fTimeScale
         constexpr int kSlots = 10;
@@ -1028,7 +1034,13 @@ namespace vcs::wheel
             return;
         if (s.mode == Mode::Weapons && s.type[pick] >= 0)
         {
-            trainer::selectWeapon(s.type[pick]);
+            // as the game's own keys: refused where they are
+            const bool refused = rd32(rdram, ped + kPedHeldThing) || rd32(rdram, ped + kPedEntering) ||
+                                 (rd32(rdram, kRampage & ~3u) >> 16) == 1u ||
+                                 (s.current >= 0 && s.current < kSlots && s.type[s.current] == static_cast<int>(kDetonator));
+            if (refused)
+                return;
+            rdram[(ped + kPedWantedSlot) & kRamMask] = static_cast<uint8_t>(pick);
             g_picks.fetch_add(1, std::memory_order_relaxed);
         }
         else if (s.mode == Mode::Radio)

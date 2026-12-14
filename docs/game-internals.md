@@ -4906,8 +4906,14 @@ channel prints the counts.
 What it reads and how it takes a pick (src/game/vcs_wheel.cpp; the player's wish for a wheel like GTA V's):
 - **Weapons**: the player's ten slots at CPed +0x578 (0x1C each: type, state, ammo in the clip, ammo total - the
   total counts the clip), the slot in hand the s8 at +0x789. Slot 0 is the fists; another slot with type 0 is empty.
-  A pick is the game's SET_CURRENT_CHAR_WEAPON (0x010B) on the player through the trainer's script queue: the game
-  swaps the model, the animation set and the HUD icon itself. Checked: pistol, shotgun and AK given, the AK in hand
+  A pick writes the **slot asked for, the s8 at +0xCC8**, as the game's own next / previous weapon keys do: the player's
+  weapon switch `FUN_00237048` puts it in hand (`FUN_002376E0`) on a frame he does not fire, aim or fight (ped state 0x10,
+  0x16, 0x11). It is refused where those keys are: ped +0x820 or +0x858 set, a rampage (`0x4CD4CA` = 1), the detonator
+  (type 0x24) in hand. **Not the script command** SET_CURRENT_CHAR_WEAPON (0x010B, `FUN_00414488`), used until 2026-12-14:
+  with type 0, the fists, it also removes every animation of the ped (`FUN_00178750`) and starts the idle one, for a ped
+  standing in a script. Ped state **0x2E, getting up** (`FUN_00203240`), ends only by its animation's finish callback
+  (0x1FDBA0), and +0x1C8 bit 46 keeps it from starting again: Vic stayed there for ever (a player's report: frozen after
+  the wheel; read from the running game: state 0x2E, the idle animation alone). `tools/wheel_check.py`. Checked: pistol, shotgun and AK given, the AK in hand
   (slot 6), the mouse pointed at slot 3, the key let go: slot 3 in hand.
 - **Radio**: the vehicle's station is the u8 at +0x2BA (0..8 the stations, 9 off). The game only steps forwards: L1
   clicks and counts, and 30 frames after the last one the count is added and the radio retunes. A pick puts the

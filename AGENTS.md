@@ -132,6 +132,8 @@ python tools/pc_scheme_check.py [OUT]                         # the keyboard's P
 python tools/driver_aim_check.py [OUT]                       # aiming from the driver's seat (both schemes), the
                                                               # wheel's weapons in a vehicle, a motorcycle
 python tools/vehicle_load_check.py [OUT]                      # the Flatbed's timber is solid on foot
+python tools/wheel_check.py [OUT]                             # the weapon wheel's pick standing, getting up, in a jump: he
+                                                              # never stays stuck
 python tools/texpack_check.py [OUT] [--real]                # texture packs: DDS as stored vs decoded (memory, picture,
                                                               # every classification checked); --real: a PCSX2 pack too
 python tools/mods_check.py [OUT] --pack DIR                   # the mod loader: modloader.ini made, priorities, switches live

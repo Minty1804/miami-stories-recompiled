@@ -474,6 +474,9 @@ dropped on uploads (lazy render-target patching).
       `framerate_audit.py --only rotor` (new: a Maverick in an alley narrower than its rotor): 375 / 391 / 377 / 389 /
       395 a second at 1/30 / 60 / 100 / 144 / 240. Seen on the way: the health that falls is the vehicle's +0x27C, not
       the +0x278 the trainer's vehicle invincibility / repair and the F3 panel use - to look at.
+- [x] **Vic stuck after the weapon wheel** (2026-12-14, the player's report; game-internals.md 12k): the fists picked while
+      he got up from the ground removed the animation that ends it. The wheel now asks for the slot as the game's keys do.
+      `tools/wheel_check.py`: fails on the build before (0.0 m walked, state 0x2E), passes now.
 - [x] **The player's list of 2026-12-12** (game-internals.md 6r, 6ac, 12m - 12o): more car models in the traffic (12.9
       at once, was 6.7); rain splashes, wet-road lights and litter further (Effects distance); the last-drawn buildings
       in the fog; ships' cables whole and single from afar (pictures of the ship before / after); start-up artworks 3 s
