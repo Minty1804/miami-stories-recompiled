@@ -127,7 +127,7 @@ The switches are not saved: every start is the original game (DECISIONS.md 2026-
   seen", no chapter change). `python tools/finale_check.py [--story] [--full]` plays the end.
 - Boats and planes appear where the player stands, on land too; helicopters and the Airliner can be flown.
 - The developer performance overlay (F3) and the trainer share the top left corner.
-- While the free camera flies the game gets no input at all: no pause menu (Enter) until it ends. A vehicle the player
+- While the free camera flies the game gets no input at all: no pause menu until it ends. A vehicle the player
   drives rolls on and slows down by itself. It works in cutscenes (the cutscene plays out behind it, the game's camera
   carries on when it ends). Starting a mission from the trainer turns it off, so the mission's start is seen and ends by itself when the game leaves play (Load Game, the title screen).
 - The free camera's keys are fixed (not on the Keyboard page); only its on / off key is (Keyboard > Shortcuts).

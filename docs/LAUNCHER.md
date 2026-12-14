@@ -5,12 +5,10 @@ terminal: it finds and checks the disc, installs what the build needs, recompile
 bar, and starts it. It is a front end over the Python tools in `tools/` - every button runs a script people can also
 run by hand - so the launcher and the README's manual install are one pipeline.
 
-Status (2026-11-01): rebuilt as a native app of its own - its own window, Direct3D 11 renderer, DirectWrite text and
-animated UI, after uppies - with a rethought flow (Setup, Home, Task); before, SDL3 + Dear ImGui (2026-10-30, checked
-end to end from a release zip in a fresh folder, below). Windows and Linux (2026-11-01: X11 and Wayland, Vulkan,
-FreeType - "Linux" below; released as an AppImage with each Windows release since 2026-11-03, "The Linux release").
-Decisions:
-DECISIONS.md 2026-10-30 "A launcher for releases", 2026-11-01 "The launcher draws itself", "The launcher on Linux".
+It is a native app of its own - its own window, renderer, text and animated UI, after uppies - on Windows (Direct3D 11,
+DirectWrite), Linux (X11 and Wayland, Vulkan, FreeType: "Linux" below) and macOS (Cocoa, Metal, Core Text: "macOS").
+Why it is made this way: DECISIONS.md 2026-10-30 "A launcher for releases", 2026-11-01 "The launcher draws itself" and
+"The launcher on Linux".
 
 ## Why
 
@@ -413,92 +411,6 @@ before. Screenshots run on a fixed 60 Hz clock, so the same arguments give the s
 runs the real window and frame loop without showing it and prints the frames drawn and the CPU used (the idle cost);
 `--stats` (or Ctrl+Shift+F11) overlays frame times.
 
-## Checked (2026-11-01, the native launcher)
-
-- `--self-test` (the renderer and fonts included, offscreen): ok.
-- Every mode, step, sheet, dialog and demo state as offscreen screenshots at scale 1 and 1.5, `--screen gallery`, and
-  transitions frame by frame (`--frames`: Home's entrance, a sheet sliding in).
-- With the real disc: verified on the Disc step, Setup moved on to Game by itself; a relative `iso=` is found.
-- A full build through the hidden launcher from an empty build folder (`--action build`, Quick): every stage on the
-  timeline, the rolling percentage with Ninja's steps, done in 9 min 10 s with *Play* offered; afterwards Home with
-  *Play* and "Built just now".
-- The real window loop, unshown (`--hidden --quit-after 30`): 67 frames in 30 s (the entrance and doctor's run), 0.4 ms
-  per frame, 0 ms of CPU measured outside them.
-- **Not checked**: the visible window by hand (drag, snap, maximise, DPI moves, a drop from Explorer), Windows 11.
-
-## Checked (2026-10-30)
-
-- `--self-test` in the dev tree and in the release folder (repository, Python - the bundled one there -, doctor's
-  JSON, the disc checks).
-- Disc checks: the USA disc ok, the Liberty City Stories (USA) disc named as such (both by vcs_disc.py and the
-  launcher), a text file, a missing file, a `.chd` name.
-- Release: `release.py --worktree` 1 min (deps cached), the guard refusing a planted disc image, MIPS ELF, generated
-  file and SLUS name. From the zip, extracted into an empty folder: the launcher's first start (Disc step), then
-  `--action build`: every step green, *Play* (see "Numbers"); `--play` started the game (hidden, VCS_DATA_DIR).
-- Update: 0.1.1-test applied over a 0.1.0-test folder: version, a dropped file removed, `build\vcs.ini` and a player's
-  own file kept, the in-use Python files set aside and gone at the next run; a clone refuses (`git_checkout`); the
-  GitHub check answers "no release published yet" (404) for now.
-- Backups on a copy of the card (VCS_DATA_DIR): create, a slot file deleted, restore - files and both times identical.
-- setup_vs.py: status; `install --dry-run` for no Visual Studio, missing clang, old clang (the commands it would run);
-  the bootstrapper downloaded and its signature accepted, a tampered copy refused. **Not run for real** (it installs
-  ~6 GB on the dev machine).
-- rip_disc.py from an image file: a byte-identical copy in 10 s; the LCS image refused after copying. **No DVD drive on
-  the dev machine**: reading `\\.\E:` itself is untested.
-- 2026-10-31, from a player's report ("A tool could not run" at *Configuring the build*, a Python traceback): with
-  Build Tools only, cmake is in Visual Studio's own folders, on the PATH `build_env` makes but not on the launcher's.
-  The checks look on the former, Windows starts a child's program from the latter (CreateProcess ignores the `env=`
-  PATH): FileNotFoundError. `toolchain.resolve` now gives cmake its full path (configure, `cmake --build`, the IOP
-  tests), and a program that can't start is a `fail` (`no_cmake`), not a traceback. Checked with cmake taken off the
-  process PATH: the old code fails like the report, the new one runs. The dev machine never saw it: scoop's cmake is
-  on its PATH.
-- 2026-10-31, CMake and Ninja for any setup (`toolchain.build_tools`, DECISIONS.md): checked on the dev machine with
-  every CMake / Ninja hidden but VS 2019's (CMake 3.20, too old: skipped with its reason; Ninja 1.10.2 taken), the
-  launcher built from an empty build folder with a downloaded CMake 4.4.5; with VS 2019's Ninja hidden too, both
-  downloaded and built; the downloads deleted under a configured tree: set up again with scoop's and built. Failures
-  end in a `fail`, never a traceback: no network (`no_cmake`), a wrong SHA-256 (`download_failed`), a `VCS_CMAKE`
-  that's missing or too old (`no_cmake`). The four Linux archives were downloaded, matched their pins and unpacked;
-  **the Linux search and the downloaded programs running there are untested** (no Linux machine).
-
-## Checked (2026-11-03, the Linux AppImage)
-
-On the dev laptop (Mint 22.3, i7-6600U, HD 520), an AppImage made by `release.py --platform linux --worktree
---allow-new-glibc`:
-- Its own self-test (through FUSE, as a player starts it): the files into a fresh folder, all checks ok. 36 MB, 37 s
-  to make (the Linux `deps/` fetched the first time), 5,316 files / 174 MB inside, no `build/`, `generated/` or disc.
-- The release refuses a launcher that needs glibc 2.38 without `--allow-new-glibc`.
-- **End to end**, a fresh install folder: the files in place (a task in the window, ~3 s), then `--build` with the
-  disc: recompile and a ThinLTO build of the game in **18 min** from the start, nothing downloaded (`deps/`); the
-  generated C++ identical to the clone's (only `recompile_stamp.json` differs). `--play` with its own `VCS_DATA_DIR`:
-  the intro movie (321 pictures, 0 dropped), the attract mode; the launcher returned when the game ended.
-- **Update**: `update.py apply --appimage <0.1.3>` replaced the running 0.1.2 AppImage file; its next start put 8
-  changed files in place (the edited docs, `VERSION`, `RELEASE.json`, and zlib's `zconf.h`, which zlib's configure
-  moves aside) and `--build` took **1.7 s** in all: no recompile, two Ninja steps.
-- The real window: first start shows "Putting the game's files in place" with its progress, then setup at the disc.
-- CI (2026-11-03, manual run 41540234607, Ubuntu 22.04): the launcher built with 22.04's own compiler and the pinned
-  wayland-protocols, needing **glibc 2.35**; self-test and validated screenshots on llvmpipe; the AppImage made
-  (appimagetool without FUSE) and self-tested there. The same AppImage on the dev laptop: checksum, self-test through
-  FUSE on the HD 520, the window - all ok. On real 22.04 doctor chose LLVM's repository for the old clang
-  (`--llvm-repo jammy:20`). Two fixes from CI's first runs: `build.py --launcher` checked the game's packages too, and
-  a fresh checkout had no `build/` for the configure log.
-- Not run: the AppImage on an older distribution's desktop; apt.llvm.org added for real; a download from a real
-  GitHub release (the first is v0.2.0).
-
-## Checked (2026-11-01, Linux)
-
-On the dev laptop (Mint 22.3, XFCE on X11, i7-6600U, HD 520, Mesa 25), the launcher built by `build.py --launcher`:
-- `--self-test`: all ok (`renderer: Vulkan 1.4 (Intel(R) HD Graphics 520 (SKL GT2)), FreeType`).
-- `--screenshot` of Home, the gallery, the setup steps, Settings and Help, with `VCS_LAUNCHER_VK_DEBUG=1`: the same
-  pictures as Windows' (fonts aside: Noto Sans), **0 validation messages**.
-- X11, in a nested Xephyr with xfwm4 driven through XTest: caption drag moves the window exactly, the right edge resizes
-  it exactly, double-click maximises and restores, minimise hides it (`_NET_WM_STATE_HIDDEN`), a click opens Settings,
-  the close button quits. The real window on the desktop: undecorated, centred, class `VCSLauncher`, the icon set.
-- Wayland, in a nested weston (X11 backend inside Xephyr, pixman, lavapipe) driven the same way: move, resize,
-  maximise, close; fixed on the way: un-maximising kept the maximised size (a 0x0 configure now means the floating size).
-  On the desktop's weston (GPU): HD 520, 60 Hz pacing, one draw call.
-- Not checked: GNOME / KDE Wayland by hand, a drop from a file manager, the portal's file dialog clicked for real, the
-  shortcut, `--install-deps` for real (it installs packages), the Windows build (UTF-8 interfaces, the icons) - CI
-  compiles and self-tests it on the next push.
-
 ## Numbers
 
 | | |
@@ -518,21 +430,11 @@ On the dev laptop (Mint 22.3, XFCE on X11, i7-6600U, HD 520, Mesa 25), the launc
 | The release folder after it | 1.13 GB (build/ 0.75, generated/ 0.20, deps/ 0.12, python/ 0.02) |
 | The built game started by `--play` (hidden, a test card) | boots from the disc, the intro movie 321 pictures, 0 dropped |
 
-## Not done / next
+## Not done
 
-- Linux: `rip_disc.py` on Linux; a clipboard (the terminal
-  fallback stands in for *Copy the command*); xdg-foreign for the portal dialog's parent on Wayland; GNOME / KDE checked
-  by hand.
-
-- A run on a PC with nothing installed (Windows Sandbox: no Python, no Git, no Visual Studio) - the real test of
-  setup_vs.py's install path.
-- Code signing: SmartScreen warns about an unknown publisher (README says *More info > Run anyway*). An open-source
-  signing service (SignPath's OSS programme) would remove that.
-- The CI workflow is written, not run (it runs on the next push to GitHub); the first `v*` tag publishes the first
-  release.
-- Linux: the launcher's platform file, a Vulkan backend for its renderer, FreeType for its glyphs, the process /
-  folder layer in `model/`, and a Linux release (an AppImage-style bundle needs a different Python story).
-- The window itself, by a person: dragging, snapping, maximising, moving between monitors of different DPI, dropping
-  an .iso from Explorer, how the motion feels (tests stay hidden). Windows 11's snap layouts flyout and rounded
-  corners are untested (the dev machine is Windows 10).
+- A run on a PC with nothing installed (Windows Sandbox: no Python, no Git, no compiler).
+- Code signing: SmartScreen warns about an unknown publisher (*More info > Run anyway*). An open-source signing service
+  (SignPath's programme) would remove that.
+- Linux: `rip_disc.py`; a clipboard (the terminal stands in for *Copy the command*); xdg-foreign for the portal dialog's
+  parent on Wayland; GNOME and KDE checked by hand.
 - Art from the player's own disc behind Home (read at run time, never shipped): the backdrop has the slot.

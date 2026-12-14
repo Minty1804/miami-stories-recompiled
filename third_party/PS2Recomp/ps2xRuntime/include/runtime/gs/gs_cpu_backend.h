@@ -37,7 +37,7 @@ public:
     // RGBA8 (PS2 values, 0x80 = 1.0), width x height = state.textureWidth x textureHeight.
     void DecodeTexture(const GSDrawState &state, std::vector<uint32_t> &out);
     // [gta-recomp] The same from texels already fetched (raw values as a VRAM read returns them, width x height, row by
-    // row) - docs/FULLY_NATIVE.md step 3c: a texture decoded from the upload that wrote it
+    // row) - docs/NATIVE_RENDERER.md step 3c: a texture decoded from the upload that wrote it
     void DecodeTextureFromTexels(const GSDrawState &state, const std::vector<uint32_t> &texels, std::vector<uint32_t> &out);
     uint64_t ClutHash(const GSTex0Reg &tex0) const;
     // [gta-recomp] Texture packs (gs_hw.h GSHwTexturePack): the bytes PCSX2 hashes for this texture (TEX0Hash) - its

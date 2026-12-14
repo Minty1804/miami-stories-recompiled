@@ -1,4 +1,4 @@
-// VCS disc streaming without the IOP (docs/NATIVE_PORT_ROADMAP.md milestone 6 step 1).
+// VCS disc streaming without the IOP (docs/NATIVE_RENDERER.md milestone 6 step 1).
 #pragma once
 
 #include <cstdint>

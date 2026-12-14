@@ -91,29 +91,19 @@ title bar. Its Build tools step installs the Command Line Tools (`build.py --ins
 | Card creation time | `GetFileAttributesExW` | `statx` | `st_birthtimespec` | The card's directory order |
 | FFmpeg | prebuilt (LGPL) | the distribution's | built from source (movie decoder only) | Nothing to install beyond Apple's tools |
 
-## Work list
+## State
 
-| Step | Status |
-|---|---|
-| Toolchain: Apple clang + ld64, ARM64 CPU level, CMake / Ninja downloads, `--check-deps` / `--install-deps` | done (2026-11-12) |
-| FFmpeg and the shader tools from pinned sources | done |
-| Recompile on macOS; the game builds (`--quick`) | done: 10,386 generated files, unchanged; only our own code needed the SSE include |
-| Runtime: FPCR, thread stacks, exe / data folders, card times, crash handler | done |
-| Bit-exact checks: `PS2X_VU0_VERIFY=1`, `PS2X_HLE_VERIFY=1` (150 s, flyover + intro) | done: VU0 0 differences in millions of runs; HLE setup programs, re-draws, C++ clipper, env pass exact; world fast path 11 within 1 / 14 off of 2.56 M - as Windows' llvm-mingw reference |
-| Metal RHI backend | runs: title, flyover and intro cutscene draw right, 60 fps at a 60 cap on an M1 (~1,500 draws, 28 passes, 1 suspended pass a frame); validation shows no errors |
-| The launcher: Cocoa, Metal, Core Text | done: self-test, screenshots, the window |
-| ThinLTO build (`--opt lto`) with ld64 | done: 3.5 min for the whole game on an M1 (8 cores, 16 GB); plays (intro cutscene: game 4.1 ms a frame) |
-| Picture: Windows D3D11 reference vs macOS Metal (`scenes.py compare`) | Metal's capture made (`build/scenes/mac_metal`: loading, flyover, office cutscene, gameplay with the HUD, the pause map - all right by eye); the compare needs a reference capture from Windows |
-| `--iop-tests` on macOS | done: 0 failures |
-| The facing rule and the whole-unit depth per pixel (2026-11-25, game-internals.md 6v / 6w): Metal's clip space and winding as D3D's | by construction; to check: the bridge sign from (-870, -926) at pitch -4 clean, `PS2X_HW_FACING_BIAS=0` showing the blue patches; the awning building's windows (-1125, -738) whole, `PS2X_HW_PIXEL_Z=0` bitten |
-| The rig on macOS (2026-11-13, M1, window shown, from the user's Fort Baxter card - `build/rig/saves/fortbaxter`, a copy of their Mac save "1 Cleaning House") | controls_check 77 / 77 (after a fix to the check itself, below), hud_check, menu_check 33 / 33, prompts_check, trainer_check 41 / 41, saves.py (save, Load Game, delete, card backup), shakedown, haze_check: all pass. Quick tour (`--every 9 --limit 18`): 15 ok, 2 relocated, 1 falling at (-925, 1175) - the same as Windows (the known spot, PROGRESS.md). controls_check's "mouse pitch at once" assumed the camera at its lowest after its teleport; here it stayed up and the step ran into the game's upper limit (+0.252 for +0.3): the check now puts it at its lowest first. "A gun on a vehicle: the game's limit" read +67.5 deg once in three runs (5 frames after a large turn): timing, passed the other two. Not run yet: regress (needs Windows' baseline), soundcheck, soak, finale_check, cruise |
-| The changes of 2026-11-13 / 14 on macOS (M1, quick build after `--recompile-if-needed`, window shown) | Full screen by default: a fresh copy with no vcs.ini starts full screen at the panel's own pixels (2880x1800), vertical sync on, 59 fps; shown test runs stay a window. MMI fix (issue 80): `VCS_SELFTEST=1` 0 failures - all seven macros through sse2neon, 0 of 64 inputs differ. Light trails: night downtown, the `[gs-hw] motion blur` ghost 33.3 ms behind at 30, 60 and 120 fps (3 / 4 / 7 pictures kept), the same frame rate with `PS2X_HW_BLUR_HISTORY=0`; at 3x scale + 4x MSAA (GPU-bound, ~23 fps) 22.3 against 23.6 fps without the history - the copy is still made each frame though nothing reads it below ~40 fps. Radio (issue 117): stations off the air count 30.0 a second at 60 and 120 fps (109 with `VCS_MUSIC_TIMESTEP=0`). hud_check and menu_check (33 / 33) pass |
-| The changes of 2026-11-14 (sprint camera, particles / effects on the time step, the weaker blur, Reduce Post Processing Effects) on macOS (M1, quick build, window shown) | Builds without a warning or a recompile. `framerate_audit.py --only particles,effects --steps 30,60,144`: exhaust 267 / 273 / 271 ms, rain 1080 a second, PS2 frames, clouds, video flips, dash and lightning rolls the same at all three; explosions 3033 / 3017 / 3007 ms, 91 steps (a first 30 fps run read 3.28 s: the molotovs set off longer explosions near the spot in that run; a second gave 3033 ms). controls_check 78 / 78 twice (the sprint check -0.62 rad); a first run failed the two "in a car, free aim" checks once (drive-by camera mode 32, the camera not following) and stopped on the aim's lost target - not seen again in two runs. At 144 fps at night the blend is FIX 12 from the history; with Reduce Post Processing Effects on FIX 16 from the last frame, back to the history when off; the menu's Effects label shows whole. Found: shown test runs (`VCS_TEST_VISIBLE=1`, how this Mac runs them) rewrote the player's vcs.ini and ran at the player's timing - fixed (`VCS_KEEP_SETTINGS`, `toolchain.test_window`); vcs.ini unchanged byte for byte across controls_check since |
-| ARM memory ordering: a ThreadSanitizer run | done (200 s: boot, flyover, intro): one report - the pause menu reading a guest byte on the main thread (`vcs_frontend.cpp:92`) while the game thread writes it, an intended peek (one byte can't tear; at worst a frame late). Nothing on the render worker / GS stage handoffs. Gameplay not covered (no card) |
-| Performance: `bench.py` | done (ThinLTO, M1, new game - no card): 60 fps at a 60 cap at every spot and on the drive; game thread 3.7-4.5 ms, render worker 2.3-3.6 ms, GS stage 2.1-3.9 ms a frame |
-| `preserve_none` on arm64 | measured, left off: exceptions unwind through it on Darwin, but the game thread was 4.28 ms against 4.05 without (`ps2_guest_cc.h`) |
-| NEON path for `vu1v` | not needed now: `vu1_programs=0` in play (the native draws replace them) |
-| `cruise.py` (stutter), fewer pass suspends | to do (cruise needs a card) |
-| Profiler (Mach thread sampling) | done |
-| Release: `release.py --platform macos` (an ad-hoc signed `VCSLauncher.app` in a disk image, next to a link to Applications - `tools/dmg.py`), `update.py`, a CI job | done here (2026-11-14): the image (45 MB; the zip before it was 66) made, self-tested as a player starts it, mounted and checked (signature, link, layout) and opened in Finder: the two icons side by side, the volume with the launcher's icon. Found on the way: the self-test's `update.py install` wrote `__pycache__` into the bundle and broke its signature - the zip had shipped that way; the launcher now runs the bundle's scripts with `-B`. `update.py apply --zip X.dmg` replaces a bundle in place (not run against a real GitHub release yet); the CI job is written but hasn't run on GitHub |
-| The tools on macOS' own Python (3.9.6, the Command Line Tools') | every tool parses; doctor.py runs |
+Checked on an M1 (8 cores, 16 GB), last on 2026-11-14: the recompile gives the same files, the VU0 and native-draw checks
+are as exact as Windows' (the MMI macros through sse2neon too), Metal's validation is clean, 60 fps at a 60 cap
+everywhere `bench.py` looks (ThinLTO, ~3.5 min to build), and controls, HUD, menu, prompts, trainer, saves, shakedown, haze and
+the quick tour pass. A ThreadSanitizer run of the opening found nothing on the render threads. `preserve_none` is off on
+arm64: measured, no gain (`ps2_guest_cc.h`). There is no macOS download (the user's decision, 2026-11-26): a Mac
+builds from source; `release.py --platform macos` still makes the disk image for local use.
+
+Open:
+
+- **Everything since 2026-11-14** was made and played on Windows only: a build and a drive here. BC7 textures on Metal
+  are written, never run.
+- The picture against D3D11 (`scenes.py compare` with a capture from Windows).
+- The facing rule and the whole-unit depth per pixel (game-internals.md 6v / 6w): the two places LINUX.md names.
+- regress, soundcheck, soak, finale_check, cruise.

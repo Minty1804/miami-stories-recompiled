@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Drive loop (milestone 1 of NATIVE_PORT_ROADMAP.md): put the player in a car and drive it hard around the map to
+"""Drive loop: put the player in a car and drive it hard around the map to
 stress streaming, collision and the renderer at speed.
 
     python tools/drive.py [OUT] [--seconds 120] [--model 211] [--spots all|N,...] [--hour 12]

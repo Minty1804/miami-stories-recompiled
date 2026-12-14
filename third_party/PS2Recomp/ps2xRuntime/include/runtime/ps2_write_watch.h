@@ -1,4 +1,4 @@
-// [gta-recomp] Which 4 KB pages of guest RAM were written, without reading them (docs/FULLY_NATIVE.md step 4): guest RAM
+// [gta-recomp] Which 4 KB pages of guest RAM were written, without reading them (docs/NATIVE_RENDERER.md step 4): guest RAM
 // is allocated with the OS's write watch (Windows MEM_WRITE_WATCH: every write counts - guest code, host threads, the
 // kernel reading a file into it - and costs nothing until asked). fold() takes the pages written since the last fold and
 // bumps their generation; a page whose generation is unchanged holds the bytes it held then. Kept out of ps2_memory.h:

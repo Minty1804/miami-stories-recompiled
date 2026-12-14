@@ -224,11 +224,11 @@ game-internals.md 12c):
   of the shot follows the mouse.
 
 **In the scopes** (sniper rifles, rocket launcher, M16 view, camera, binoculars) the mouse turns the view itself, 1:1,
-with Mouse camera on (zoomed in it turns slower). **Mouse wheel** (Keyboard page, on by default): on foot down is the
-next weapon and up the previous one (R2 / L2, one per notch); in the sniper scope, the camera and binoculars it zooms;
+with Mouse camera on (zoomed in it turns slower). **Mouse wheel** (Keyboard page, on by default): on foot up is the
+next weapon and down the previous one (R2 / L2, one per notch); in the sniper scope, the camera and binoculars it zooms;
 in a vehicle it follows **Mouse wheel in a vehicle** (Keyboard page): **Weapons** (the default) switches between the
-pistols and SMGs you have ammo for, the guns a driver fires (down: next, up: previous; on a motorcycle too, aiming or
-not); **Radio** changes the station (down: next, up: previous - the game's own L1 steps forwards only: a step back is
+pistols and SMGs you have ammo for, the guns a driver fires (up: next, down: previous; on a motorcycle too, aiming or
+not); **Radio** changes the station (up: next, down: previous - the game's own L1 steps forwards only: a step back is
 the station written two back and L1, game-internals.md 12a; nothing happens while the radio plays an announcement, as
 with L1). Aiming from the driver's seat the wheel always switches weapons. It does nothing of this while a control is
 bound to the wheel, or on foot while aiming.
@@ -370,7 +370,7 @@ press (under 0.2 s) picks up or swaps the weapon, held it is the wheel's. Any ke
 moment has it too; a key no action has opens the wheel at once. game-internals.md 12k.
 
 The weapons show their HUD icons and the stations their logos (a texture pack's when it has them); the picture turns grey
-while the wheel is open. **Weapon and radio switching** (Gameplay > Weapon wheel): Wheel, the default - only the wheel:
+while the wheel is open. **Weapon and radio switching** (Game > Weapon wheel): Wheel, the default - only the wheel:
 Next / Previous weapon, Next station and the mouse wheel no longer switch (a gamepad still does, and the mouse wheel still
 picks the drive-by gun); Original - no wheel, the game's keys.
 
@@ -388,7 +388,7 @@ game-internals.md 12h.
 ## Window
 
 Alt+Enter switches between full screen and the window (Display > Window mode; saved in vcs.ini). Enter with Alt
-held is not Cross in the pause menu (nor a binding). Game > **In the background** decides what happens when another window is in front: keep running
+held is not Cross in the pause menu (nor a binding). Display > Screen > **When in the background** decides what happens when another window is in front: keep running
 (as before), mute, or pause.
 
 ## Debug keys
@@ -399,7 +399,7 @@ held is not Cross in the pause menu (nor a binding). Game > **In the background*
 | F12 | (hardware renderer, only with `PS2X_HW_DUMP_KEY=1`: F12 is Steam's and Bandicam's key) list the next frame's draws on stderr and dump its render targets |
 
 ## Test runs without a window
-`python tools/run.py 600 test --hidden` starts the game with no window on the desktop, no sound, and the physical
+`python tools/run.py 600 test --hidden` starts the game with no window on the desktop, its sound on, and the physical
 keyboard / mouse / gamepad ignored (`PS2X_HIDDEN=1`). It listens on 127.0.0.1:47615 (`PS2X_CONTROL_PORT`) for
 `tools/gamectl.py`: `screenshot out.png` (the picture plus the perf overlay, rendered off-screen), `press Return 150`,
 `key W down` / `up` (also `mouseleft`, `mouseright`, `wheelup`, `rshift`, `kpenter`, ...), `perf`, `quit`, and from

@@ -1,16 +1,15 @@
-# What this fork changes, in detail
+# Every feature and change, in detail
 
 This fork's name is **Miami Stories Recompiled** (since 2026-12-09: the README's title, the game's and the launcher's
 windows, the release files; the folders, `vcs.exe`, `vcs.ini` and the save folder `VCSRecomp` kept their names).
 
-Every change against upstream ([gothamor/gta-vcs-recomp](https://github.com/gothamor/gta-vcs-recomp)): what upstream
-does, what this fork does, where the setting is (*Page > Section > Setting* in the F2 menu) and its default. The
+Every change since the port this grew from ([gothamor/gta-vcs-recomp](https://github.com/gothamor/gta-vcs-recomp),
+*upstream* in the tables): what it was like there, what it is here, where the setting is (page > section > setting in the F2 menu) and its default. The
 README has the short list; who made what is in its Credits and in [FORK_IMPORTS.md](FORK_IMPORTS.md). How each change
 works: [game-internals.md](game-internals.md) and [DECISIONS.md](DECISIONS.md).
 
-The changes are kept apart from upstream's code (mostly their own files under `src/game/`) so they move to new upstream
-versions easily.
-<br />
+The project goes its own way since 2026-12-14: what upstream does next is looked at and taken when it is useful, not
+followed (DECISIONS.md).
 
 ## The settings menu (F2)
 
@@ -139,7 +138,7 @@ PCSX2's region (`-r<w>x<h>-`) and mip-level (`-mip<n>`) file names (skipped and 
   and when the game stops renewing it (it could run on for good); the native mesh cache lets go of 1/16 at a time
   instead of a quarter (fewer buffers released in one frame driving into a new area); texture helper threads follow
   the processor (2 - 6); the EE scheduler's checkpoint takes no lock when nothing is due; the card backup before a save
-  is written off the game thread. Each has a switch back (PROGRESS.md's table).
+  is written off the game thread. Each has a switch back ([SWITCHES.md](SWITCHES.md)).
 - Also from NicoWayne95's LCS Recomp v0.3.0 (2026-11-27), the larger ones, re-done on our code: texture pixels go to
   the GS stage by reference instead of three copies, found again without hashing when they come from a recording or a
   shared raster copy, and the items' raster uploads are no longer copied at every kick (~2 MB a frame on the game
@@ -147,7 +146,7 @@ PCSX2's region (`-r<w>x<h>-`) and mip-level (`-mip<n>`) file names (skipped and 
   cost no bookkeeping; vehicles' and props' rigid meshes are built once and shared, with a faster key, a remembered
   code check and a box clip test; car paint's reflection pass is native (both passes through one vertex program, so
   no stripes); zlib calls made before are played back, also in the next session (`<data>/cache/inflate_cache.bin`:
-  ~40 - 50 ms off a launch's ~80 ms of inflate, and areas streamed again in a session). Each has a switch back and a verify mode (PROGRESS.md's table; FORK_IMPORTS rows 62 - 66).
+  ~40 - 50 ms off a launch's ~80 ms of inflate, and areas streamed again in a session). Each has a switch back and a verify mode ([SWITCHES.md](SWITCHES.md); FORK_IMPORTS rows 62 - 66).
 
 ## Mods
 

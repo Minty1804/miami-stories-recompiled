@@ -6,21 +6,19 @@ detailed knowledge lives in `docs/`:
 | Doc | What's in it |
 |---|---|
 | [docs/game-internals.md](docs/game-internals.md) | Everything known about how the game works inside: code map, boot, camera, renderer, VU1 pipeline, 2D, streaming, sound, memory card - with addresses and how each fact was found |
-| [docs/NATIVE_PORT_ROADMAP.md](docs/NATIVE_PORT_ROADMAP.md) | The plan to completion (milestones 1-8) and what "done" means |
-| [docs/PROGRESS.md](docs/PROGRESS.md) | Status per area, open bugs, and the table of debug switches (`PS2X_*`, `VCS_*`) |
+| [docs/PROGRESS.md](docs/PROGRESS.md) | What works, the open bugs, what is not done and not checked |
+| [docs/SWITCHES.md](docs/SWITCHES.md) | Every debug switch (`PS2X_*`, `VCS_*`) and test command, by subject |
 | [docs/DECISIONS.md](docs/DECISIONS.md) | Why things are the way they are; the user's decisions |
 | [docs/PS2RECOMP_PATCHES.md](docs/PS2RECOMP_PATCHES.md) | Every change to the vendored PS2Recomp runtime, with the reason |
 | [docs/NATIVE_RENDERER.md](docs/NATIVE_RENDERER.md) | The D3D11 renderer: layers, stages, HLE method |
-| [docs/SETTINGS_MENU_WIDESCREEN.md](docs/SETTINGS_MENU_WIDESCREEN.md) | Settings registry / menu, Hor+ widescreen |
-| [docs/FULLY_NATIVE.md](docs/FULLY_NATIVE.md) | The steps left until a normal frame is fully native, with their status - the working list |
+| [docs/SETTINGS_MENU_WIDESCREEN.md](docs/SETTINGS_MENU_WIDESCREEN.md) | Settings registry, the F2 menu (pages, behaviour, look), Hor+ widescreen |
 | [docs/PERFORMANCE.md](docs/PERFORMANCE.md) | Frame rate well past 100 fps everywhere: how it is measured, what was done (numbers), what is next |
-| [docs/RSL_SUBMISSION.md](docs/RSL_SUBMISSION.md) | Plan: render submission at the RSL level (milestone 7) - draws from the game's render calls instead of DMA packets |
 | [docs/DISC.md](docs/DISC.md), [docs/CONTROLS.md](docs/CONTROLS.md) | Disc layout; keyboard / gamepad mapping |
 | [docs/TRAINER.md](docs/TRAINER.md) | The trainer (F5): what it does, how (the game's script commands), its check |
 | [docs/LINUX.md](docs/LINUX.md) | The Linux build: packages, flags, the Vulkan backend, what differs from Windows, the work list |
 | [docs/MACOS.md](docs/MACOS.md) | The macOS build (Apple Silicon): Apple's tools only, the Metal backend, sse2neon, what differs, the work list |
 | [docs/LAUNCHER.md](docs/LAUNCHER.md) | The launcher and releases: what a release holds, the player's flow, the tools behind each button, the `@vcs` events, what was checked |
-| [docs/FORK.md](docs/FORK.md) | This fork: every change against upstream, its setting and default (the README has the short list) |
+| [docs/FORK.md](docs/FORK.md) | Every feature and change, its setting and default (the README has the short list) |
 | [docs/FORK_IMPORTS.md](docs/FORK_IMPORTS.md) | This fork: what other forks have, what was taken from them (done / open / later), with their authors |
 | [docs/mods/](docs/mods) | This fork: the GPS route and the quick save in detail (the game's structures they use, what was checked) |
 | [docs/MODS.md](docs/MODS.md) | This fork: the mod loader (`modloader/`, modloader.ini), game files from mods, PC car and weapon mods converted (willzmkv's) |
@@ -42,8 +40,8 @@ choices).
   to `build/analysis/` (ignored). Function maps (names + addresses) and docs describing behaviour are
   fine.
 - Authentic by default; every enhancement is an option (settings registry, `src/settings`). A plain fix nobody would
-  turn off (the smooth sky, far fences, ...) is always on, with an environment switch back for comparing (PROGRESS.md's
-  switch table). The F2 menu's pages and sections are ordered by `settings::setLayout` in `src/main.cpp`.
+  turn off (the smooth sky, far fences, ...) is always on, with an environment switch back for comparing
+  (SWITCHES.md). The F2 menu's pages and sections are ordered by `settings::setLayout` in `src/main.cpp`.
 
 ## Layout
 
@@ -78,6 +76,7 @@ python tools/cruise.py run [OUT] [ENV=VAL]   # stutter rig: the car along a fixe
                                              # --hour H: the clock at the start (12; 22 streams the night's lit windows)
 python tools/quickcheck.py [--run] [--budget MIN]  # the checks a change needs, from the files it touched, with their cost
                                              # first (--files / --base REF / --since H; --full: the whole suite)
+python tools/docs_check.py                   # the documents against the code: links, files, tools, switches, settings
 python tools/clean.py [--apply] [--keep-days 7]   # delete test output in build/ (lists first; builds, saves, baselines kept)
 python tools/build.py --launcher             # the launcher (VCSLauncher(.exe) in the root; no disc, ~20 s the first time)
 python3 tools/build.py --install-deps        # Linux: the missing packages through pkexec (what the launcher's button runs)
@@ -232,7 +231,7 @@ commit, then tag - only when the user asks for a release.
    (shared helpers in `tools/toolchain.py`) instead of adding shell scripts.
 7. **Runtime changes** in `third_party/PS2Recomp` get a `[gta-recomp]` marker and a row in
    PS2RECOMP_PATCHES.md.
-8. **Commit** at every milestone / major change, with a message that says why. End commit messages
+8. **Commit** at every major change, with a message that says why. End commit messages
    with the attribution line the environment asks for.
 
 ## Recognising old problems
@@ -278,6 +277,8 @@ commit, then tag - only when the user asks for a release.
   game streams the same model in at another address, so such keys never stop coming. The RSL recordings were one
   (bounded since 2026-11-10, `VCS_RSL_RECORDINGS_MB`); `VCS_RSL_WORLD_LOG=1` prints what they hold, `tools/memcheck.py`
   is the check (PERFORMANCE.md 31).
+- Vic standing still for good, only his idle animation moving: a state with no animation to end it (0x2E "getting up"
+  after a weapon change in the middle of it; fixed in the wheel, game-internals.md 12k). `rig.py player` shows the state.
 - First things to grep in a log: `[ee] thread N -> dormant`, `[guest-branch:unlisted-resume]`.
 
 ## Working style for long autonomous runs
@@ -290,11 +291,15 @@ commit, then tag - only when the user asks for a release.
 - **Credit everyone** (the user's rule, 2026-11-18): work taken from another fork, PR, mod or library keeps its author
   on the commit (`--author`, or Co-Authored-By when we change it a lot) and gets a line in the fork README's
   **Credits** section and in docs/FORK_IMPORTS.md, in the same change.
-- Follow docs/NATIVE_PORT_ROADMAP.md milestone by milestone without pausing for routine decisions;
-  record decisions in DECISIONS.md and progress / numbers in PROGRESS.md.
+- Don't pause for routine decisions; record decisions in DECISIONS.md, open bugs and unchecked things in PROGRESS.md (and
+  take them out when they are done), speed numbers in PERFORMANCE.md, what the player gets in FORK.md.
+- **Documents describe the present** (the user's rule, 2026-12-14): no plans or diaries left behind when the work is done,
+  an entry that another one replaces is deleted. Staying close to upstream no longer matters: change, move or delete
+  its code and documents as this project needs. `python tools/docs_check.py` after touching documents, switches or
+  settings.
 - Measure before and after anything on the hot path (perf lines from `gamectl.py perf`, scenes'
   `perf_*.txt`); keep the numbers in the docs.
-- Keep the regression rig (milestone 1) green; add a check when you fix a bug so it stays fixed.
+- Keep the regression rig (`tools/regress.py`) green; add a check when you fix a bug so it stays fixed.
 - **Checks in proportion** (the user's rule, 2026-11-24, after ~5 hours of checks for one batch of imports): every
   check plays the game in real time, one after another, so a run costs minutes to an hour. Per change, short and to
   the point (said again 2026-11-27, after ~1 h of checks for five small imports): `tools/quickcheck.py`'s list for the

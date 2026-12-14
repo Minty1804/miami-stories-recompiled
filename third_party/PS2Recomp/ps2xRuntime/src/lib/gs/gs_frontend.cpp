@@ -1402,7 +1402,7 @@ bool GS::submitPackedKick(const uint8_t *data, uint32_t sizeBytes) // [gta-recom
         }
     }
     // A+D: PRIM, then vertices as register writes - RGBAQ / ST / UV, then XYZ2 (kick) or XYZ3 (no kick); the game's own
-    // full-screen effect strips (PATH2). Any other register: the front end takes the packet. FULLY_NATIVE.md 5e
+    // full-screen effect strips (PATH2). Any other register: the front end takes the packet. NATIVE_RENDERER.md 5e
     // (2026-10-26): also a run with no PRIM of its own - the reflection map's copies into FBP 420 and the sky's self-copy
     // send PRIM with their state in an earlier packet - drawn with the current PRIM; the vertices already in the queue
     // (a strip / fan the earlier packet began) go first, without a kick of their own, as the front end has them.

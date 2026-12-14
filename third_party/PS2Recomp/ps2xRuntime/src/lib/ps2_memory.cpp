@@ -24,7 +24,7 @@
 
 namespace
 {
-    // [gta-recomp] PS2X_CHAIN_CENSUS=1: what a frame's VIF1 chain is made of (docs/RSL_SUBMISSION.md phase 0) - every
+    // [gta-recomp] PS2X_CHAIN_CENSUS=1: what a frame's VIF1 chain is made of (docs/NATIVE_RENDERER.md phase 0) - every
     // tag by the RAM region it sits in, its id and the region its data comes from, counted (tags, quadwords) and
     // reported per chain every 5 s. The regions are VCS's (game-internals.md 6a / 6b / 6i).
     bool chainCensus()
@@ -414,7 +414,7 @@ namespace
 {
     // [gta-recomp] Where VIF command boundaries fall in a copied chain (lengths only: the interpreter's rules), so a MARK is
     // only put where the interpreter will run it - not inside a command's data. VCS has VIF commands whose data runs on
-    // across a DMA tag: a DIRECT ending one tag's payload carries on into the CALLed packet after it (FULLY_NATIVE.md step 4).
+    // across a DMA tag: a DIRECT ending one tag's payload carries on into the CALLed packet after it (NATIVE_RENDERER.md step 4).
     struct VifBoundaries
     {
         uint32_t remain = 0;     // data bytes the current command is still owed

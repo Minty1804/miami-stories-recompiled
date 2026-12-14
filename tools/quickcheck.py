@@ -34,7 +34,7 @@ CHECKS = {
     "prompts": (["tools/prompts_check.py"], 45, "button prompt glyphs per device, help text, Original unchanged"),
     "mods": (["tools/mods_check.py", "--pack", "build/textures/SLUS-21590"], 80, "mod loader: modloader.ini, priorities, live switch"),
     "menu": (["tools/menu_check.py"], 110, "pause menu: keys, mouse, sliders, map drag"),
-    "pcscheme": (["tools/pc_scheme_check.py"], 115, "keyboard PC scheme by situation (6 known failures: PROGRESS Phase 5)"),
+    "pcscheme": (["tools/pc_scheme_check.py"], 115, "keyboard PC scheme by situation (6 known failures: PROGRESS.md 'Open bugs')"),
     "gamefiles": (["tools/gamefiles_check.py"], 125, "game files from a mod: model entries, a larger one, a GXT"),
     "csped": (["tools/csped_check.py"], 330, "Vic and six story characters with / without the cutscene models (pictures)"),
     "trainer": (["tools/trainer_check.py"], 140, "every trainer feature in the game's memory (free camera: known failure)"),

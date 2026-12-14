@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Mission smoke test (milestone 1 of NATIVE_PORT_ROADMAP.md): start each mission with the game's own loader and
+"""Mission smoke test: start each mission with the game's own loader and
 watch it for a while.
 
     python tools/missions.py [OUT] [--only 45,46] [--from N] [--seconds 45] [--port 47620] [--save DIR]

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Automation rig client (docs/NATIVE_PORT_ROADMAP.md milestone 1; src/debug/rig.cpp is the game side).
+"""Automation rig client (src/debug/rig.cpp is the game side).
 
     python tools/rig.py start [--save DIR] [--seconds N] [--name NAME]   launch with the control channel
     python tools/rig.py peek ADDR [BYTES] | peekf ADDR [COUNT] | poke ADDR HEX | pokef ADDR F...

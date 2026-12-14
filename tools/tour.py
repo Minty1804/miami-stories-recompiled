@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""World tour: teleport over a grid covering the map and check every point (milestone 1 of NATIVE_PORT_ROADMAP.md).
+"""World tour: teleport over a grid covering the map and check every point.
 
     python tools/tour.py [OUT] [--step 250] [--settle 2.5] [--hour 12] [--save DIR] [--limit N] [--every K]
 

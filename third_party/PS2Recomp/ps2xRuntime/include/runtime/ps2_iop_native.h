@@ -1,4 +1,4 @@
-// [gta-recomp] Native IOP services (docs/NATIVE_PORT_ROADMAP.md milestone 6). A game can serve SIF RPC servers on
+// [gta-recomp] Native IOP services (docs/NATIVE_RENDERER.md milestone 6). A game can serve SIF RPC servers on
 // the host instead of through IRX code on the emulated IOP, keep its own IOP-side time (e.g. a native SPU2), and -
 // once nothing needs it - run without the emulated IOP. The emulated IOP stays the reference: everything here is
 // opt-in and the default path is unchanged.

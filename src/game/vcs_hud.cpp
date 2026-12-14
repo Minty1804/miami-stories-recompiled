@@ -1,4 +1,4 @@
-// VCS 2D at the RenderWare level (docs/NATIVE_PORT_ROADMAP.md milestone 3 step 2): the HUD, text, radar and menus as
+// VCS 2D at the RenderWare level (docs/NATIVE_RENDERER.md milestone 3 step 2): the HUD, text, radar and menus as
 // the game hands them to RenderWare's Im2D, before they become GS packets. See docs/game-internals.md 6f.
 //
 // Im2D (FUN_002fbe08 / FUN_002fbe68) takes 16-byte vertices: u, v (u16 fractions), RGBA (bytes), x, y (s16 pixels in

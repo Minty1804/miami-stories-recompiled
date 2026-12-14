@@ -98,7 +98,7 @@ built:
    modding tools for the PS2 / PSP versions would then work.
 2. **PC `.dff` / `.txd` themselves** (T9, research): either converted to VCS's formats ahead of time (RW 3 clump ->
    RSL structures with PS2 strips and VU1 data, TXD -> XTX), or loaded on the host and drawn by the native renderer in
-   place of a model the game submits (needs draws at the RSL level: docs/RSL_SUBMISSION.md, milestone 7). Either is a
+   place of a model the game submits (through the RSL items: NATIVE_RENDERER.md). Either is a
    project of its own; the texture half is already possible today as a texture pack (textures are matched by content,
    not by file).
 
@@ -142,7 +142,7 @@ built:
     result goes through T1c's game files as `<car>.mdl`, and the game's own paths draw it (the CHEETAH-as-ADMIRAL swap
     shows the game takes another `ldm`). **Chosen**: self-contained, the game's own paths, and T1c already carries it.
   - (b) load the `.dff` on the host and draw it in place of the model's atomics: no PS2 limits, but it needs draws at
-    the RSL level (docs/RSL_SUBMISSION.md) and the vehicle code's frame logic mirrored. Kept as the alternative.
+    the RSL level (NATIVE_RENDERER.md) and the vehicle code's frame logic mirrored. Kept as the alternative.
 - **Route (a) done** for cars: below.
 
 ### PC VC cars in VCS: `tools/dff2mdl.py` and `tools/txd2xtx.py` (T9, 2026-11-03)

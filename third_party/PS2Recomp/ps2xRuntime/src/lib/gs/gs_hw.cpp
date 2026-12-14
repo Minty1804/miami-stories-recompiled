@@ -3889,7 +3889,7 @@ namespace
         bool recordPacked(const GSDrawState &state, const GSVertex *vertices, const uint8_t *kick, uint32_t count)
         {
             const uint8_t type = state.prim.type;
-            const bool lines = type == GS_PRIM_LINE || type == GS_PRIM_LINESTRIP; // [gta-recomp] Im2D's lines (FULLY_NATIVE.md 5e)
+            const bool lines = type == GS_PRIM_LINE || type == GS_PRIM_LINESTRIP; // [gta-recomp] Im2D's lines (NATIVE_RENDERER.md 5e)
             if (type != GS_PRIM_TRIANGLE && type != GS_PRIM_TRISTRIP && type != GS_PRIM_TRIFAN && !lines)
                 return false;
             GSPrimitiveBatch batch{};
@@ -4893,7 +4893,7 @@ namespace
             ++m_texStateVersion;
         }
 
-        // [gta-recomp] docs/FULLY_NATIVE.md step 3c: a texture decoded on a cache miss from the queued upload that wrote it,
+        // [gta-recomp] docs/NATIVE_RENDERER.md step 3c: a texture decoded on a cache miss from the queued upload that wrote it,
         // not from CPU VRAM. Each texel is read at its own VRAM address (GSMem::PixelBits) out of the upload's pixels at
         // theirs - the GS's own relation between the two formats, so a T8 texture the game sent as CT32 decodes too -
         // then converted as DecodeTexture does (CLUT / TEXA). Used when one queued upload is the latest writer of every
@@ -5049,7 +5049,7 @@ namespace
             return true;
         }
 
-        // [gta-recomp] docs/FULLY_NATIVE.md step 3: a CLUT load reads its palette from the queued upload that wrote it - the
+        // [gta-recomp] docs/NATIVE_RENDERER.md step 3: a CLUT load reads its palette from the queued upload that wrote it - the
         // linear rectangle the game sent - instead of writing that upload (and every queued upload overlapping it) into
         // CPU VRAM to read it back. VCS uploads each texture's CLUT with the texture on every bind, so this was ~80% of
         // the swizzled VRAM writes while driving. Used when one queued whole upload at the CLUT's base, in its format,

@@ -1,362 +1,142 @@
-# Native renderer plan (D3D11)
+# How a frame is drawn
 
-Status: **approved** (2026-10-22). Stages 0-6 done (world, skinned and rigid lit models native); stage 7 left
-deliberately on the VU1 (small: see there); stage 8 partly (internal resolution works with native draws and can be
-set in vcs.ini; widescreen, MSAA and anisotropic filtering are not done - reasons in stage 8).
+The game draws through its own code (Rockstar Leeds' RSL layer over the PS2's DMA, VU1 and GS). In a normal frame we
+take those draws at the game's render calls and at its packets and draw them natively on the GPU: no emulated GS draw,
+VU1 program or IOP code runs (`gs_draws` and `vu1_programs` 0 in the perf line). The emulated path - VIF1, VU1, the GS
+front end - is kept complete, as the fallback for anything not recognised and as the reference to check against.
 
-Overall, VU path (stage 3) -> native (stage 6), reference script, i7-7700K / GTX 1080 Ti:
+What the game itself does (structures, addresses, packets) is in game-internals.md 6; the numbers in PERFORMANCE.md;
+every switch named here in SWITCHES.md.
 
-| phase | game fps | render submit ms/frame |
-|---|---|---|
-| flyover 10-44 s | 18.2 -> 28.3 | 36.7 -> 12.1 |
-| cutscene 55-86 s | 18.8 -> 30.0 (cap) | 38.1 -> 11.4 |
-| gameplay 100-125 s | 29.9 -> 29.9 (cap) | 10.6 -> 5.3 |
-
-Goal: get from today's emulated GS (raylib + OpenGL 3.3) to a native renderer that
-draws the game's models directly, on D3D11, as fast as possible. Windows only for
-now, but nothing Windows- or D3D-specific may leak outside two small directories so
-macOS (Metal) and Linux (Vulkan) can be added later.
-
-Non-goals for this plan: macOS/Linux backends, movies, a new frontend/UI. (Linux got its Vulkan backend later, below:
-"Vulkan backend"; docs/LINUX.md.)
-
-## Why (where the frame goes today)
-
-Title flyover, i7-7700K, `PS2X_GS=hw` (see PROGRESS.md, performance table):
-
-| part | ms / frame |
-|---|---|
-| render submit: VIF1 unpack, compiled VU1, GS recording | ~34 |
-| game code (EE) | ~15 |
-| OpenGL execution (main thread) | ~2.5 |
-
-- Swapping OpenGL for D3D11 alone moves the 2.5 ms, not the 34 ms. It is worth doing
-  (tooling, driver stability, presentation control, a base for the native path), but
-  it is not the speed-up.
-- The speed-up is skipping VIF/VU1/GS for model draws: decode the game's prebuilt
-  model packets once into GPU buffers and draw them natively (stages 4+).
-- The emulated GS path stays forever as the fallback for anything not converted
-  (HUD, post effects, loading screens) and as the reference to compare against.
-
-## Target architecture
+## The layers
 
 ```
  runtime (third_party/PS2Recomp/ps2xRuntime)       game-specific (src/game)
-   EE / VIF / VU1 / GS frontend  ──────────────┐     HLE packet handlers
+   EE / VIF / VU1 / GS front end ──────────────┐     native handlers, RSL items
                                                ▼            │
- src/render      GS HW backend: recorder (game thread) ◄────┘ native draw cmds
-                 executor (main thread, API-agnostic, talks only to rhi::)
+ gs_hw.cpp       recorder (render worker, GS stage) ◄───────┘ native draws
+                 executor (main thread; talks only to rhi::)
                                                │
- src/rhi         rhi.h (interface)  ── rhi_d3d11/ (only place with d3d11.h)
+ src/rhi         rhi.h  ──  d3d11/  d3d12/  vulkan/  metal/  null/
                                                │
- src/platform    platform.h (window, events, input, audio, time)
-                 platform_sdl3/ (SDL3; only place with SDL / windows.h)
+ src/platform    platform.h  ──  SDL3 (window, events, input, audio, time)
 ```
 
-Rules:
-- `windows.h`, `d3d11.h`, `dxgi*.h` only under `src/rhi/rhi_d3d11/` and
-  `src/platform/`. SDL headers only under `src/platform/`. Everything else includes
-  `rhi.h` / `platform.h`. (This also ends the raylib/`windows.h` name clashes.)
-- Shaders are written in HLSL (SM 5.0), compiled at build time to bytecode headers
-  (`fxc`/`dxc`). Later ports cross-compile the same source (Slang or
-  DXC -> SPIR-V -> SPIRV-Cross for MSL); keep shaders free of D3D-only intrinsics
-  where a portable form exists.
-- The runtime reaches the platform and RHI through the host-backend seam it already
-  has (`ps2_host_backend.h`); raylib is removed from it. Patches go in
-  PS2RECOMP_PATCHES.md as usual. (Upstream's Vita build stops building; we don't
-  ship it.)
+- Only `src/rhi/<backend>/` sees a graphics API, only `src/platform/` sees SDL and the OS's window headers. Everything
+  else includes `rhi.h` / `platform.h`.
+- Shaders are one HLSL source (`src/render/shaders/`), translated at build time: DXBC for D3D11 and D3D12
+  (`tools/hlsl_dxbc.py`), SPIR-V for Vulkan (`tools/hlsl_spirv.py`), MSL for Metal (`tools/hlsl_msl.py`).
+- **The RHI is our own and thin**: GS emulation needs render-target aliasing, copies between parts of targets and
+  readbacks, which the existing libraries handle poorly or not at all. Immutable pipelines (shaders, blend, depth,
+  raster state) cached by key, explicit passes, copies, readback, a swapchain. Dual-source blending is required (the
+  GS's blend equations).
+- **SDL3** for the window, input and audio; not its GPU API.
+- GS details the executor keeps: render targets hold the PS2's rows top-down; a flat primitive has its last vertex's
+  colour; a draw that samples its own target reads a copy; the game clears Z by drawing colour strips into the depth
+  buffer's memory (drawn as a depth fill); VU arithmetic rounds toward zero.
 
-### Platform layer: SDL3
+## The 3D draws: RSL items
 
-- Window (resizable, fullscreen, hidden for `--hidden` runs), event pump, keyboard,
-  mouse, gamepads (SDL's controller database, better than raylib's), audio stream,
-  high-resolution timer.
-- Dear ImGui through `imgui_impl_sdl3` + the RHI's ImGui renderer (`imgui_impl_dx11`
-  on Windows). The F3 perf overlay moves from raylib `DrawText` to ImGui.
-- Not SDL3's GPU API: it has no D3D11 backend.
+RSL keeps its state in memory and flushes it at each draw (game-internals.md 6i). The draw functions are replaced
+(`src/game/vcs_rsl_native.cpp`, `vcs_rsl_world.cpp`): `FUN_002F7EB0` world geometry, `FUN_002F7D58` / `FUN_002F80A0`
+model instances, `FUN_002F8250` immediate geometry (Im3D), `FUN_002FB690` 2D (Im2D).
 
-### RHI: our own, thin
+- **Items.** A draw writes no packet. Its state flush, GS registers and model become an **item**; the packet buffer
+  gets one 16-byte CNT that holds the draw's place in the chain (VIFcodes MARK `0x8000 + index` and a NOP with `0xD4`
+  and the frame's number: a tag from another frame is counted, not drawn). The render worker runs the item when it
+  reaches the tag, so 3D, 2D and effects keep their order.
+- **Recordings.** A model's packet runs through the VIF interpreter once while a recorder notes what each UNPACK wrote
+  (only the fields it wrote), each MSCAL, the GS data, VU1 code uploads as raw ops, and the native handler's mesh.
+  Later frames replay that. A recording belongs to the packet's content, not to its address; a packet that keeps
+  changing goes through the interpreter for a while and is then tried again.
+- **Unchanged data is not copied.** Guest RAM is allocated with the OS's write watch; at each chain kick the written
+  pages are folded into per-page generations. A block whose pages are unchanged since a copy the worker confirmed is
+  skipped; one that changed is copied at the kick.
+- **The recordings' memory** is limited (`VCS_RSL_RECORDINGS_MB`, 256; the least recently used go first): the game
+  streams the same model in at ever new addresses (PERFORMANCE.md 31). The worker withdraws a confirmation before it
+  drops a recording, and frees it only once no chain in flight can need it.
+- **State, uploads, the rest.** State setters become items without a model; a texture upload (`FUN_003298D8`) a
+  reference to the raster, copied at the kick; Im2D, Im3D and the other packet writers write their packets and are
+  **captured** at the next hook point: the region they wrote is cut at its CALLs and becomes items in place. What lies
+  between two hook points is taken the same way (gaps), around any tag that has to stay (runs).
+- What is left in the chain per frame: the items' tags, the root lists' fixed tags and two or three packets.
 
-Own interface rather than bgfx / sokol_gfx / Diligent: GS emulation needs
-render-target aliasing, sub-rectangle copies between targets, and texture readbacks,
-which those libraries handle poorly or not at all. The interface stays small
-(a few hundred lines) and shaped so it maps to Metal and Vulkan later:
+Rules learnt here, all needed:
 
-- Resources: buffers (vertex, index, constant; immutable / dynamic per frame),
-  2D textures (sampled, render target, depth), samplers.
-- Pipelines: immutable objects combining shaders + blend + depth/stencil + raster
-  state, created from a hashable key and cached (D3D11 state objects underneath).
-  GS state (blend ABCD/FIX, ZTST, ATST, colour mask...) maps to a key.
-- Explicit render passes: begin(colour target, depth target, load/clear ops),
-  draws, end. D3D11 doesn't need them, Metal/Vulkan do; designing them in now is free.
-- Copies: texture region -> texture region, buffer uploads, texture readback
-  (staging, async with a fence/query, sync variant for screenshots and dumps).
-- Swapchain: DXGI flip model (`FLIP_DISCARD`), vsync on/off, tearing when allowed,
-  resize, exclusive-less fullscreen. Frame latency waitable object.
-- Debug: D3D11 debug layer behind an env var, object names, PIX/RenderDoc markers.
-- Features we rely on, checked against D3D11 FL 11_0: dual-source blending
-  (the HW backend uses `SRC1_ALPHA`), 32F depth, R8G8B8A8 targets, point/line lists
-  (GS points/lines are 1 px, no point size needed).
+- **No items while the game fills a cache** of packets (`FUN_00240ED8` a sector, `FUN_002409C8` a material): it sends
+  the copy again on later frames, and an item's tag would come back without its item.
+- **Nothing is read from guest RAM after the kick**: the worker draws a frame while the game builds the next one and may
+  already have streamed something else in there.
+- A draw is told apart from the code around it by its return address, not by stack depth alone.
+- The packet buffer's cursor is never moved back over a gap: a caller may still hold it.
 
-## Stages
+## The VU1 programs
 
-Each stage ends with the game fully playable and a commit; nothing is a big-bang
-switch. Sizes are relative (S < M < L < XL).
+At every VU1 program start (MSCAL) a handler may draw what the program would and skip it (`ps2hle::setMscalHooks`,
+`src/game/vcs_hle_world.cpp`); the VU memory at that moment holds all a draw needs. The world, skinned and rigid lit
+models, the environment pass, sprites and shines (program 0x02c0) and the set-up programs are all reproduced, the
+clipper too (`vcs_vu_clipper.cpp`). Static vertices are cached on the GPU by content; transform, snapping, fog and
+lighting run in the vertex shader (`vs_world`, `vs_lit`), skinning on the CPU. game-internals.md 6d - 6h.
 
-### Stage 0 - Baselines (S) - done 2026-10-22
+## Textures and render targets
 
-- `python tools/scenes.py capture OUT` runs the game from an empty memory card
-  (`VCS_DATA_DIR`) along a fixed script driven over the control channel: loading
-  screen, three flyover shots, intro cutscene, gameplay with HUD after skipping the
-  cutscene (Cross), the pause map, gameplay again. It saves screenshots, the perf
-  overlay numbers per phase and a whole-run perf CSV (`PS2X_PERF_LOG`).
-- `python tools/scenes.py compare REF NEW` reports per-scene mean difference and
-  writes diff images. Static scenes (loading, pause map) must match (tolerance 2.0);
-  two runs of the same build match exactly (0.00). Moving scenes drift with timing
-  between runs (up to ~15 mean on the flyover road shot) and only fail when black
-  or missing.
-- `python tools/scenes.py explore OUT --every N --press T:KEY,...` was used to find
-  the timeline (screenshots every N s plus a contact sheet).
-- References live in `build/scenes/` (game imagery, never committed). Baseline
-  before stage 1: `build/scenes/base_raylib_a` (raylib + GL, `PS2X_GS=hw`).
-  Flyover 10-44 s: 17.9 game fps, render submit 37.5 ms, game 14.5 ms, GL execute
-  3.2 ms per frame, host 59.6 fps; gameplay: ~29-30 game fps, render ~16.5 ms.
-- `PS2X_HW_DUMP` render-target dumps were left out of the script: the frame number
-  they key on drifts between runs; use them by hand when a scene differs.
+Render targets live on the GPU (`m_rts`, found by their GS address). Textures take nothing from emulated GS memory in a
+normal frame:
 
-### Stage 1 - SDL3 platform layer, raylib removed, still OpenGL (M) - done 2026-10-22
+- An upload is queued, not written into GS memory. Palettes (`LoadClutFromRect`) and textures (`decodeFromQueuedUpload`:
+  the same swizzle tables, so a texture read in another format than it was sent in decodes as on the GS) come from
+  the queued data. Only the loading screens' art, which arrives in pieces, still goes through GS memory.
+- A texture is named by the game's raster (`gsHwSetUploadSource`, `gsHwTextureForRaster`), so texture packs and mods can
+  find it whatever slot it is in.
+- The game names its targets (`gsHwSetTargetRole`, `src/game/vcs_display.cpp`): FBP 140 the drawn frame, 0 the shown
+  picture, 280 Z, 420 the reflection map (128 wide) and the bloom, 452 bloom, 384 the trails. The radar has none: it is
+  drawn straight into the HUD layer.
 
-- SDL3 window with a GL 3.3 context; the HW backend's GL executor keeps working
-  unchanged. The final present becomes a small GL blit (temporary, deleted in stage 3).
-- Port the raylib call sites: `Kernel/Stubs/Pad.cpp` (input, ~46 calls),
-  `ps2_runtime.cpp` (window, loop, present, ~20), `ps2_perf.cpp` (overlay, ~12),
-  `ps2_audio_out.cpp` (audio stream), `ps2_debug_panel.cpp` (rlImGui ->
-  imgui_impl_sdl3/opengl3), `ps2_control.cpp` (key names, screenshot).
-- Control channel keeps working: screenshots, injected keys, `--hidden`.
-- paraLLEl-GS (`PS2X_GS=gpu`): keep the readback path only; drop its Vulkan
-  window present (`gs_vulkan_present`), which is built on raylib's GLFW window.
-- Done when: raylib and rlImGui are gone from the build, stage 0 captures match,
-  audio/input/saves behave as before.
+## Checking against the emulated path
 
-Result:
-- `src/platform/`: `platform.h` (window, events, keyboard / mouse / gamepad snapshot
-  readable from any thread, audio pull callback, 60/s frame pacing, Dear ImGui frame,
-  PNG writer), `platform_sdl3.cpp` (SDL 3.4.18, static, FetchContent),
-  `gl_present.{h,cpp}` (the stage 1 GL stopgap: letterboxed frame quad, textures,
-  off-screen capture). The runtime gets it through `PS2X_HOST_PLATFORM_TARGET`.
-- Scene captures vs the raylib baseline: static scenes 0.03 (loading) and 0.17
-  (pause map: the REC marker's font); moving scenes show the same pictures a second
-  or two apart. Flyover 10-44 s: 17.9 game fps, render 37.4 ms, GL 3.2 ms, host
-  59.9 fps - unchanged. Audio: 0-2 underruns per run, as before.
-- Behaviour changes: Escape no longer closes the window (raylib's default exit key);
-  L2 / R2 on a gamepad trigger at 30% travel (raylib needed ~65%); screenshots scale
-  the overlay instead of laying it out again; window size still 640x448, screenshots
-  at least 960x672 (bigger windows give bigger, letterboxed shots).
-- The paraLLEl-GS Vulkan window present (`gs_vulkan_present.h`) was never
-  implemented in this tree, so nothing had to be dropped: `PS2X_GS=gpu` reads frames
-  back as before (still not to be run on the GTX 1080 Ti, TDR).
+Every native step has a switch back and a mode that runs both and compares: `PS2X_HLE=0` / `PS2X_HLE_VERIFY=1` (VU1
+programs), `VCS_RSL_WORLD=0` / `VCS_RSL_WORLD_VERIFY=1` (recordings), `VCS_RSL_ITEMS=0` / `VCS_RSL_ITEMS_VERIFY=1`
+(items), `VCS_RSL_SKIP_VERIFY=1` (uncopied blocks), `PS2X_HW_PACKED_VERIFY=1` (packets recorded whole),
+`PS2X_HW_CLUT_VERIFY=1` / `PS2X_HW_DECODE_VERIFY=1` (textures). All of them read 0 differences when the step was made
+over a drive and the reference scenes; a change there has to do so again. Pictures: `tools/scenes.py capture` /
+`compare`, `tools/tour.py`.
 
-### Stage 2 - RHI + D3D11 device and presentation (M) - done 2026-10-22
+## Draw sources
 
-- `rhi.h` + `rhi_d3d11`, swapchain and present on the SDL window (no GL context).
-- The CPU renderer and paraLLEl-GS readback frames are shown by uploading into an
-  RHI texture; ImGui draws through `imgui_impl_dx11`.
-- `PS2X_GS=hw` (still GL) temporarily presents by reading back into the D3D11 path,
-  or stays on a GL window for this stage only - whichever is less throwaway.
-- Done when: CPU renderer, perf overlay, debug panel and screenshots work on D3D11.
+The counter of what still goes the emulated way. Every recorded GS-path draw carries where its GIF packet came from
+(`runtime/gs/gs_draw_source.h`: PATH2, PATH3, PATH1 from a VU1 program, or PATH1 from a C++ reproduction of one,
+`hle`). Per frame:
 
-Result:
-- `src/rhi/rhi.h` (textures, buffers, samplers, immutable pipelines with blend /
-  depth / dual-source factors, explicit passes, copies, readback, swapchain, the
-  Dear ImGui renderer hook) and `src/rhi/d3d11/rhi_d3d11.cpp` (FL 11_0, flip-model
-  `FLIP_DISCARD` swapchain, `PS2X_D3D_DEBUG=1` for the debug layer, PIX markers via
-  `ID3DUserDefinedAnnotation`). Only that file includes D3D / DXGI headers.
-- `src/render/presenter.{h,cpp}`: letterboxed picture + Dear ImGui into the back
-  buffer, off-screen captures; `shaders/present.hlsl` compiled by fxc at build time
-  (`src/render/CMakeLists.txt`, `vcs_shader()`). The platform window has no GL any
-  more; ImGui uses `imgui_impl_sdl3` (input) + `imgui_impl_dx11` (through the RHI).
-- Chosen stopgap for the still-OpenGL HW renderer: a hidden GL 3.3 context
-  (`platform::glInit`, only with `PS2X_GS=hw`) and `src/render/gl_bridge.cpp`, which
-  reads the display texture back through two pixel-pack buffers (shown one host
-  frame later) and uploads it. A synchronous `glReadPixels` first cost ~4% game fps
-  on the flyover; the asynchronous one is within run-to-run noise.
-- Scene captures: static 0.02 / 0.02 vs the raylib baseline; flyover 17.2-18.0 game
-  fps (baseline 17.9-18.2; runs vary by ~1 fps), main-thread GL time 3.7 ms (3.2
-  before: the readback). Resizing, minimise / restore, hidden runs, the F3 overlay
-  and `PS2X_GS=cpu` checked. `PS2X_GS=gpu` not run (TDR on the dev GPU).
-- Display latency with `PS2X_GS=hw` is one host frame (16.7 ms) higher until stage 3.
+- perf line / CSV / overlay: `gs_draws` `gs_verts` (draws made from GS primitives), `gs_vu1` `gs_hle` `gs_path2`
+  `gs_path3` (the same by source), `packed_draws` `packed_verts` (below), `native_draws`, `hud_draws` (the HUD layer),
+  `post_draws` (GS draws replaced by the native post passes);
+- by kind (source and VU1 program, target, texture, blend, depth, "full" = covers its scissor, "far" = at the far
+  plane): the rig's `gsdraws [reset]`, `PS2X_HW_DRAW_SOURCES=1`. `tools/tour.py` and `tools/missions.py` record it.
 
-### Stage 3 - GS HW backend executor on the RHI (M) - done 2026-10-22
+`gs_draws` and `vu1_programs` are 0 in the reference scenes, the tour subset and all 95 missions.
+`PS2X_HW_FRONT_DRAW_LOG=<n>` logs the draws the GS front end makes, with their packets.
 
-The backend is already split: the game thread records API-neutral frame command
-lists (`Frame` in `gs_hw.cpp`: draws with `HwState`, texture creates/deletes, RT
-uploads/drops, clears, depth fills), and only the main-thread executor touches GL.
+**Packed draws.** The C++ reproductions' strips and fans don't go through the GS front end: `GS::submitPackedKick` takes
+a single-tag PACKED ST / RGBAQ / XYZF2 packet, decodes its vertices as `writeRegisterPacked` does and hands them to the
+HW backend at once (`SubmitPacked` -> `recordPacked`), which records them with the same per-primitive code as `Submit`.
+Register packets (TEX0, TEXFLUSH) still take the front end; the GS registers and the vertex queue are left as the
+per-vertex path leaves them. `PS2X_HLE_PACKED=0` = all through the front end; `PS2X_HW_PACKED_VERIFY=1` records every
+packet both ways and compares.
 
-- Move the recorder to `src/render/` (or keep it in place, patched) unchanged; write
-  an RHI executor next to the GL one and switch with an env var during the port.
-- Port the GLSL shaders to HLSL (vertex: PS2 pixel coords -> clip; pixel: TFX
-  modulate/decal/highlight, TCC, alpha test via `discard`, fog, colour clamp,
-  `fbmsk`; blit for display and RT copies).
-- Mapping notes: `glBlitFramebuffer` -> `CopySubresourceRegion` or shader blit;
-  `glGetTexImage` -> staging readback; texture origin is top-left in D3D (the
-  presenter contract is already "row 0 at the top"); GL's -1..1 clip depth vs
-  D3D's 0..1 (vertices already carry 0..1 depth: check the projection);
-  pixel centres are at .5 in both.
-- `PS2X_HW_SCALE` upscaling and `PS2X_HW_DUMP` keep working.
-- Done when: captures match the GL executor within tolerance on all reference
-  scenes, then the GL executor and the stage 1 GL blit are deleted and `hw`
-  (D3D11) becomes the runtime default.
+**PATH2 packets recorded whole.** The game's own 2D and effect packets take the same route: `GS::processGIFPacket` hands
+a PATH2 packet to `submitPackedKick` first, which also takes
 
-Result:
-- `RhiExecutor` in `gs_hw.cpp` runs the recorded command lists on the window's
-  device; shaders `src/render/shaders/gs_draw.hlsl` (draw, with a dual-source
-  variant) and `gs_util.hlsl` (blits, fills), exposed by `render/gs_shaders.h`.
-  The recorder is unchanged except one line of behaviour (flat colours, below).
-- D3D11 differences handled:
-  - Y: render targets keep PS2 rows top-down; the vertex shader flips into NDC;
-    scissor and copy coordinates stay as they were.
-  - Flat shading: GL used the last vertex, D3D's `nointerpolation` the first; the
-    recorder now writes the last vertex's colour to every vertex of a flat
-    primitive (the GS rule), so the shader doesn't care.
-  - D3D binds a depth buffer only with an equally sized colour target: when they
-    differ, the smaller one grows (colour keeps its contents; depth is recreated
-    cleared, as the GL version did when it grew).
-  - Partial colour clears and the depth fills (VCS's Z clear through a colour
-    draw) are scissored fill draws; depth fills use a depth-only pass.
-  - A draw that samples its own render target reads a copy (D3D unbinds a bound
-    target from the shader instead of reading it). VCS does this.
-  - The displayed picture is drawn with alpha 1 by the blit shader (GL masked a
-    clear).
-- Parity (`PS2X_HW_PARITY=1`, kept for one commit, 2e85a69): the old GL executor ran
-  the same frames in a hidden GL context and the displays were compared every 30
-  host frames over the reference script: 80 of 116 identical, worst mean difference
-  0.43/255, differences only on triangle edges (top-left fill rule now in PS2
-  orientation, GL's was mirrored) and one horizon row.
-- Reference scenes: static 0.02 / 0.17 vs the raylib baseline. Flyover 10-44 s:
-  17.7-18.6 game fps over four runs (baseline 17.9-18.2); main-thread GPU submit
-  0.4 ms (GL execution was 3.2 ms; 3.7-3.9 with the stage 2 readback). The extra
-  frame of display latency from stage 2 is gone.
-- Checked: `PS2X_HW_SCALE=2`, `PS2X_HW_DUMP` / F12 (with `PS2X_HW_DUMP_KEY=1` since 2026-11-10; render targets and display as
-  PPM), hidden runs, resize. vcs.exe no longer imports opengl32.dll.
+- Im2D's packet: one PACKED tag, ST / RGBAQ / **XYZ2** (`0x512`: a 32-bit Z, fog from the FOG register);
+- A+D vertex runs: `PRIM`, then only RGBAQ / ST / UV / XYZ2 / XYZ3 writes (the effect strips). A packet with any other
+  register goes to the front end untouched: nothing is written before the check;
+- **the last three**: runs that continue the current PRIM (the queue's vertices first, without a kick), packets with
+  pure state writes before their PRIM (the reflection map's copies, the sky's self-copy), and Im2D lines.
 
-At this point the game runs on D3D11 with no OpenGL or raylib left. Frame rate is
-about the same as before (the game thread's render submit is still the cost).
+Q starts at 1.0 at the tag, as for every GIFtag. The **HUD classifier** is asked about PATH2 draws only: a 3D triangle
+whose corners land on HUD positions must not enter the HUD layer. `PS2X_HW_PATH2_PACKED=0`,
+`PS2X_HW_PATH2_CONTINUED=0`, `PS2X_HW_PATH2_LEAD=0`, `PS2X_HW_PATH2_LINES=0` = the front end.
 
-### Stage 4 - Packet-level HLE groundwork (L) - done 2026-10-22
-
-Where to hook: the VIF1 DMA chain, not the recompiled game functions. Per
-game-internals.md, each frame's chain CALLs prebuilt model packets in the model heap
-(0x1200000-0x17FFFFF), with per-instance data (matrices, lighting) uploaded
-before each CALL and VU1 programs uploaded by REF+MPG. Game code stays untouched;
-recognised packets are drawn natively, everything else falls through.
-
-1. **Survey tool**: per frame, for each CALL target record the VU1 program it runs
-   (MSCAL address + which upload is resident), the VIF unpack layout (formats,
-   addresses, counts), the preceding uploads, and the GS state it ends up with.
-   Output a coverage report: share of vertices / GS time per (program, layout).
-   This decides the order of stages 5-7 and documents each program in game-internals.md.
-2. **Dispatcher**: in the DMA/VIF1 path, at a CALL into a packet whose program has
-   a registered handler (`src/game/`, registered like the native VU0 programs),
-   the handler consumes the packet and emits a native draw; VIF/VU1/GS work for it
-   is skipped. `PS2X_HLE=off` / per-program allow lists for A/B comparison.
-3. **Native draws in the same frame**: a new command type in the HW backend's frame
-   list, so native and emulated draws keep their order and share the same render
-   targets, depth buffer and upscale factor. Blending with HUD, post effects and
-   framebuffer reuse then works without special cases.
-4. **Mesh cache**: decode a packet once into an immutable vertex/index buffer keyed
-   by packet address + content hash. Open question: invalidation when streaming
-   reuses model-heap memory - find the model load/free functions and hook those,
-   or fall back to a cheap hash check per CALL.
-5. **Shaders** replicate what the VU1 program does: transform with the uploaded
-   matrices, the game's projection and GS XY offset, lighting, fog factor, vertex
-   colour scale (0x80 = 1.0), UV scaling; textures still come from the GS backend's
-   texture cache (PSMT4/T8 + CLUT already decoded there).
-- Done when: dispatcher, survey report and A/B switch exist, and one simple program
-  is converted end to end with matching captures.
-
-Result (what was built differs from the plan above in one way: the hook point is the VU1
-program start (MSCAL), not the DMA CALL - most world geometry arrives through REF tags, not CALLed
-packets, and the VU memory at MSCAL holds everything a draw needs):
-- `PS2X_HLE_SURVEY=1` (runtime `ps2_hle_survey.{h,cpp}`): per VU1 program / stage variant / UNPACK
-  layout, calls, GS vertices and VU1 time; CALLed packets recorded as segments of the flattened
-  chain; sample dumps for reverse engineering. `tools/vudis.py` disassembles VU code.
-  Finding: VU1 program 0x0030 (a dispatcher into stage routines, docs/game-internals.md) makes ~95% of
-  all GS vertices.
-- MSCAL hooks (`ps2hle::setMscalHooks`): a game handler runs before each VU1 program and may skip
-  it; `ps2hle::gs()` + `GS::submitNative` record a native draw with the frontend's current GS state
-  (PRIM written as the skipped kick's GIFtag would).
-- `GSNativeDraw` / HW backend: native draw commands in the same frame list as emulated draws
-  (order, render targets, depth, texture cache, blend / alpha-test logic all shared); static vertex
-  data cached on the GPU by content hash (MeshCreate / MeshDelete, LRU of 12000).
-- `src/game/vcs_hle_world.cpp`: the prelit world pipeline (stage table 0x19, routines 0x0da /
-  0x2700-variant / 0x2b6, both entries 0x0e9 = clip test first and 0x0de = sector already known
-  inside) reimplemented in C++ and checked against the VU1 with `PS2X_HLE_VERIFY=1`: 607,917
-  fast-path packets / 29.2M vertices bit-identical and every cull decision right - after matching
-  the VU's round-toward-zero arithmetic. Native drawing (default; `PS2X_HLE=0` = VU1 path):
-  culled packets are skipped, the rest drawn by `vs_world` (gs_draw.hlsl), which does the VU's
-  transform / 12.4 snapping / STQ / colour / fog on the GPU; packets the VU would send through its
-  clipper are clipped by the GPU at the clip test's near / far planes (SV_ClipDistance).
-- Flyover 10-44 s: **17.9 -> 27.1 game fps**; render submit 37.5 -> 14.5 ms per frame; median frame
-  33.7 ms = the game's own 30 fps cap (it now waits for VBlank 7 ms a frame); VU1 programs per frame
-  1455 -> 400; GS-emulated vertices 287k -> 66k.
-- Oddity found on the way: the VU path's clipper output (GIF tag 50: context 2, no fog) did not
-  appear on screen - interiors where the camera sits inside the room (the intro cutscene's office)
-  were black. Native GPU clipping draws them (with context 1 and fog, as the unclipped path
-  would). Not investigated further in the emulated path.
-  **Superseded 2026-10-23** (game-internals.md 6h): the clipper path does not use tag 50 (that is the second lit
-  pass's), and the VU clipper's output now draws the office correctly. GPU clipping drew the GON_C3 poolside ground
-  black, so clipped world packets are back on the VU1 by default (`PS2X_HLE_CLIPPED=1` = GPU clipping) until the
-  VU's per-triangle clipper is reproduced (milestone 3). Cost: flyover 30 -> 25.5 game fps.
-  **Done (milestone 3, 2026-10-23):** `src/game/vcs_vu_clipper.cpp` reproduces the clipper bit-exactly (1.2M + 2.8M
-  GIF packets checked against the VU's kicks); clipped world packets are drawn from its GIF packets (PATH1) - render
-  time within 0.5 ms of GPU clipping, the right picture (game-internals.md 6h).
-- Remaining VU1 work: the lit-model pipelines (stage tables 0x16 / 0x13: peds, vehicles, props with
-  normals; ~10% of vertices) and sprites / particles (0x02c0).
-
-### Stage 5 - World sectors (L) - prelit world pipeline done 2026-10-22
-
-- Biggest vertex share; mostly MODULATE, alpha test GREATER 8, fogged, PSMT4 +
-  CT32 CLUT, vertex colours from V4-5 unpacks (game-internals.md, GS usage / level data).
-- Includes the water UV scroll pass and the three per-frame sector passes
-  (`FUN_0023E748`).
-- Done when: captures match, render submit time on the flyover drops measurably
-  (target: most of the world's share of the 34 ms).
-
-### Stage 6 - Peds and vehicles (L) - skinned / lit models (table 0x16) done 2026-10-22
-
-Result: the lit pass (docs/game-internals.md "Lit models") is reproduced in C++ (`vcs_hle_world.cpp`:
-4-bone skinning, clip test on skinned positions, transform, fog, 4 directional lights + ambient)
-and checked bit-exact against the VU1 (`PS2X_HLE_VERIFY=1`, together with the world: 1,448,812
-packets / 65.3M vertices) except two lanes the lit transform's software pipeline leaves
-inconsistent in the runtime's VU1 core (STQ.w, ignored by the GS, and the fog value that is
-computed from it); they are not compared. Native drawing: skinning stays on the CPU (its result is
-written back to VU memory, as a later pass over the same buffer reads it), the skinned vertices go
-to the GPU per draw (transient, not cached) and `vs_lit` does transform, fog and lighting.
-Cutscene 55-86 s: 28.1 -> 29.9 game fps (the cap), render submit 17.3 -> 11.8 ms, VU1 programs
-565 -> 238 per frame. `PS2X_HLE_LIT=0` keeps lit models on the VU1.
-Rigid lit models (vehicles, props: the world pipeline with lighting stage 0x4ff) followed the same
-way: bit-exact reference, native through `vs_lit` with the world's folded matrices and a cached
-mesh (also covered by `PS2X_HLE_LIT=0`).
-
-
-- Skinning, the lighting dispatch program (0x0418, JALR table), vehicle env maps /
-  specular, damage states, shadows if they go through the same programs.
-
-### Stage 7 - Remaining programs (M-L) - left on the VU1 for now
-
-Survey with everything above native (`build/scenes/survey4`): what still runs on the VU1 is
-program 0x02c0 (sprites / particles / text: ~15 ms of VU1 per second, ~0.5 ms per game frame) and
-the second lit pass (stage table 0x13: 0x0da, 0x4ff, 0x2b6, then 0x5b1 / 0x2b2 - probably an
-environment-map pass over the skinned buffer; ~140 calls/s). Most of the remaining time the survey
-attributes to 0x0030 is now the native handlers' own CPU work (1.4-3.3 us per packet). Both stay
-on the exact VU path until a profile says otherwise; the method for adding them is the one above
-(survey sample -> vudis.py -> C++ reference checked with PS2X_HLE_VERIFY -> vertex shader).
-
-
-- Particles, water, shadows, sky, 2D sprites drawn through VU1. Whatever the
-  coverage report shows is left; anything rare can stay emulated.
-
-### HUD layer (milestone 3 step 2, 2026-10-23)
+## HUD layer
 
 The HUD, text and radar are drawn over the shown picture at the window's size instead of into the PS2 frame buffer:
 - **Which draws.** `src/game/vcs_hud.cpp` collects the Im2D primitives of the HUD context (CHud::Draw to the frame
@@ -408,12 +188,11 @@ The HUD, text and radar are drawn over the shown picture at the window's size in
 - Textures: the GS backend's decoded texture cache (the same textures the emulated path samples) rather than a
   decoder for RenderWare rasters (DECISIONS.md).
 
-### Post effects (milestone 3 step 3, started 2026-10-23)
+## Post effects
 
-The user's priority: authentic at the original 640x448 first, then at higher resolutions and other aspect ratios.
-VCS's effects (game-internals.md 6g: frame copies, self-copy, bloom, trails, motion blur) are GS draws that read
-render targets; at 640x448 the emulation of those draws is the reference, so the work so far makes that exact and
-then makes it hold at higher resolutions:
+The effects (game-internals.md 6g: frame copies, self-copy, bloom, trails, motion blur) are GS draws that read render
+targets. The rule: at 640x448 exactly the PS2's picture, at higher resolutions and other shapes the same look.
+
 - **GS pixel centres** (`gsPixelCentreOffset`, `PS2X_HW_PIXEL_CENTRE=0` = before): every draw (GS path and native
   draws: `rtOrigin.z` in the vertex shaders) moves by +0.5 pixel and the scissor with it, so each target pixel
   samples coverage, colour and texture coordinates where the GS samples (pixel X at X). Before, the per-frame copies
@@ -425,9 +204,6 @@ then makes it hold at higher resolutions:
   brought the picture back to 640x448, so a higher internal resolution was lost (the shown buffer is a copy).
   Resampling reads (bloom / trails downsamples and their blends back) keep PS2-texel sampling: they look as at
   640x448 at any scale.
-- Checked: 640x448 before / after (sharper, matching the GS's sampling; static regions of a frame identical with and
-  without `rtFull`), 3x internal (fence and wire at full detail instead of a 640x448 picture scaled up), HUD at
-  1080p, reference scenes; game fps unchanged.
 - **Native bloom and trails** (`nativePost`, `PS2X_HW_POSTFX=0` = as recorded, `=b` / `=t` one of them): the two
   chains are recognised in a frame's commands (bloom: downsample into a 256-wide buffer, threshold, n x (clear, 4-tap
   cross), add back; trails: downsample into a 512-wide buffer, warped blend back at FIX ~8, tint add) and drawn into
@@ -464,13 +240,13 @@ then makes it hold at higher resolutions:
   (`native frame blend 0 -> 140 fix N`): 16 at 30 fps 1x, 12 at 144 fps 1x and at 30 fps above 1x, 16 with the
   switch at 1.
 
-### Native frame (milestone 3 step 4, started 2026-10-23)
+## Native frame
 
 "Internal resolution: Match window" (`display.scale` 0, `PS2X_HW_SCALE=0`): the picture's own targets - the
 640-wide ones: the drawn frame FBP 140, the shown copy FBP 0, the Z buffer FBP 280 - are drawn at the window's size
 (the letterboxed area at the 3D frames' aspect, `gsHwSetFrameSize`; it stays when a menu shows at 4:3), every other
 target (effect buffers) at 1x - except the reflection map, which the game names a window-scaled target
-(`gsHwSetTargetRole`, docs/FULLY_NATIVE.md step 3d; `PS2X_HW_REFLECTION_SCALE=0` = 1x). The radar has no target: it is
+(`gsHwSetTargetRole`; `PS2X_HW_REFLECTION_SCALE=0` = 1x). The radar has no target: it is
 drawn in the HUD layer. So the frame is not a multiple of 640x448: at 16:9 1080p
 it is 1920x1080, 3 x 2.41 pixels per PS2 pixel.
 - Each target and depth buffer has its own scale (`Rt::scale`, `scaleFor`): creation, growth (rescaled when the
@@ -480,11 +256,6 @@ it is 1920x1080, 3 x 2.41 pixels per PS2 pixel.
 - With the copies native and 1:1 reads at full resolution, nothing brings the picture back to 640x448; the bloom /
   trails stay at their 1x buffers (their look as on the PS2). The HUD layer is drawn at the same size.
 - `PS2X_HW_FRAME=WxH` forces the frame size (tests in a small window, with `PS2X_HW_OUTPUT` / `PS2X_CAPTURE_SIZE`).
-- Checked: scenes at 16:9 1920x1080 against 1x (static scenes the same: loading 1.24, pause map 0.05 mean difference;
-  3D sharper, effects as before), 1x unchanged by the per-target scales. Game fps, two runs each (GTX 1080 Ti):
-  flyover 25.5 / 27.5 native frame vs 28.2 / 28.2 at 1x, cutscene 28.0 / 30.0 vs 28.4 / 30.0, gameplay at the 30 fps
-  cap (one 1x run dipped to 22.5 - the runs vary more than the difference). Not checked: a window resized while
-  running (the frame targets are then rescaled, `growRt`).
 - **MSAA** (Display > Anti-aliasing, `display.msaa` / `PS2X_HW_MSAA` = 2 / 4 / 8, restart; off by default): the
   picture's targets (640 wide) and their depth buffers are multisampled; every read of such a target - render-target
   textures (effects, copies, the self-copy), the display, growth, dumps - sees a single-sampled copy resolved when the
@@ -543,14 +314,8 @@ it is 1920x1080, 3 x 2.41 pixels per PS2 pixel.
   24-26 - PERFORMANCE.md 18). The same texels and weights as the four loads (`PS2X_HW_GATHER=0`;
   `=verify` draws both and marks a differing pixel magenta). It made the helicopter's dust - 60 screens of textured
   overdraw - hold 60 fps at 3x.
-- RHI: texture sample counts and mip levels, `resolveTexture`, `generateMips`, sampler anisotropy (D3D11).
-- Checked at 16:9 1080p native frame: MSAA 4x smooths the polygon edges (poles, roofs), AF 16x keeps the paving and
-  ground decals sharp into the distance; reference scenes all run, static scenes unchanged (loading 0.55, pause map
-  0.13); game fps unchanged (flyover 27.2, cutscene 30, gameplay 30 with both on).
-- Not done yet: higher-precision depth (D32F already holds the PS2's 24-bit Z exactly); the radar / reflection map at
-  higher resolution.
 
-### Render submission worker (milestone 4 performance, 2026-10-23)
+## Render submission worker
 
 Render submission - the VIF1 / GIF chains, VU1 microprograms (and the native draws they reach), the GS front end and
 the HW backend's frame building - runs on its own thread, `RenderWorker` (`runtime/ps2_render_worker.h`,
@@ -571,14 +336,8 @@ thread waits rather than get more than one frame ahead (`PS2X_RENDER_THREAD_AHEA
 - `PS2X_RENDER_THREAD_LOG=1`: items / frames per second, game-thread waits, fences by reason. The perf line gains
   `worker_ms` (the worker's busy time per frame); `render_ms` is now only the game thread's part (copying chains,
   waiting). `VCS_PROFILE_THREAD=RenderWorker` samples the worker.
-- Checked: reference scenes, worker off vs on: static scenes the same (loading 0.00, pause map 0.40 mean difference),
-  gameplay / cutscene pictures alike apart from timing; HUD at the screen edges (16:9) and the pause menu pages
-  right; world tour subset (18 points) without crash; soak below.
-- Measured (60 fps mode, i7-7700K): outside the barracks at the 60 cap with 4 ms to spare (game thread 11.5 ms, worker
-  ~5 ms); driving (AI car from Fort Baxter) 26-29 -> 44-54 fps - game code ~17-20 ms is now the limit, worker ~17 ms
-  in parallel; reference scenes' flyover 42.5 -> 59.9 fps.
 
-### The GS stage (2026-10-25, docs/PERFORMANCE.md 7)
+## The GS stage
 
 The render worker split in two (`PS2X_GS_THREAD=0` = one thread as before; on by default with the worker and the HW
 renderer). The worker keeps the VIF1 chains, RSL replay, VU1 programs and their native reproductions (skinning,
@@ -598,114 +357,13 @@ uploads, CLUT loads, packed / native draw recording, the frame end) run on a sec
 - **Fences** wait for the worker, then for the stage (`gsDrain`). Off while `PS2X_HLE_VERIFY` / `PS2X_HLE_SURVEY` read
   what the GS recorded from the worker, and with the GPU renderer.
 - The perf line gains `gs_ms` (the stage's busy time per frame; `worker_ms` is the worker's own now).
-- Measured (uncapped, `--opt none`): city 1325,-325 (~1,150 draws) 142 -> 215 fps (worker 6.7 ms -> 3.5 + stage 4.5
-  in parallel); the world tour's slowest points were all worker-bound. Reference scenes: static ones unchanged
-  (loading 1.12, pause map 1.81); tour subset unchanged; save / load / delete through the menus pass.
 
-### Draw sources - what is still drawn through the GS path (milestone 3, 2026-10-24)
+## Backends
 
-The roadmap's "unconverted draws" counter. Every recorded GS-path draw carries where its GIF packet came from
-(`runtime/gs/gs_draw_source.h`: PATH2, PATH3, or PATH1 from a VU1 program / from a C++ reproduction of one - the
-`hle` packets: the clipper, the env pass, 0x02c0, variant C, which compute natively but still hand GIF packets to the
-GS front end). The executor counts per frame:
-- perf line / CSV / overlay: `gs_draws` `gs_verts` (draws still made from GS primitives), `gs_vu1` `gs_hle` `gs_path2`
-  `gs_path3` (the same by source), `native_draws`, `hud_draws` (native HUD layer), `post_draws` (GS draws replaced by
-  the native post passes);
-- by kind (source + VU1 program, target, texture / render target, blend, depth, "full" = covers its scissor, "far" =
-  at the far plane): the rig's `gsdraws [reset]`, `PS2X_HW_DRAW_SOURCES=1` (logged every 5 s). `tools/tour.py` and
-  `tools/missions.py` record it per point / mission and the tour summary lists the kinds.
+D3D11 (`src/rhi/d3d11/`) is Windows' default and the reference: the renderer was written against its behaviour and the
+others reproduce it. `null/` draws nothing.
 
-First survey (2026-10-24: reference scenes, the tour subset, 12 missions 6-94), per game frame:
-
-| | reference gameplay | city (tour subset) | missions |
-|---|---|---|---|
-| GS-path draws | 59 (9.9k verts) | 106 mean, 231 max | 62 mean, 150 max |
-| of them `hle` (C++ reproductions) | 45 | ~88 | ~47 |
-| VU1 | 0 | 9 (clipped 0x02c0 shine) | 4.4 in PHI_A1 |
-| PATH2 | 14 | ~15 | ~15 |
-| PATH3 | 0 | 0 | 0 |
-| native / HUD layer / post | 237 / 18 / 16 | | |
-
-- The VU1 draws were 0x02c0 entry 0x0d (shine) packets that cross the guard band or are culled, or that use one of
-  two more code images: reproduced / accepted since (game-internals.md 6d), so **no VU1 draws** in the tour subset or
-  the missions. The **setup programs** (matrices, per-batch tables, bone copies; ~330 runs a frame in the cutscene)
-  are native too: VU1 programs a frame 195 -> 4 (cutscene), 86 -> 4 (gameplay), tour subset mean 104.6 -> 3.4,
-  worker 8.76 -> 8.05 ms. The last ones - the per-frame Z clear (a second low code image) and table-0x13 packets
-  through the clipper - followed: **no VU1 program runs in a normal frame** (`vu1_programs` 0 in the reference scenes
-  and the tour subset).
-- PATH2 (VIF DIRECT, the game's 2D / effect packets): the reflection map built in FBP 420 (a 128x128 sample of FBP
-  140 plus a sun sprite), coronas / light sprites, and the full-screen effect draws not taken by the native post
-  passes (colour-filter quads, the depth-tested self-copy over the sky, fades). Flat full-screen draws are resolution
-  independent; the reflection map stays 1x.
-- Found with it: every VU1 XGKICK had gone to the GS **twice** since the paraLLEl-GS integration (a brace-less
-  `else` in the VU1 core; PS2RECOMP_PATCHES.md). Only the VU1 path was hit: with `PS2X_HLE=0` the cutscene drew
-  220,848 vertices a frame instead of 122,823, gameplay 98,124 instead of 50,768 (worker 23.1 -> 15.2 ms); blended
-  VU1 draws were doubled in the reference pictures. The native path (default) was unaffected (scenes identical).
-
-**Packed draws (2026-10-24).** The C++ reproductions' strips and fans (clipper polygons, env pass, 0x02c0 re-draws
-and shines) no longer go through the GS front end: `GS::submitPackedKick` takes a single-tag PACKED ST / RGBAQ /
-XYZF2 packet, decodes its vertices as `writeRegisterPacked` does and hands them to the HW backend at once
-(`SubmitPacked` -> `recordPacked`), which records them with the same per-primitive code as `Submit`
-(`recordPrimitive`: flat colour, render-target sampling, widescreen squeeze, merging) - not asked: the HUD
-classifier (3D packets are never HUD); depth-buffer / target bookkeeping once per packet. Register packets (TEX0,
-TEXFLUSH) still take the front end; the GS registers and vertex queue are left as the per-vertex path leaves them.
-`PS2X_HLE_PACKED=0` = all through the front end.
-- Checked with `PS2X_HW_PACKED_VERIFY=1` (each packet also recorded one `Submit` per triangle into a scratch frame,
-  every vertex and its draw state compared): a city spot 4,180,000 packets, the reference scenes 5,300,000, PHI_A1
-  4,580,000 - all exact (2 split into a different number of draw calls with the same vertices).
-- The counter shows them as `packed_draws` / `packed_verts`, not GS-path draws: at (1325, -325) GS-path draws went
-  from ~224 to ~15 a frame (what is left: PATH2 and register packets).
-- `tools/bench.py`, one run each (same build, `PS2X_HLE_PACKED=0` vs default), render worker ms: city (1325, -325)
-  14.5 -> 11.7, AI drive 21.2 -> 18.2 (41.3 -> 44.9 fps); the light spots (~2-3 ms) unchanged within noise.
-
-**The last three (2026-10-26, FULLY_NATIVE.md 5e).** A+D runs that continue the current PRIM (queue vertices first,
-without a kick), A+D packets with pure state writes before PRIM (written through the register path after the whole
-packet is checked), and Im2D line strips / lines (`recordPacked` mode 1, as `Submit`) - checked with
-`PS2X_HW_PACKED_VERIFY=1`, 7.5M packets exact. `gs_draws` 0 in the reference scenes and the tour subset.
-`PS2X_HW_PATH2_CONTINUED=0` / `PS2X_HW_PATH2_LEAD=0` / `PS2X_HW_PATH2_LINES=0` = the front end;
-`PS2X_HW_FRONT_DRAW_LOG=<n>` logs the draws the front end still makes, with their packets.
-
-**PATH2 packets recorded whole (2026-10-24, docs/FULLY_NATIVE.md step 1).** The game's own 2D / effect packets take
-the same route: `GS::processGIFPacket` hands a PATH2 packet to `submitPackedKick` first, which now also takes
-- Im2D's packet - one PACKED tag, ST / RGBAQ / **XYZ2** (`0x512`: a 32-bit Z, fog from the FOG register), the shape of
-  every PATH2 packet that draws (game-internals.md 6f) - and
-- A+D vertex runs: `PRIM`, then only RGBAQ / ST / UV / XYZ2 / XYZ3 writes (the effect strips); a packet with any other
-  register goes to the front end untouched (nothing written before the check).
-Q starts at 1.0 at the tag, as for every GIFtag; the registers and vertex queue are left as the per-vertex path
-leaves them. PATH2 primitives are asked about by the **HUD classifier** with their GS vertices, as `Submit` does; and
-the classifier is now asked about PATH2 draws only, in both paths: a 3D triangle (PATH1) whose corners happened to land
-on HUD vertex positions had been taken into the HUD layer and squeezed (found at 16:9 by the check below).
-`PS2X_HW_PATH2_PACKED=0` = the front end.
-- Checked with `PS2X_HW_PACKED_VERIFY=1`, which now also compares whether each vertex went to the HUD layer: a city spot
-  at noon and night, 4:3: 3.9M packets exact; 16:9 with "Screen edges" HUD: 5.14M exact.
-- GS-path draws a frame: city spot 15.8 (noon) / 18.5 (night) -> 3.0; tour subset mean 3.0, max 3.0. Left: the three
-  draws that read render target 140 - the reflection map's two copies into FBP 420 and the depth-tested self-copy over
-  the sky (their packets set state before `PRIM`) - which wait for render targets outside GS memory (FULLY_NATIVE.md
-  step 3). Reference scenes ok, tour classes unchanged.
-
-### Stage 8 - Enhancements (M each, optional order) - internal resolution done
-
-- Internal resolution: native draws render into the same scaled render targets as the GS path, so
-  `PS2X_HW_SCALE` (or `scale=<1..8>` in vcs.ini next to vcs.exe) raises the whole picture's
-  resolution; checked at 3x (gameplay still at the 30 fps cap). Native draws keep the PS2's
-  1/16-pixel vertex snapping (~0.2 px at 3x).
-- Widescreen is not done yet; planned in docs/SETTINGS_MENU_WIDESCREEN.md. The game has its own
-  widescreen mode (aspect global 0x487488, preference at *(0x48F3D0)+0x30, a HUD that follows it),
-  which drives the camera, culling and both renderers - so no projection patching is needed.
-- MSAA / anisotropic filtering are not done: the GS emulation samples textures with explicit
-  texel loads (to reproduce the GS wrap / clamp modes and render-target textures) and reads render
-  targets back as textures, which an MSAA target would need resolving for at every such use.
-  Higher internal resolution is the supersampling route that works today.
-
-
-Only possible cleanly once the 3D scene is native:
-- Native-resolution 3D independent of the PS2 framebuffer size (GS path keeps
-  `PS2X_HW_SCALE`), MSAA, anisotropic filtering, higher-precision depth.
-- Widescreen: projection change in the camera code + HUD aspect handling
-  (game-internals.md "Camera and projection" / "HUD" sections still to fill).
-- Each as an option that defaults to authentic output.
-
-### Vulkan backend (Linux, 2026-10-30)
+### Vulkan
 
 `src/rhi/vulkan/rhi_vulkan.cpp` implements rhi.h on Vulkan 1.3 (dynamic rendering, synchronization2, push descriptors;
 volk + VMA). It keeps the D3D11 backend's behaviour, which the renderer was written against:
@@ -722,44 +380,10 @@ volk + VMA). It keeps the D3D11 backend's behaviour, which the renderer was writ
 - New targets start as zeros; pipelines are made per (colour format, depth format, samples) at the first draw.
 - Dear ImGui is drawn through the RHI (render/ui_renderer.cpp, shaders/ui.hlsl).
 - Hidden windows get no swapchain (an off-screen back buffer).
-Checks still to do: picture against D3D11 on the same PC (scenes), validation clean, the in-pass suspension count.
 
-## Verification
+### Metal
 
-- Every stage: the stage 0 capture diff over the reference scenes; perf CSV
-  before/after recorded in PROGRESS.md.
-- HLE handlers: per-program A/B (`PS2X_HLE`), and a debug mode that draws the native
-  and emulated versions of the same packet into two targets and reports the diff.
-- D3D11 debug layer clean (no warnings) in debug runs.
-
-## Risks and open questions
-
-- GS tricks the native path must respect: Z cleared by drawing CT32 strips into the
-  depth buffer's memory (handled today as `DepthFill`); framebuffers reused as
-  textures for post effects; the PMODE two-circuit anti-flicker blend; 16-bit
-  targets for effects. Keeping native draws inside the GS backend's frame list is
-  what makes these keep working.
-- Mesh cache invalidation under streaming (stage 4, item 4).
-- Programs that read back results or depend on VU1 side effects (none known for
-  rendering, but the survey must check XGKICK-free paths and MAC-flag use).
-- Open bugs that may live in the GS backend (screen black for a few frames,
-  frontend menu not appearing): don't let the port hide them - reproduce them on
-  the GL executor first if they change behaviour.
-- Upstream divergence grows: raylib removal touches several runtime files.
-
-## Decisions to confirm in review
-
-1. SDL3 for the platform layer.
-2. Own thin RHI (D3D11 now) instead of an existing library.
-3. Stage 1 keeps OpenGL briefly so the platform swap and the API swap are separate,
-   bisectable steps (costs a small throwaway GL blit).
-4. paraLLEl-GS kept as readback-only (its Vulkan window present is dropped).
-5. HLE hooks at the VIF1 packet level with a mesh cache, not in recompiled game code.
-6. The emulated GS path stays as fallback and reference indefinitely.
-
-### Metal backend (macOS, 2026-11-12)
-
-`src/rhi/metal/rhi_metal.mm` (docs/MACOS.md; the plan in DECISIONS.md 2026-11-12). The Vulkan backend's behaviour,
+`src/rhi/metal/rhi_metal.mm` (docs/MACOS.md, DECISIONS.md 2026-11-12). The Vulkan backend's behaviour,
 which is D3D11's, on Metal:
 
 - Shaders: the one HLSL source as MSL text (`tools/hlsl_msl.py`), compiled with `newLibraryWithSource` (fast math off),
@@ -776,9 +400,8 @@ which is D3D11's, on Metal:
   to zero; textures with data are written in place (`replaceRegion`), from helper threads too (early textures on).
 - Unbound or self-target slots read a 1x1 black texture; MSAA is clamped to what the GPU supports; resolves are a
   render pass with a resolve store.
-- First numbers (M1, intro cutscene, 60 fps cap): ~1,500 draws and 28 passes a frame, 1 suspend, 60 fps held.
 
-### D3D12 backend (Windows, 2026-11-23)
+### D3D12
 
 `src/rhi/d3d12/rhi_d3d12.cpp`, willzmkv's (dejot) backend taken at their `main` (DECISIONS.md 2026-11-23): Graphics >
 Graphics API > D3D12 or `VCS_RHI=d3d12`; D3D11 stays the default and the reference. Built as the Vulkan backend is, an
@@ -800,10 +423,20 @@ explicit API behind the same D3D11-shaped interface, with D3D11's DXBC:
   burst of 21 pipelines held a frame 188 ms (160.8 ms of compiles), the same 21 from the library took 3.4 ms. A file
   from another driver or card is refused by D3D12 and started again. `PS2X_PIPELINE_CACHE=0`: none.
 - Not in this fork's RHI, so left out of theirs: BGRA8 / BC4 / BC5 formats and `drawInstanced`.
-- **Checked here** (2026-11-23, RX 6950 XT, `VCS_RHI=d3d12`, hidden runs): `scenes.py capture` on D3D11 and D3D12,
-  then `compare`: every scene within the run-to-run noise (flyover_road 0.02 %, gameplay_hud 0.19 %, the pause map 0 %)
-  but `loading`, whose picture the game picks at random per load (another illustration that run); the same draws,
-  vertices and game / worker / GS milliseconds in perf. `hud_check --money`, `texpack_check`, `mods_check` (a mod
-  texture over the pack and back, while the game runs), `menu_check` and `controls_check` (every F2 page in the
-  launcher's look) all pass on D3D12; the logs show `[present] D3D12` and the pipeline cache loaded again (102 KB) on
-  the second run with the same data folder.
+
+## Step and milestone numbers
+
+Comments, commits and older decisions name the work by the numbers of the plans it was done under. They are all
+finished; what they mean:
+
+| Name | What it was |
+|---|---|
+| **Stage 0 - 3** | Reference scenes; SDL3 instead of raylib; the RHI with D3D11 and the presenter; the GS executor on the RHI |
+| **Stage 4 - 7** | The hook at VU1 program starts ("HLE") and its survey; world sectors; people and vehicles; the remaining programs |
+| **Stage 8** | Enhancements: internal resolution, MSAA, anisotropic filtering, widescreen |
+| **RSL phase 0 - 2** | The submission path mapped; a shadow draw list that accounted for every draw; world and model draws replayed from recordings |
+| **Step 1, 2** | PATH2 packets recorded whole; the loading screens in the HUD layer |
+| **Step 3a - 3d** | Palettes from the queued upload; the uploads' own cost; textures decoded from the upload; names by raster, targets by role |
+| **Step 4a - 4c** | Write watch; unchanged blocks not copied; draw calls as items |
+| **Step 5a - 5h** | State setters as ops; texture uploads as references; Im2D; the other packet writers; VU1 code uploads and the last GS draws; plug-in callbacks and CALLs; (5g, no walk over the chain: measured, not needed); gaps and runs |
+| **Milestone 1 - 9** | Test rig; correctness to the credits; native rendering; frame rate; movies; no emulated IOP; render submission at RSL level; enhancements, controls and settings; Linux and distribution |

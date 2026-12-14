@@ -1,6 +1,7 @@
-# Decisions log
+# Decisions
 
-Newest at the bottom. Each entry: what, why, and what would change it.
+The decisions in force, oldest first: what, why, and what would change it. An entry that a later one replaces is
+deleted (git has it); code and documents cite entries by date and title, so keep both when editing one.
 
 ## 2026-10-21 - Base toolchain: vendored PS2Recomp
 - PS2Recomp (ran-j, GPL-3.0) is vendored into `third_party/PS2Recomp` at upstream
@@ -16,20 +17,6 @@ Newest at the bottom. Each entry: what, why, and what would change it.
 - The built exe reads game files straight from the user's ISO at runtime.
 - Only one executable build is supported (SHA-1 in `tools/vcs_disc.py`).
 
-## 2026-10-21 - Performance is a hard requirement
-- Upstream runtime uses raylib + a CPU software GS renderer, which the upstream
-  README calls "very bad" for speed. That's fine for bring-up only.
-- Target: runs full speed on old/modest hardware (dev box: i7-7700K + GTX 1080 Ti,
-  treat it as the *high* end). So:
-  - GS: hardware-accelerated renderer (Vulkan/D3D), not a CPU rasterizer and
-    preferably not a heavy compute rasterizer either. paraLLEl-GS is an option
-    for reference accuracy, but the end state is a native renderer fed directly
-    from the game's draw calls (HLE of VU1 programs).
-  - VU1: translate the game's microprograms to C++ ahead of time, never interpret.
-  - Disc I/O: memory-map the ISO, no per-read file opens.
-  - Avoid per-instruction runtime dispatch in hot paths (e.g. indirect jumps
-    through lookup tables) where we can resolve statically.
-
 ## 2026-10-21 - Function map: Ghidra functions only, no label records
 - Ghidra's export script also emits every branch-target label (57,897 of them)
   as a separate "function". With those, ps2_recomp produced 67k files / 572 MB
@@ -40,38 +27,6 @@ Newest at the bottom. Each entry: what, why, and what would change it.
 - BlackLine's archived VCS map (`gta.csv`) is for the PAL build SLES-54622, so its
   addresses don't apply to SLUS-21590. Its function count (9,549) matches ours,
   which is a good sanity check that Ghidra's boundaries are complete.
-
-## 2026-10-21 - Compiler: clang-cl + MSVC 2019 STL
-- The machine's VS 2022/2026 installs have no C++ toolset; VS 2019 Build Tools
-  (MSVC 14.29) do. We build with LLVM clang-cl 23 against that STL and the
-  10.0.19041 Windows SDK. clang-cl also handles the huge generated files better
-  than cl.exe. `tools/toolchain.py` sets this up (vswhere + vcvars64).
-- Baseline CPU: AVX2 (upstream's `/arch:AVX2`). Revisit if we want pre-Haswell
-  CPUs; the generated code mostly needs SSE4.1. (Revisited 2026-10-31: the build follows
-  the PC's CPU - AVX2, AVX or SSE4; see the entry of that date.)
-
-## 2026-10-21 - Graphics plan
-1. Bring-up: upstream CPU GS backend (slow, but no extra work).
-2. Accurate + fast enough: paraLLEl-GS (Vulkan compute, LGPLv3+) for exact
-   output with supersampling, as hctp-recomp does.
-3. End state for performance and real hi-res/widescreen: native renderer fed by
-   high-level hooks on the game's VU1 render paths (VCS has only ~4.8 KB of VU
-   microcode + 4 small DVP overlays, so the set of programs is small).
-- 2026-10-22: step 3 is now planned in detail in NATIVE_RENDERER.md (SDL3 platform
-  layer, own RHI with a D3D11 backend, GS HW backend port, then packet-level HLE).
-  Its six decisions were approved by the user on 2026-10-22.
-
-## 2026-10-22 - Movies skipped during bring-up
-- `FUN_0021CA70` (from `main`) plays `STINGS.PSS` then `INTRO.PSS` via the movie
-  player at `0x40D8B8`. Under the runtime's sceMpeg stubs it stalls after ~8
-  stream reads. Skipped (returns 0) in `src/game/vcs_overrides.cpp` for now.
-- Plan (Phase 4): native playback - demux the PSS from the disc with FFmpeg and
-  draw it ourselves (cheaper than emulating the IPU, and allows clean scaling).
-
-## 2026-10-22 - Iteration speed
-- New bindings go in `src/game/vcs_overrides.cpp` (relink only) rather than the
-  recompiler config (rebuilds all generated code).
-- LTO off for development builds; ThinLTO for release builds.
 
 ## 2026-10-22 - Rule for hooks on recompiled functions
 - A generated function can return to the EE scheduler in the middle of its body
@@ -96,6 +51,39 @@ Newest at the bottom. Each entry: what, why, and what would change it.
   stays default; `PS2X_GS=gpu` opts in to paraLLEl-GS for newer GPUs.
 - Next: a conventional hardware-rasterized GS backend (GSdx-HW style) behind the
   existing `GSRasterBackend` interface - broad GPU support, upscaling-friendly.
+
+## 2026-10-22 - VU1 microcode compiled ahead of time
+- VCS uploads 22 distinct VU1 microcode blocks at run time (REF payloads from
+  `.text`, the MPG VIFcode in the DMAtag). `game/vcs/vu1_uploads.txt` lists their
+  ELF addresses; `tools/vu1_recomp.py` (vendored from BigDaddyJRich/hctp-recomp,
+  GPL-3.0, plus an uploads-list input) reads the bytes from the user's ELF at
+  build time and writes `generated/vu1/vu1_compiled.cpp` (never committed).
+- Pieces are split at every upload boundary because VCS overlays parts of its
+  big block with per-pass variants and a piece runs only while VU memory holds
+  all of its bytes. Result: 99.97% of VU1 pairs run compiled.
+- Verified with `PS2X_VU1_VERIFY=1`: registers, VU memory and XGKICK packets match
+  the accurate interpreter; only cycle counts differ (throughput variant).
+- Frame rate in game (i7-7700K): 11 -> ~35-50 VBlanks/s over this pass
+  (compiled VU1, CLUT hash cache, content-keyed textures, upload fast path,
+  batched timers). The EE thread is the single saturated thread. Next: VU0
+  microprograms 0x0CF8 (sector box clip) and 0x0EB8 (~25% of the EE thread;
+  they read MAC flags with pipeline timing, so they run on the exact path).
+
+## 2026-10-22 - Native VU0 programs; no FP contraction
+- VU0 programs 0x0CF8 (sector box clip) and 0x0EB8 (3x matrix product) ran
+  ~160k times / 5 s on the interpreter's exact path (they read MAC flags):
+  ~25% of the EE thread. They are now C++ (`src/game/vcs_vu0_native.cpp`),
+  transcribed pair by pair with the flag latency spelled out, using the same
+  per-lane maths as the compiled VU1 code. Registered by code hash.
+- Verification (`PS2X_VU0_VERIFY=1`) first showed 1-ulp differences: the
+  *interpreter* was wrong - /arch:AVX2 let clang fuse `acc + a * b` into FMA
+  (one rounding). The PS2 rounds product and sum separately. The runtime and
+  runner now build with -ffp-contract=off; after that, 4.2 million live calls
+  matched exactly (VF, VI, ACC, VU0 memory), and compiled VU1 still matches.
+- In game (i7-7700K): ~46-67 VBlanks/s (was 35-50 before, 11 at the start of
+  the performance work). Remaining top costs: generated game code ~31%, T4
+  texture swizzle (WriteP4) ~9%, DMA chain copy (memmove) ~7.5%, HW backend
+  recording ~7%, scheduler checkpoints ~4%.
 
 ## 2026-10-23 - Post effects: exact GS emulation at 640x448 first, resolution-aware reads for higher resolutions
 
@@ -131,79 +119,6 @@ VU clipper. It is reproduced bit-exactly in C++ (game-internals.md 6h); its GIF 
 kicks would, so the picture is the VU's and the cost is close to GPU clipping. GPU clipping stays behind
 `PS2X_HLE_CLIPPED=1`.
 
-## 2026-10-22 - Performance status (i7-7700K)
-- With GS work discarded (`PS2X_GS=null`) the game now runs at full speed
-  (60 VBlanks/s, 15% idle) after two changes: hctp's VU1 throughput mode
-  (13 -> 23 VBlanks/s) and batching IOP time (23 -> 60).
-- With the CPU GS renderer it is 2.9 VBlanks/s: the rasterizer is ~95% of the
-  frame. A GPU GS backend is the critical path.
-
-## 2026-10-22 - VU1 microcode compiled ahead of time
-- VCS uploads 22 distinct VU1 microcode blocks at run time (REF payloads from
-  `.text`, the MPG VIFcode in the DMAtag). `game/vcs/vu1_uploads.txt` lists their
-  ELF addresses; `tools/vu1_recomp.py` (vendored from BigDaddyJRich/hctp-recomp,
-  GPL-3.0, plus an uploads-list input) reads the bytes from the user's ELF at
-  build time and writes `generated/vu1/vu1_compiled.cpp` (never committed).
-- Pieces are split at every upload boundary because VCS overlays parts of its
-  big block with per-pass variants and a piece runs only while VU memory holds
-  all of its bytes. Result: 99.97% of VU1 pairs run compiled.
-- Verified with `PS2X_VU1_VERIFY=1`: registers, VU memory and XGKICK packets match
-  the accurate interpreter; only cycle counts differ (throughput variant).
-- Frame rate in game (i7-7700K): 11 -> ~35-50 VBlanks/s over this pass
-  (compiled VU1, CLUT hash cache, content-keyed textures, upload fast path,
-  batched timers). The EE thread is the single saturated thread. Next: VU0
-  microprograms 0x0CF8 (sector box clip) and 0x0EB8 (~25% of the EE thread;
-  they read MAC flags with pipeline timing, so they run on the exact path).
-
-## 2026-10-22 - Native VU0 programs; no FP contraction
-- VU0 programs 0x0CF8 (sector box clip) and 0x0EB8 (3x matrix product) ran
-  ~160k times / 5 s on the interpreter's exact path (they read MAC flags):
-  ~25% of the EE thread. They are now C++ (`src/game/vcs_vu0_native.cpp`),
-  transcribed pair by pair with the flag latency spelled out, using the same
-  per-lane maths as the compiled VU1 code. Registered by code hash.
-- Verification (`PS2X_VU0_VERIFY=1`) first showed 1-ulp differences: the
-  *interpreter* was wrong - /arch:AVX2 let clang fuse `acc + a * b` into FMA
-  (one rounding). The PS2 rounds product and sum separately. The runtime and
-  runner now build with -ffp-contract=off; after that, 4.2 million live calls
-  matched exactly (VF, VI, ACC, VU0 memory), and compiled VU1 still matches.
-- In game (i7-7700K): ~46-67 VBlanks/s (was 35-50 before, 11 at the start of
-  the performance work). Remaining top costs: generated game code ~31%, T4
-  texture swizzle (WriteP4) ~9%, DMA chain copy (memmove) ~7.5%, HW backend
-  recording ~7%, scheduler checkpoints ~4%.
-
-## 2026-10-22 - SPU2 emulated in the IOP; IOP time follows the wall clock
-- The SPU2 lives in ps2xIOP (`core/iop_spu2.cpp`), behind the IOP's memory map
-  and DMA channels 4/7, rather than as a high-level libsd replacement: VCS's
-  CDSTREAM.IRX drives libsd directly, and its streaming depends on SPU2 IRQ
-  addresses and DMA-complete callbacks, which an HLE layer would have to fake.
-- The mix (48 kHz stereo, one frame per 768 IOP cycles) goes to a raylib audio
-  stream through a ring buffer with an adaptive target fill (60 ms, +30 ms per
-  underrun, max 250 ms). Drift is absorbed by resampling within +-0.5%. A first
-  version resampled by up to +-8%: when the buffer ran low the music audibly
-  slowed down, which the user heard as "audio slows down with the frame rate".
-- IOP time was derived only from accounted EE cycles, so when the EE ran below
-  full speed the SPU2 produced 70-90% of real-time audio and playback stuttered
-  in step with the frame rate. On hardware the IOP/SPU2 keep real time whatever
-  the EE does, so each IOP batch now brings IOP time up to the host clock (at
-  most 50 ms at once; lag > 1 s is forgiven). Measured: 100% production and 0
-  underruns at 20-60 VBlanks/s (slow host simulated with PS2X_SLOW_VBLANK_MS).
-  Stream refills (DMA bytes, IRQs per second) are the same at 20 and 60
-  VBlanks/s: CDSTREAM feeds music from the IOP side, not per game frame.
-  `PS2X_IOP_REALTIME=0` turns it off.
-
-## 2026-10-22 - Native port roadmap decisions (docs/NATIVE_PORT_ROADMAP.md)
-The user's choices on the roadmap's open questions:
-- Start with milestone 1 (automation / coverage rig), then milestone 2 (correctness sweep), and
-  carry the roadmap out autonomously, committing at milestones and major changes.
-- Movies: FFmpeg as the decoder.
-- 60 fps: a settings-menu option, off by default (30 fps stays the authentic default). (Superseded 2026-10-30: 60 fps
-  with frame-rate independent timing is the default.)
-- IOP retirement (milestone 6): do it.
-- Windows only for now; milestone 9 (portability / distribution) is out of scope until further notice. (Superseded
-  2026-10-30: native Linux, see that entry.)
-- Game knowledge goes into docs/game-internals.md (successor of ENGINE.md, each fact with how it was
-  found); AGENTS.md is the working contract for agents.
-
 ## 2026-10-23 - Render submission on its own thread; frame-rate independence next
 - The user's order: the render submission worker first, then frame-rate independence (a variable time step:
   "remove dependence on the framerate for gameplay"), not fixed-step interpolation. The worker comes first because
@@ -219,31 +134,13 @@ The user's choices on the roadmap's open questions:
 
 ## 2026-10-23 - Profile-guided, ThinLTO build for play; plain build for development
 - `tools/build.py --opt pgo` (ThinLTO + PGO) is what to play and measure with: game code ~20-30% faster
-  (PROGRESS.md milestone 4). The profile comes from an instrumented build (build/pgo-gen) playing tools/bench.py and
+  (PERFORMANCE.md). The profile comes from an instrumented build (build/pgo-gen) playing tools/bench.py and
   the reference scenes; it lives in build/pgo (derived from the user's own game, never committed) and is retrained
   with `--opt pgo --train` after large changes - a stale one still builds, changed functions just lose its benefit.
 - `--opt none` stays the development setting (no ThinLTO relink); the choice is kept in the CMake cache until changed.
   (2026-10-27: a fresh build directory is now `lto`, with `--quick` for `none` - see that entry.)
 - Calls between recompiled functions got an inline fast path in the runtime header rather than a recompiler change:
   same effect on every call site, no regenerated code, and `PS2X_FAST_DISPATCH=0` switches it off.
-
-## 2026-10-25 - Independent timing up to 240 fps; the ped-movement branch below step 0.5 patched
-- Found what broke below the 0.5 step (docs/PERFORMANCE.md 5, game-internals.md 4): FUN_001f1d38 turns a ped's
-  animation movement into a velocity with `* 0.5` instead of `/ step` when the step is under 0.5 - a branch the PS2
-  never takes (CTimer floors the step). One instruction patch (game/vcs/overrides.toml: the constant it compares with
-  becomes 0.001) sends every real step down the `/ step` path; steps of 0.5 or more run exactly as before.
-- The audit then matches 1/30 - 1/100 at 1/144, 1/200 and 1/240 (running, driving, falling; sprint -5% / -11% at
-  1/200 / 1/240), so independent timing's ceiling goes from 100 to 240 fps (step floor 50/240). Caps offered: 30 / 60
-  / 100 / 120 / 144 / 165 / 240 / display refresh / unlimited (both up to 240). Missions above 100 fps are not
-  playtested yet; the four frame-counter blinkers outside the 2D pass blink faster as before.
-
-## 2026-10-24 - Independent timing capped at 100 fps for now
-- VCS clamps its time step to at least 0.5 (1/100 s; Vice City used 0.01). With the clamp lifted, the frame-rate
-  audit shows the player running at a fifth of the speed at 1/120 s - code somewhere assumes steps of 0.5 or more.
-  Rather than run the game fast (keeping the clamp above 100 fps) or let it break, independent timing keeps the
-  game's 0.5 floor and caps the frame rate at 100. The cap setting offers 30 / 60 / 100 / display refresh (up to
-  100) / unlimited (up to 100). Finding and fixing what breaks below 0.5 (then 120 / 144) is phase 3 work;
-  `VCS_MIN_STEP` lowers the floor to test it.
 
 ## 2026-10-24 - Movies played natively; the intro skippable from the settings
 - CMoviePlayer::Play is replaced at its entry rather than feeding the game's own libmpeg / IPU player: no IPU, no
@@ -272,7 +169,7 @@ The user's choices on the roadmap's open questions:
 
 ## 2026-10-24 - RSL world draws: record and replay at the VIF level, on by default
 
-Phase 2 of RSL_SUBMISSION.md for world sectors. The world draw's geometry is drawn at a MARK put in place of its REF,
+Phase 2 of NATIVE_RENDERER.md for world sectors. The world draw's geometry is drawn at a MARK put in place of its REF,
 from a recording of what the VIF did with the block the first time (UNPACK results, MSCALs, meshes) rather than from a
 decoder of our own:
 - **Exact by construction**: the recorded VU qwords are the interpreter's own UNPACK results, the MSCALs run through
@@ -313,7 +210,7 @@ Draw-call replay stays the way to remove the remaining copy and flush together.
 
 ## 2026-10-24 - Block validity by write watch, not by reading the bytes
 
-Step 4 (FULLY_NATIVE.md) needs to know at the frame kick whether a world / model block still holds the bytes its
+Step 4 (NATIVE_RENDERER.md) needs to know at the frame kick whether a world / model block still holds the bytes its
 recording was made from, without copying or hashing it (the distinct blocks are ~85% of the marked bytes: a per-frame
 check by content would cost as much as the copy). Chosen: the OS's write watch on guest RAM, folded into per-page
 generations once per kick. Not page protection: the stream thread reads the disc straight into guest RAM, and a kernel
@@ -321,9 +218,19 @@ write into a protected page fails instead of faulting. Not hooks on the game's s
 path that writes packet memory would have to be found and kept up. Exact by construction (any write to any of a
 block's pages makes it dirty), checked with a decide-copy-compare mode (2.4M decisions, 0 wrong).
 
+## 2026-10-25 - Independent timing up to 240 fps; the ped-movement branch below step 0.5 patched
+- Found what broke below the 0.5 step (docs/PERFORMANCE.md 5, game-internals.md 4): FUN_001f1d38 turns a ped's
+  animation movement into a velocity with `* 0.5` instead of `/ step` when the step is under 0.5 - a branch the PS2
+  never takes (CTimer floors the step). One instruction patch (game/vcs/overrides.toml: the constant it compares with
+  becomes 0.001) sends every real step down the `/ step` path; steps of 0.5 or more run exactly as before.
+- The audit then matches 1/30 - 1/100 at 1/144, 1/200 and 1/240 (running, driving, falling; sprint -5% / -11% at
+  1/200 / 1/240), so independent timing's ceiling goes from 100 to 240 fps (step floor 50/240). Caps offered: 30 / 60
+  / 100 / 120 / 144 / 165 / 240 / display refresh / unlimited (both up to 240). Missions above 100 fps are not
+  playtested yet; the four frame-counter blinkers outside the 2D pass blink faster as before.
+
 ## 2026-10-25 - Draw items: one tag in the chain per draw, the block decided at the kick
 
-FULLY_NATIVE.md step 4 asked for world / model draws that make no packets. Chosen: the draw call becomes an item (its
+NATIVE_RENDERER.md step 4 asked for world / model draws that make no packets. Chosen: the draw call becomes an item (its
 flush when all CNTs, its GS registers, its block), and the packet buffer keeps one 16-byte CNT per draw whose MARK /
 NOP name the item and the frame. Not "no tag at all": 2D, effects, texture uploads and the setters' own uploads still
 go through the chain between the draws (step 5), and the tag is what keeps each draw in its place among them. The
@@ -354,9 +261,9 @@ hook points where a caller may hold the cursor - one such caller (`FUN_00240ED8`
 mode cannot see this class (it keeps the packets). The price is a NEXT per run (~32 a frame) and dead bytes in the
 buffer; the chain's walk in 5g skips both.
 
-## 2026-10-26 - No second way to start a frame (FULLY_NATIVE.md 5g dropped)
+## 2026-10-26 - No second way to start a frame
 
-5g would have handed the item list to the worker without walking the chain. Measured after 5h: the kick takes 0.23 ms
+The idea was to hand the item list to the worker without walking the chain. Measured after 5h: the kick takes 0.23 ms
 a chain, 0.19 ms of it the items' resolve, which stays either way; the walk and copy of the ~300 remaining tags (the
 root lists, the item tags, the runs' NEXTs) cost ~0.04 ms. The chain is kept as what orders the frame: one path, the
 walker's checks (verify modes, the census) keep working, and nothing is drawn from the chain's own bytes any more.
@@ -368,6 +275,20 @@ Chosen: zlib 1.2.2's own loop, so every call leaves `next_in` / `avail_in` / `ho
 checkable call for call against the original (`VCS_NATIVE_INFLATE_VERIFY`) - with only the copies that cannot overlap
 done as `memcpy`. A faster decoder would stop at other points and leave zlib's state different between calls (the
 final output the same); the ~20 ms an area load costs now did not justify losing the per-call check.
+
+## 2026-10-26 - The trainer: the game's script commands, nothing saved, the game's input taken while open
+
+The user asked for a trainer like RDR2's (docs/TRAINER.md). Chosen:
+- Everything the game has a script command for goes through it (run on the game's own script VM), rather than
+  writing the game's structures: the commands keep the game's own bookkeeping (wanted level and police, streaming,
+  vehicle creation and ownership). Only values that drift every frame (health, ammunition, a clip, a vehicle's
+  health) are written directly while their switch is on - a command per frame would cost a script each time.
+- Switches are not saved in vcs.ini: the game starts authentic every time; the trainer is used, not configured.
+- The menu takes the game's input while open (as the settings menu does): its keys are the game's D-pad, Start and
+  Select. RDR2's trainer lets the game keep the keys it does not use; here every menu key is a game button.
+- Trainer scripts must never be in a save: started only while the game runs, taken back out when it pauses.
+- Models are streamed asynchronously with a time-out rather than `LOAD_ALL_MODELS_NOW`, which froze the game when the
+  streaming memory was full.
 
 ## 2026-10-27 - The optimised build is the default; `--quick` for development
 The user asked for installing to be as easy as possible. A fresh build directory now configures with ThinLTO
@@ -404,19 +325,21 @@ The user asked for 21:9 and 32:9. "21:9" monitors are 2.37 (2560x1080) or 2.39 (
   wider than 32:9 is untested (triple screens would need checking: the view passes 140 degrees).
 - No separate FOV setting: the game's horizontal FOV is kept for the middle 4:3 and the sides are added.
 
-## 2026-10-26 - The trainer: the game's script commands, nothing saved, the game's input taken while open
+## 2026-10-27 - Per-frame mission meters: each instruction on the time step, not the scripts at 30 Hz
 
-The user asked for a trainer like RDR2's (docs/TRAINER.md). Chosen:
-- Everything the game has a script command for goes through it (run on the game's own script VM), rather than
-  writing the game's structures: the commands keep the game's own bookkeeping (wanted level and police, streaming,
-  vehicle creation and ownership). Only values that drift every frame (health, ammunition, a clip, a vehicle's
-  health) are written directly while their switch is on - a command per frame would cost a script each time.
-- Switches are not saved in vcs.ini: the game starts authentic every time; the trainer is used, not configured.
-- The menu takes the game's input while open (as the settings menu does): its keys are the game's D-pad, Start and
-  Select. RDR2's trainer lets the game keep the keys it does not use; here every menu key is a game button.
-- Trainer scripts must never be in a save: started only while the game runs, taken back out when it pauses.
-- Models are streamed asynchronously with a time-out rather than `LOAD_ALL_MODELS_NOW`, which froze the game when the
-  streaming memory was full.
+PHI_A2's heat bar (and meters in eleven more missions, game-internals.md 11f) change by a fixed amount every frame,
+so they ran 4.8x fast at 144 fps. Two ways to fix it:
+- Run the script VM at the PS2's 30 Hz above 30 fps (skip CTheScripts on frames in between, with the time step summed
+  for them). Every per-frame script assumption would be as on the PS2 at once, cutscene camera moves and object
+  animations included - but everything scripts move each frame (attached objects, cameras pointed per frame, cars
+  held to a speed) would update at 30 Hz inside a 144 fps picture, script reactions would come up to 33 ms late, and
+  the timers / WAITs would have to be fed the skipped time. Changes the whole game's behaviour for a few missions.
+- Chosen: scale just the listed instructions by the frame's step over 1/30 s, the way the game's own timed opcodes
+  (0x0031 - 0x0034) do it - what the mission would have used had the PS2 not been locked to 30. Every site is in a
+  table with its mission, offset and decoded operands and is checked before it is touched, so a different build or a
+  mod's MAIN.SCM leaves it alone; the survey that found them is written down so the next one is a table row. Visual
+  per-frame animations are left at the frame rate for now (looks only).
+Off in original timing at 30 fps (the game's own handlers, bit-exact); `VCS_SCRIPT_TIMESTEP=0` turns it off elsewhere.
 
 ## 2026-10-28 - Music / effects volume: the game's own levels, kept across loads
 
@@ -452,22 +375,6 @@ The user asked for flexible settings players can change. Choices:
   Graphics defaults; presets never touch controls or sound.
 - **Volume** squared (the slider's middle is about -12 dB), master after the mix so the game's own levels and the
   SPU2 output stay bit-identical for the checks (`PS2X_AUDIO_DUMP` records before it).
-
-## 2026-10-27 - Per-frame mission meters: each instruction on the time step, not the scripts at 30 Hz
-
-PHI_A2's heat bar (and meters in eleven more missions, game-internals.md 11f) change by a fixed amount every frame,
-so they ran 4.8x fast at 144 fps. Two ways to fix it:
-- Run the script VM at the PS2's 30 Hz above 30 fps (skip CTheScripts on frames in between, with the time step summed
-  for them). Every per-frame script assumption would be as on the PS2 at once, cutscene camera moves and object
-  animations included - but everything scripts move each frame (attached objects, cameras pointed per frame, cars
-  held to a speed) would update at 30 Hz inside a 144 fps picture, script reactions would come up to 33 ms late, and
-  the timers / WAITs would have to be fed the skipped time. Changes the whole game's behaviour for a few missions.
-- Chosen: scale just the listed instructions by the frame's step over 1/30 s, the way the game's own timed opcodes
-  (0x0031 - 0x0034) do it - what the mission would have used had the PS2 not been locked to 30. Every site is in a
-  table with its mission, offset and decoded operands and is checked before it is touched, so a different build or a
-  mod's MAIN.SCM leaves it alone; the survey that found them is written down so the next one is a table row. Visual
-  per-frame animations are left at the frame rate for now (looks only).
-Off in original timing at 30 fps (the game's own handlers, bit-exact); `VCS_SCRIPT_TIMESTEP=0` turns it off elsewhere.
 
 ## 2026-10-28 - Per-frame vehicle physics: scaled by the step, the brake's constants from guest RAM
 
@@ -690,7 +597,7 @@ every file came out up to 13.5 h in the future, newer than any build.ninja CMake
   vector paths (`ps2_vu1_compiled.h`, `__SSE4_1__` in `ps2_runtime_macros.h`) have per-lane fallbacks that do the same
   operations. `vu1v` (compiled VU1, native VU0) needs only AVX, so it is on `__AVX__` now: AVX builds keep it, SSE4
   builds take the per-lane version (which had never been compiled: `vcs_vu0_native.cpp` shuffled `__m128` itself).
-  Checked by recompiler output and scene captures (PROGRESS.md, 2026-10-31).
+  Checked by recompiler output and scene captures.
 - A tool that fails now ends its log with how it ended (`toolchain.describe_exit`: the NTSTATUS name, or the signal),
   and the launcher gets `illegal_instruction` / `missing_dll` instead of a bare `recompiler_failed`.
 
@@ -964,14 +871,6 @@ slowed the GS stage's decode more than they saved. `PS2X_HW_EARLY_TEXTURES=1` tu
 should decide the default. The cruise takes a copy of the player's card (`build/rig/saves/user`) where the rig's
 Fort Baxter card is missing; never the live card, and no new game (its first mission keeps the player out of the car).
 
-## 2026-11-02 - Vulkan drops the GS shader's depth output; D3D11 keeps it until checked
-
-The user's city hitches on the Linux laptop are partly the GPU (PERFORMANCE.md 26). The GS pixel shader's depth output
-dates from the GL renderer, where NDC lost precision; with D3D / Vulkan's 0..1 depth the rasterised value is the same,
-and dropping the output brings early depth rejection back (~1.5 ms of a ~10.7 ms GPU frame on the HD 520). Reference
-scenes on Vulkan show no change beyond run-to-run noise. D3D11 is the reference renderer and its GPU has the headroom,
-so it keeps the shader depth until a scenes compare on Windows says the same; then both can share the default.
-
 ## 2026-11-03 - Linux releases: an AppImage, glibc 2.35 and up, shipped with Windows
 
 For the Linux launcher's first release the user chose **an AppImage** (not a tarball), **support for older
@@ -1020,7 +919,7 @@ only a short time after it stops to go slowly back behind the car.
 - **Car camera return** (Keyboard > Mouse): 1.5 s by default, 0.5 / 1 / 2 / 3 / 5 s or Never. It is part of the mouse
   camera (a control choice, on by default with it); `VCS_CARCAM=0` is the switch back to the stick path.
 
-## 2026-11-03 - Windows without Visual Studio: llvm-mingw as an option, D3DCompile instead of fxc (the user's request)
+## 2026-11-03 - Windows without Visual Studio: llvm-mingw the default, D3DCompile instead of fxc (the user's request)
 
 The user asked for Visual Studio to stop being a build dependency, the way Linux builds with a plain clang. Done as an
 option first (the user's choice: keep the Visual Studio build until the new one is checked against it):
@@ -1070,7 +969,7 @@ sky. Not reproducible here: the GTX 1080 Ti and WARP (`PS2X_RHI_WARP=1`) both dr
 the 0x02c0 re-draws (CPU-made vertices, Z ~0.0016-0.0036, ZTST GEQUAL, no Z write, `Cs*FIX + Cd`), depth tested
 against the world and models, which the native vertex shaders write; the sky's pixels keep the frame's depth fill (0).
 "Visible only over the sky" is the fire's depth losing to any written depth. Every draw wrote its depth from the pixel
-shader (SV_Depth) - the GL renderer's precision fix (2026-11-02 above): the driver's depth-export path, late Z, and on
+shader (SV_Depth) - the GL renderer's precision fix (with D3D's and Vulkan's 0..1 depth range it is not needed; Vulkan had dropped it on 2026-11-02, which brought early depth rejection back: ~1.5 ms of a ~10.7 ms GPU frame on an HD 520): the driver's depth-export path, late Z, and on
 AMD a hierarchical Z kept beside it; the one step where the drivers that work and the ones that don't can differ, and
 it was only ever needed for GL. So D3D11 uses the rasterised depth like Vulkan: the same value (the vertex depth,
 screen-linear; `pos.w` 1 for recorded draws, `pos.z = depth * w` for native ones), and better defined than the shader's
@@ -1135,6 +1034,65 @@ mouse, Escape and Enter): Start was Enter and the menu took only the pad's butto
   towards the middle of the screen - the player had to point a little off an item; game-internals.md 6m. The menu
   check now moves the cursor in window pixels, through the same mapping as the real cursor.)
 - Would change: a menu page whose items can't be reached by focus moves (none seen) would need its own handling.
+
+## 2026-11-05 - The keyboard: PC actions as in Vice City / San Andreas on PC (the user's request)
+
+The user asked for the PC games' control scheme (CPad / CControllerConfigManager: an action per key, by situation)
+instead of a key per PS2 button. Keyboard > **Control scheme** is now **PC (Vice City / San Andreas)** by default:
+actions on foot, in a vehicle, on foot and in vehicles, and in the game's menus (paused, no player yet, or the player's
+controls held by the game - cutscenes, shops), each pressing the PS2 button VCS's default controller setup gives that
+action (the game's own key names, game-internals.md 12a). The same key can do one thing on foot and another in a car (W
+walks / accelerates, Shift sprints / honks, Q / E change weapons / look left and right), as in the PC games; the settings
+menu keeps keys exclusive per situation (a group can be a list, `settings::Spec::group`). Default keys are Vice City's
+(`InitDefaultControlConfiguration`, 0x6197A0 in gta-vc.exe), with San Andreas' Q / E for the weapons (0x530640 in
+gta_sa.exe 1.0): Vice City's keypad Enter / Delete are not separate keys here (Keypad Enter is Enter). Escape is the
+pause menu, fixed as in the PC games (it can't be a binding: it cancels one in the menu). A key held from a menu into
+play (Enter choosing Resume) does nothing on the other side until let go.
+
+Ported onto 0.3.0 (2026-11-14), after the game's pause menu got its own keys and mouse (2026-11-05 above, game/vcs_frontend.h):
+the PS2 scheme's Start stays on Escape (that entry's choice; the PR was written when it was Enter), and the PC scheme's fixed
+Escape goes through the same filter as the bindings, so while the pause menu is up Escape is the menu's back (Triangle) and
+Enter its select, as with the PS2 scheme. The mouse wheel's radio while driving (issue 90) applies to both schemes.
+
+(The old scheme, PS2 buttons, stayed beside it until 2026-11-19 and is gone since; the test tools press the actions'
+keys.)
+
+Then (the user's request): **Walk** is on Alt, as in San Andreas (Alt + Enter stays the full-screen switch: Enter does
+not enter a car while walking, F does). **Secondary fire** (right mouse button) presses R1, VCS's second vehicle weapon
+(C0VEWE2: the Hunter's cannon; its rockets and the fire engine's water are VEWEP, Circle - primary Fire). R1 is also
+the handbrake, so in a car it brakes: that is the game's own layout, not ours to split.
+
+And VCS's unarmed combat (the user's request): locked on with the fists, Cross is a heavy attack, Square blocks while
+held and Triangle grabs (UCBT_01..03, game-internals.md 12a) - on the PC scheme's keys those were Shift (sprint), Space
+(jump) and F (enter vehicle). A **Fighting** situation (on foot, weapon slot 0, the target button held - its keys or the
+gamepad's R1) has its own keys: Heavy attack Space / mouse 4, Block Shift / mouse 5, Grab F; light attack stays Fire.
+Its keys win over the other bindings of the same keys meanwhile, so they may share keys with anything (group "fight").
+The help says "when you are unarmed"; whether melee weapons grab / block too is not checked, so they keep the on-foot
+keys.
+
+And (the user's request) a key can do several actions: Keyboard > **Share keys between actions** (`controls.share_keys`,
+on) - binding a key no longer takes it from the other controls of its group, and the menu names them ("Space also
+does: ..."). The pad read already presses every control whose key is down. The fighting keys still win over the
+on-foot keys while fighting, and the PS2 scheme's driving keys over its others while driving: those overrides are
+the situations, not exclusivity. Off is the old behaviour.
+
+2026-11-06 (the user's request: work as the PC games do): Share keys between actions is gone. Vice City's and San
+Andreas' Controls menus (CMenuManager's key capture, 0x4903D0 in gta-vc.exe, 0x57DB20 in gta_sa.exe) clear the
+action's slot, then `DeleteMatchingActionInitiators` (0x616870 / 0x531C90) silently clears the key from every action
+whose type can be active together with this one's (`GetActionType`, 0x6167A0: common, third person, first person,
+first + third, vehicle, vehicle + third), then bind it. So a key does one thing per situation, and sharing across
+situations is the design (W: forward / accelerate). Our groups now say the same: each PC action's group is the list of
+situations it works in (`pcGroup`), and two clash when the lists meet. The situations follow the PC types: first person
+(the weapon views, `scopeMode`) is its own - zoom keys may share with on-foot-only keys, and in a scope the on-foot-only
+actions do nothing (`AffectControllerStateOn_ButtonDown`: first person or third, never both); movement, Fire and Target
+work in both. The menu names what lost the key (the PC games don't). The fighting keys stay a group of their own (VCS's
+addition, no PC counterpart): they win over the on-foot keys while fighting.
+
+Then the defaults the rule allows (the user's request): the arrow keys move on foot and drive (Up / Down accelerate and
+brake, Left / Right steer), Vice City's own defaults, as the second slots of those actions; in the menus they are still
+the D-pad. VCS uses the D-pad while playing only for the forklift's forks (C0FLUP / C0FLDN, Phil's mission): Forklift
+forks up / down, Page Up / Page Down - the sniper zoom's keys, which only work in a scope. The D-pad while playing keeps
+rows of its own, unbound; the shops' cursor (C0AMMOV) is the left stick or the D-pad, so the arrows still work there.
 
 ## 2026-11-06 - Car reflections: Smooth above 1x by default, the PS2's sampling at 1x (the user's request)
 
@@ -1240,16 +1198,6 @@ chose two density sliders and, for draw distance, the LOD scale with the far pla
   on the PS2, and thinned Vice City's haze. Kept as a test switch, `VCS_FAR_CLIP=<metres>`; it would need its own
   work on the distant LOD's colours to be an option.
 
-## 2026-11-18 - Draw distance raises the cars' detail distances too
-
-The player raised the draw distance and saw cars far away still drawn low detail. The game picks a vehicle's detail
-level from distances set once a frame from GenerationDistMultiplier, which the draw distance's LOD scale never touches
-(game-internals.md 6o). Above 100 % the module replaces that function (FUN_0036EBF8, a short leaf: no guest call
-left to chain) with the same stores and the vehicle distances times the draw distance; at 100 % the original runs, so
-the authentic default is the executable's code. It follows the draw distance, not the car distance: the latter is
-where traffic spawns, the former how far detail shows, and the menu text of Draw distance already says "detailed
-models".
-
 ## 2026-11-08 - The NPC drive-by's fire rate (the user's request)
 
 The user saw NPCs in cars fire SMGs far too fast, faster at high frame rates, and asked whether it was frame timing or
@@ -1323,12 +1271,12 @@ this ran. No choice below was put to the user first; they are for review.
 - **The lock is not worked around.** Locked, the user's session has neither the graphics card (logind hands
   `/dev/dri/*` to the greeter) nor a window manager that maps windows. No VT switch, no unlock, no change to the
   device's permissions: the checks that read the game's memory or its log ran on the null renderer (the game at full
-  speed, no picture), one picture came from llvmpipe, and what needs the card is listed as not checked (PROGRESS.md
-  milestone 9, LINUX.md "A locked desktop").
+  speed, no picture), one picture came from llvmpipe, and what needs the card is listed as not checked (LINUX.md
+  "A locked desktop").
 - **Hidden runs, against the laptop's rule of shown test windows** (2026-10-30): a locked desktop shows none - a shown
   window never leaves `SDL_ShowWindow`. The rule stands for an unlocked desktop.
-- **The Vulkan backend prints `[rhi] graphics cards` too**, as D3D11 does since issue 112: the setting's comment,
-  PROGRESS.md and the entry above name that line as the answer to "which card did it take?", and on Linux there was
+- **The Vulkan backend prints `[rhi] graphics cards` too**, as D3D11 does since issue 112: the setting's comment
+  and the entry above name that line as the answer to "which card did it take?", and on Linux there was
   none. Each device comes with its kind (Vulkan's device type: dedicated, integrated, virtual, software) and, when it
   cannot be used, what it lacks. A second line says when only Mesa's software renderer is left: found here by
   accident (the locked desktop), it is also what a player without a Vulkan driver gets - a few frames a second, and
@@ -1393,8 +1341,7 @@ So all of it is out again - the module, its setting (Walking camera return), its
 the three commits (6948b7a, 993d670, ea5628e stay in the history). On foot the mouse turns the game's own camera at
 the pad read and steers the player, as since 2026-10-29. **The wall stop is back with it** (the mouse's camera
 standing at a building's edge): its fix was part of the module. Kept, as the rules of this repository ask: what was
-found out about the game (game-internals.md 12b "On foot: the stick, the camera on its string, walls"), the open item
-in PROGRESS.md, and this entry. Not kept: the `--only` option of `tools/controls_check.py` and the gamepad-driven
+found out about the game (game-internals.md 12b "On foot: the stick, the camera on its string, walls"), and this entry. Not kept: the `--only` option of `tools/controls_check.py` and the gamepad-driven
 `framerate_audit.py` footcam scenario, which came with those commits.
 
 For another attempt: every build was exact to its specification in the checks and still wrong in the hand - the
@@ -1440,7 +1387,7 @@ turned stick (the pull-in toward the player), through the game's own switch for 
   that cannot be used lacks, and after "; not in the list:" the devices the menu leaves out (llvmpipe, Vulkan older
   than 1.3), so a log still shows that only the software renderer was there. "(VCS_VK_DEVICE)" follows the card's name
   when that switch chose it. The software renderer's warning line stays as it was.
-  Seen on the laptop's HD 520 (PROGRESS.md milestone 9): the "(integrated)" mark in the log and in the menu - where the
+  Seen on the laptop's HD 520 (2026-11-12): the "(integrated)" mark in the log and in the menu - where the
   closed row cuts it to "(integr", Mesa's name being longer than the box; left as it is, for the user to decide.
   0.2.5's draft notes: the graphics card bullet describes the list by name, for both systems (it still said Fastest /
   Power saving / System default, which no release ever had).
@@ -1486,7 +1433,7 @@ turned stick (the pull-in toward the player), through the game's own switch for 
 ## 2026-11-14 - Effects as on the PS2 at any frame rate; "Reduce Post Processing Effects" turns it back (the user's decisions)
 
 - The light trails (the motion blur read a PS2 frame back), the particles, lightning, clouds, camera shake, explosions
-  and the other effects that counted frames run at the PS2's 30 a second at any frame rate (PROGRESS.md milestone 4):
+  and the other effects that counted frames run at the PS2's 30 a second at any frame rate:
   the user found them authentic.
 - Above 30 fps or 1x the motion blur is a quarter weaker (`PS2X_HW_BLUR_STRENGTH`, 0.75): at speed in a car its ghost
   stood out a little more than on the PS2 (the user's request, "only slightly").
@@ -1555,6 +1502,55 @@ The player reported no reload animation and asked for the key in vehicles too. C
   the next frame. The key fills the clip at once during a drive-by burst - what letting go of the trigger already does -
   rather than inventing a delay or an animation the game has none of.
 
+## 2026-11-17 - Far palms solid, character shadows, car distance; the instant first shot always on (the player's requests)
+
+- **Far palms: an option, off by default** (Enhancements > World > Solid far palms; game-internals.md 7b): the
+  palms that still looked like ghosts at 200 % draw distance are the game's own distance fade (the PS2 draws them the
+  same way), so authentic stays the default and the player's vcs.ini has it on. It works on the VU1 constants the EE
+  wrote for the packet (the grey colour scale's alpha, raised to 1.0 - the solid models' value; 0.502, the first
+  version's target, is half transparent), before the packet is drawn: no guest code changed, and the same
+  values reach the native draw and the VU1. The test is the grey .xyz the palms carry - buildings' tinted scales and
+  their alpha of 1 never match. Not under PS2X_HLE=0 (the hook is the native draw's).
+- **Character shadows: an option, on by default** (game-internals.md 12d): the three shadow stores return early for
+  the `shad_ped` texture - one test, no state, and cars / lamps keep their shadows. Skipping only the store keeps the
+  game's shadow list and its render untouched.
+- **Car distance: like the ped distance, capped at 200 %** (game-internals.md 12d): the game's GenerationDistMultiplier
+  is scaled only between the car spawner and the end of the car removal, so spawn spots and the removal distance move
+  out together (a car is never made where it is removed at once) and the ped step and everything else see the camera's
+  value. The hook writes before the original runs and the next hook in the frame puts the value back - nothing relies
+  on code after a guest call (AGENTS.md rule 2).
+- **Instant first shot always on, no option** (the user: "elimina la opción del instant first-shot, que siempre venga
+  activada"): this replaces 2026-11-18's "an option, off by default". `VCS_QUICK_FIRST_SHOT=0` keeps the original
+  reachable for comparisons (the switch back AGENTS.md asks for).
+
+## 2026-11-17 - Distant lights: Project2DFX's table, drawn by the host renderer
+
+- **An option, off by default** (Enhancements > World > Distant lights; game-internals.md 7c): the PS2 game shows no
+  far street lights, so authentic stays the default. The lights and their rules are Project2DFX's (ThirteenAG's PCSX2
+  plugin for VCS: the table, the hours, the blinking, the traffic lights' minutes, the radius by distance), so the
+  option looks like the mod players know.
+- **Drawn as a host overlay, not through the game's corona sprites**: the plugin calls the game's sprite code from
+  injected PS2 code, which here would mean calling guest functions from host code (never run to the end - AGENTS.md)
+  or patching the game's render list. The renderer instead gets a list of additive, Gouraud-shaded fans on the GS stage,
+  in stream order, with the camera taken from the frame's own VU1 matrices (so the glows line up with the world
+  exactly, Hor+ included) and the world's depth test. It goes in before the bloom / frame copy, so the glows bloom like
+  the game's coronas.
+- **The table is downloaded, not committed**: lodl.c holds no game data (positions and colours typed by the mod's
+  authors, MIT), but it is someone else's file, kept up to date upstream; CMake fetches it with its hash pinned (VCS_DATA_FILES), deps.py
+  bundles it for offline release builds, and without it the option just stays dark (`[lodlights] no light table`).
+- **Off in interiors** (`currArea` not 0 / 4): interiors are drawn far from the city, and the city's lights within
+  1000 m of them would float in the void.
+
+## 2026-11-18 - Draw distance raises the cars' detail distances too
+
+The player raised the draw distance and saw cars far away still drawn low detail. The game picks a vehicle's detail
+level from distances set once a frame from GenerationDistMultiplier, which the draw distance's LOD scale never touches
+(game-internals.md 6o). Above 100 % the module replaces that function (FUN_0036EBF8, a short leaf: no guest call
+left to chain) with the same stores and the vehicle distances times the draw distance; at 100 % the original runs, so
+the authentic default is the executable's code. It follows the draw distance, not the car distance: the latter is
+where traffic spawns, the former how far detail shows, and the menu text of Draw distance already says "detailed
+models".
+
 ## 2026-11-18 - Texture packs in PCSX2's format (the player's request)
 
 The player asked whether the port takes texture packs and pointed at another VCS port that loads PCSX2's. Claude's
@@ -1580,27 +1576,6 @@ choices:
 - **On by default**: with no pack in the folder it changes nothing (the original game), so a player only has to copy
   the pack. Dumping is off by default.
 
-## 2026-11-17 - Far palms solid, character shadows, car distance; the instant first shot always on (the player's requests)
-
-- **Far palms: an option, off by default** (Enhancements > World > Solid far palms; game-internals.md 7b): the
-  palms that still looked like ghosts at 200 % draw distance are the game's own distance fade (the PS2 draws them the
-  same way), so authentic stays the default and the player's vcs.ini has it on. It works on the VU1 constants the EE
-  wrote for the packet (the grey colour scale's alpha, raised to 1.0 - the solid models' value; 0.502, the first
-  version's target, is half transparent), before the packet is drawn: no guest code changed, and the same
-  values reach the native draw and the VU1. The test is the grey .xyz the palms carry - buildings' tinted scales and
-  their alpha of 1 never match. Not under PS2X_HLE=0 (the hook is the native draw's).
-- **Character shadows: an option, on by default** (game-internals.md 12d): the three shadow stores return early for
-  the `shad_ped` texture - one test, no state, and cars / lamps keep their shadows. Skipping only the store keeps the
-  game's shadow list and its render untouched.
-- **Car distance: like the ped distance, capped at 200 %** (game-internals.md 12d): the game's GenerationDistMultiplier
-  is scaled only between the car spawner and the end of the car removal, so spawn spots and the removal distance move
-  out together (a car is never made where it is removed at once) and the ped step and everything else see the camera's
-  value. The hook writes before the original runs and the next hook in the frame puts the value back - nothing relies
-  on code after a guest call (AGENTS.md rule 2).
-- **Instant first shot always on, no option** (the user: "elimina la opción del instant first-shot, que siempre venga
-  activada"): this replaces 2026-11-18's "an option, off by default". `VCS_QUICK_FIRST_SHOT=0` keeps the original
-  reachable for comparisons (the switch back AGENTS.md asks for).
-
 ## 2026-11-18 - Solid palms, an instant first shot, peds farther away (the player's requests)
 
 - **Palms: mip levels histogram-matched, always on** (game-internals.md 7b): the see-through palms came from the mip
@@ -1609,33 +1584,11 @@ choices:
   averages for comparison. Coverage at one threshold (alpha-to-coverage mips) changed little - the fronds are blended,
   so what shows is how many texels are half transparent; matching the whole histogram keeps that share. Only
   textures that are mostly clear-or-solid are touched, so smoke and glows keep their soft mips.
-- **Instant first shot: an option, off by default** (game-internals.md 12c): the half-second wait before the Mac 10's
-  and Micro SMG's first bullet is the original game's (the same with its own lock-on), so authentic stays the default;
-  the player's own vcs.ini has it on. It starts the attack animation at the weapon's loop start for the player only,
-  through the SetFinishCallback call that follows the blend (a replacement that does the three stores and tail-calls
-  SetCurrentTime - nothing runs after a guest call).
+- **Instant first shot** (game-internals.md 12c): always on, no setting (2026-11-17, "Far palms solid ...").
 - **Pedestrian distance: one factor for the whole ped population** (game-internals.md 12d): scaling the game's own
   distance factor moves the spawn ring, the removal distances and the minimum distances together, so peds are never
   made where they would be removed at once. Capped at 200 %: beyond that they would spawn past the draw distance most
   of the time. The player's vcs.ini has 175 %.
-
-## 2026-11-17 - Distant lights: Project2DFX's table, drawn by the host renderer
-
-- **An option, off by default** (Enhancements > World > Distant lights; game-internals.md 7c): the PS2 game shows no
-  far street lights, so authentic stays the default. The lights and their rules are Project2DFX's (ThirteenAG's PCSX2
-  plugin for VCS: the table, the hours, the blinking, the traffic lights' minutes, the radius by distance), so the
-  option looks like the mod players know.
-- **Drawn as a host overlay, not through the game's corona sprites**: the plugin calls the game's sprite code from
-  injected PS2 code, which here would mean calling guest functions from host code (never run to the end - AGENTS.md)
-  or patching the game's render list. The renderer instead gets a list of additive, Gouraud-shaded fans on the GS stage,
-  in stream order, with the camera taken from the frame's own VU1 matrices (so the glows line up with the world
-  exactly, Hor+ included) and the world's depth test. It goes in before the bloom / frame copy, so the glows bloom like
-  the game's coronas.
-- **The table is downloaded, not committed**: lodl.c holds no game data (positions and colours typed by the mod's
-  authors, MIT), but it is someone else's file, kept up to date upstream; CMake fetches it with its hash pinned (VCS_DATA_FILES), deps.py
-  bundles it for offline release builds, and without it the option just stays dark (`[lodlights] no light table`).
-- **Off in interiors** (`currArea` not 0 / 4): interiors are drawn far from the city, and the city's lights within
-  1000 m of them would float in the void.
 
 ## 2026-11-18 - Fences at a distance, close-range free aim, the aiming circle (the player's report)
 
@@ -1759,66 +1712,6 @@ code.
 - **Credits**: every import keeps its author on the commit and gets a line in the fork README's Credits section (the
   user's rule, AGENTS.md).
 
-## 2026-11-05 - The keyboard: PC actions as in Vice City / San Andreas on PC (the user's request)
-
-The user asked for the PC games' control scheme (CPad / CControllerConfigManager: an action per key, by situation)
-instead of a key per PS2 button. Keyboard > **Control scheme** is now **PC (Vice City / San Andreas)** by default:
-actions on foot, in a vehicle, on foot and in vehicles, and in the game's menus (paused, no player yet, or the player's
-controls held by the game - cutscenes, shops), each pressing the PS2 button VCS's default controller setup gives that
-action (the game's own key names, game-internals.md 12a). The same key can do one thing on foot and another in a car (W
-walks / accelerates, Shift sprints / honks, Q / E change weapons / look left and right), as in the PC games; the settings
-menu keeps keys exclusive per situation (a group can be a list, `settings::Spec::group`). Default keys are Vice City's
-(`InitDefaultControlConfiguration`, 0x6197A0 in gta-vc.exe), with San Andreas' Q / E for the weapons (0x530640 in
-gta_sa.exe 1.0): Vice City's keypad Enter / Delete are not separate keys here (Keypad Enter is Enter). Escape is the
-pause menu, fixed as in the PC games (it can't be a binding: it cancels one in the menu). A key held from a menu into
-play (Enter choosing Resume) does nothing on the other side until let go.
-
-Ported onto 0.3.0 (2026-11-14), after the game's pause menu got its own keys and mouse (2026-11-05 above, game/vcs_frontend.h):
-the PS2 scheme's Start stays on Escape (that entry's choice; the PR was written when it was Enter), and the PC scheme's fixed
-Escape goes through the same filter as the bindings, so while the pause menu is up Escape is the menu's back (Triangle) and
-Enter its select, as with the PS2 scheme. The mouse wheel's radio while driving (issue 90) applies to both schemes.
-
-The old scheme stays as **PS2 buttons** (its bindings on the PS2 keys page, unchanged); the gamepad is the same with
-either. The test tools drive the game with the PS2-button keys (Shift is Cross in the menus, Escape is Start), so
-`toolchain.test_keys` sets `VCS_KEYS=0` for test runs and `run.py --control`; `VCS_KEYS=1` tests the PC scheme.
-
-Then (the user's request): **Walk** is on Alt, as in San Andreas (Alt + Enter stays the full-screen switch: Enter does
-not enter a car while walking, F does). **Secondary fire** (right mouse button) presses R1, VCS's second vehicle weapon
-(C0VEWE2: the Hunter's cannon; its rockets and the fire engine's water are VEWEP, Circle - primary Fire). R1 is also
-the handbrake, so in a car it brakes: that is the game's own layout, not ours to split.
-
-And VCS's unarmed combat (the user's request): locked on with the fists, Cross is a heavy attack, Square blocks while
-held and Triangle grabs (UCBT_01..03, game-internals.md 12a) - on the PC scheme's keys those were Shift (sprint), Space
-(jump) and F (enter vehicle). A **Fighting** situation (on foot, weapon slot 0, the target button held - its keys or the
-gamepad's R1) has its own keys: Heavy attack Space / mouse 4, Block Shift / mouse 5, Grab F; light attack stays Fire.
-Its keys win over the other bindings of the same keys meanwhile, so they may share keys with anything (group "fight").
-The help says "when you are unarmed"; whether melee weapons grab / block too is not checked, so they keep the on-foot
-keys.
-
-And (the user's request) a key can do several actions: Keyboard > **Share keys between actions** (`controls.share_keys`,
-on) - binding a key no longer takes it from the other controls of its group, and the menu names them ("Space also
-does: ..."). The pad read already presses every control whose key is down. The fighting keys still win over the
-on-foot keys while fighting, and the PS2 scheme's driving keys over its others while driving: those overrides are
-the situations, not exclusivity. Off is the old behaviour.
-
-2026-11-06 (the user's request: work as the PC games do): Share keys between actions is gone. Vice City's and San
-Andreas' Controls menus (CMenuManager's key capture, 0x4903D0 in gta-vc.exe, 0x57DB20 in gta_sa.exe) clear the
-action's slot, then `DeleteMatchingActionInitiators` (0x616870 / 0x531C90) silently clears the key from every action
-whose type can be active together with this one's (`GetActionType`, 0x6167A0: common, third person, first person,
-first + third, vehicle, vehicle + third), then bind it. So a key does one thing per situation, and sharing across
-situations is the design (W: forward / accelerate). Our groups now say the same: each PC action's group is the list of
-situations it works in (`pcGroup`), and two clash when the lists meet. The situations follow the PC types: first person
-(the weapon views, `scopeMode`) is its own - zoom keys may share with on-foot-only keys, and in a scope the on-foot-only
-actions do nothing (`AffectControllerStateOn_ButtonDown`: first person or third, never both); movement, Fire and Target
-work in both. The menu names what lost the key (the PC games don't). The fighting keys stay a group of their own (VCS's
-addition, no PC counterpart): they win over the on-foot keys while fighting.
-
-Then the defaults the rule allows (the user's request): the arrow keys move on foot and drive (Up / Down accelerate and
-brake, Left / Right steer), Vice City's own defaults, as the second slots of those actions; in the menus they are still
-the D-pad. VCS uses the D-pad while playing only for the forklift's forks (C0FLUP / C0FLDN, Phil's mission): Forklift
-forks up / down, Page Up / Page Down - the sniper zoom's keys, which only work in a scope. The D-pad while playing keeps
-rows of its own, unbound; the shops' cursor (C0AMMOV) is the left stick or the D-pad, so the arrows still work there.
-
 ## 2026-11-19 - The controls by action and situation on both devices, with an Aircraft section (the user's request)
 
 The user asked why item 19 (FORK_IMPORTS) had been reported done. What they configured still went by gamepad buttons,
@@ -1895,37 +1788,6 @@ answer the phone when VCS has neither?
   behind Vic). `C0ANS` reads "L button": the PSP's text, left in the PS2's. The PS2 game answers its phone calls by
   itself.
 
-## 2026-11-19 - Far view from interiors: an option, off by default (the user's report)
-
-From inside a safehouse the city through the window showed while aiming and vanished when not. The cause is the
-original game's: indoors the on-foot follow camera sets the far plane to 1000 m, the aiming camera keeps 2000 m
-(game-internals.md 6o). It shows at 100% draw distance too, so the fix is an enhancement and off by default, like the
-other World options: Enhancements > World > **Far view from interiors**. On, the follow camera keeps 2000 m indoors, as
-the aiming camera already does; the fog end moves with it, the near plane (0.3 indoors) stays. The other two graphics
-reports (a tower's floating roof edge, distant window blocks) look the same natively and emulated at 100% draw
-distance: the game's art, left as it is.
-
-## 2026-11-20 - Far view from interiors always on; headshots kill (the user's requests)
-
-- The user asked for **Far view from interiors** to be always on, with no setting: it is gone from the menu, and an
-  old vcs.ini that still has the key loads as before (unknown keys are kept and ignored). `VCS_INTERIOR_FAR_VIEW=0`
-  gives the original game's 1000 m indoors back for a run (rule 1: the way back).
-- "Every headshot kills, even with a pistol; leave the rest of the damage as it is": Enhancements > Combat >
-  **Headshots always kill**, on by default (the user's wish over "authentic by default"). Only the player's shots,
-  only instant-hit guns (not fists, blades, explosions, fire or cars), only other peds: an enemy's headshot stays the
-  original's, or a mission's escort could die from one bullet. The damage is raised inside the game's own
-  InflictDamage, so peds the game makes bullet-proof stay so and the death is the game's (game-internals.md 12c).
-
-## 2026-11-20 - Smooth sky gradients: a dither, on by default (the user's report)
-
-The dusk sky's bands are one 8-bit level each: the GS rounds the gradient's interpolated colour per pixel
-(game-internals.md 6g). Wider render targets would hold the same rounded values - the shader quantises to GS values
-itself, and the emulation's blends depend on that - and a dither at present comes after the rounding, so it cannot
-bring the lost steps back. The dither goes where the rounding is: an untextured, not alpha-tested Gouraud draw rounds
-through a 4x4 ordered pattern (static by pixel, not temporal noise, which would smear through the motion blur). Only
-those draws: textured world models keep the PS2's values exactly, and an alpha mask compared against AREF stays
-exact. On by default because the user asked for it; off is bit-identical to before.
-
 ## 2026-11-19 - Detailed city further: willzmkv's HD world carried over, by stages (the user's request)
 
 The floating roof over a Downtown tower is that tower's far model, and the far model is what a cell's list draws
@@ -1959,6 +1821,28 @@ current list's low-detail sectors they lie inside are hidden, as the game hides 
   capture` from an empty card with this build and with the item20 reference build (same texture pack), then `scenes.py
   compare`: every scene the same (pause map 0.00, the static flyover road 0.02; the moving scenes within their usual
   spread, the same draws and frame times) except `loading`, whose illustration the game picks at random each boot.
+
+## 2026-11-20 - Far view from interiors always on; headshots kill (the user's requests)
+
+- Indoors the game's on-foot follow camera sets the far plane to 1000 m while the aiming camera keeps 2000 m, so the city
+  through a window showed only while aiming (game-internals.md 6o). The user asked for **Far view from interiors** to be always on, with no setting: it is gone from the menu, and an
+  old vcs.ini that still has the key loads as before (unknown keys are kept and ignored). `VCS_INTERIOR_FAR_VIEW=0`
+  gives the original game's 1000 m indoors back for a run (rule 1: the way back).
+- "Every headshot kills, even with a pistol; leave the rest of the damage as it is": Enhancements > Combat >
+  **Headshots always kill**, on by default (the user's wish over "authentic by default"). Only the player's shots,
+  only instant-hit guns (not fists, blades, explosions, fire or cars), only other peds: an enemy's headshot stays the
+  original's, or a mission's escort could die from one bullet. The damage is raised inside the game's own
+  InflictDamage, so peds the game makes bullet-proof stay so and the death is the game's (game-internals.md 12c).
+
+## 2026-11-20 - Smooth sky gradients: a dither, always on (a setting until 2026-11-23; the user's report)
+
+The dusk sky's bands are one 8-bit level each: the GS rounds the gradient's interpolated colour per pixel
+(game-internals.md 6g). Wider render targets would hold the same rounded values - the shader quantises to GS values
+itself, and the emulation's blends depend on that - and a dither at present comes after the rounding, so it cannot
+bring the lost steps back. The dither goes where the rounding is: an untextured, not alpha-tested Gouraud draw rounds
+through a 4x4 ordered pattern (static by pixel, not temporal noise, which would smear through the motion blur). Only
+those draws: textured world models keep the PS2's values exactly, and an alpha mask compared against AREF stays
+exact. On by default because the user asked for it; off is bit-identical to before.
 
 ## 2026-11-20 - Tap to exit a vehicle: an option, on by default (the user's report)
 
@@ -1995,7 +1879,7 @@ current list's low-detail sectors they lie inside are hidden, as the game hides 
 
 - Taken from batinium's gta-stories-recompiled (LCS, same runtime, GPL-3.0; commit 1ec8297): VIF1 UNPACK typed / SSE
   paths, the GS stage's ring in batches, the GS state lock across 32 records, ClutHash per chunk, block-list pool,
-  flat maps, and a GIF bounds crash fix. Each keeps a switch back (PROGRESS.md) and the UNPACK path its verify mode
+  flat maps, and a GIF bounds crash fix. Each keeps a switch back (SWITCHES.md) and the UNPACK path its verify mode
   (rule 1). PERFORMANCE.md 37 has the numbers: smaller than LCS's, because VCS's world is drawn natively.
 - The GS lock hold stays on although their notes call it "tried and dropped": it is bounded (32 records, dropped
   whenever the ring is empty and before work items), and the one freeze seen in a cruise run took the whole process,
@@ -2044,18 +1928,6 @@ turn off, leaving them always on.
   conflicting only where we really changed something. Dated entries (this file, PROGRESS history) keep the paths they
   had at the time.
 
-## 2026-11-23 - The F2 menu and F5 trainer in the launcher's look (the user's request)
-
-- **What**: willzmkv's (dejot) 8a37ad6: `src/ui/ui_theme.*` (the launcher's Vice City palette, rounded toggles, sliders
-  and cycle rows, chevrons, Inter or the system's UI font in two weights) used by `settings_menu.cpp` and
-  `trainer_menu.cpp`. Their commit rewrote settings_menu.cpp from a version before our `settings::setLayout` re-layout
-  (pages and sections by what a setting does, 2026-11-23), so it was merged onto ours by hand, not cherry-picked: their
-  drawing, our pages, sections and keys. ImGui's own font stays font 0, so F3's panel keeps its compact look.
-- **Not an option**: it is this port's own menu, not the game's, so "authentic by default" does not apply (as the
-  launcher's look did not need one).
-- **Fonts**: Inter when installed, else Segoe UI (Windows), Cantarell / Noto / Ubuntu / DejaVu (Linux), and - added here,
-  theirs had no macOS branch - Arial from macOS's Supplemental fonts. None is shipped: none of them may be.
-
 ## 2026-11-23 - Direct3D 12 taken from willzmkv's fork: a choice, D3D11 stays the default (the user's request)
 
 - **What**: willzmkv's (dejot) D3D12 backend (ae6c99e, 28ef950, 8c60c8d, d9f73ed; `src/rhi/d3d12/rhi_d3d12.cpp`, taken at
@@ -2068,7 +1940,7 @@ turn off, leaving them always on.
 - **Why not the default**, as in their fork: D3D11 is the reference everything here is checked against, and the D3D12
   path is checked on one machine so far (an RX 6950 XT). Their reason for switching - AMD's D3D11 driver's per-draw cost in
   dense streets - is real on AMD, so the choice is offered; the default changes only once scenes compare, texpack_check,
-  hud_check and cruise pass on it here (PROGRESS.md).
+  hud_check and cruise pass on it here.
 - **The shader warm-up** (their 283bb56 "SCSKiller") is re-done inside the backend. Theirs compiled, in the launcher, a list
   of pipeline descriptions written by hand to fill the driver's own cache - a guess that has to match the game's real
   pipelines byte for byte, root signature included, and that the game itself never read. Here every pipeline the game
@@ -2317,7 +2189,7 @@ changes something: the weapon on foot (up R2, down L2), the drive-by weapon in a
 the radio (up the game's L1, down the step back). The scope's zoom (up: in) and a wheel bound to a control are
 unchanged. No setting: a reversed wheel is not something anyone would choose.
 
-## 2026-11-27 - the far limit is round, a setting on by default
+## 2026-11-27 - the far limit is round, always on (a setting until 2026-12-09)
 
 The player's report: far towers changed as the camera turned (game-internals.md 6z). It is the game's flat far plane at
 2000 m of depth. The choice:
@@ -2332,7 +2204,6 @@ The player's report: far towers changed as the camera turned (game-internals.md 
   just the far towers here) are clipped at the sphere's tangent plane per triangle. The clipper's output is then no
   longer the VU's for those triangles, so `PS2X_HLE_VERIFY` differs on them with Round on; with Original it is
   unchanged.
-
 
 ## 2026-12-02 - lit sectors always drawn twice ("always bright")
 
@@ -2547,3 +2418,17 @@ player chose bright, the look the game has most of the time. Always on, as a fix
   part of Effects distance (the player's wish, 2026-12-14: one option, not two). Evenly
   apart on the game's own path and timetable: no new route, no faster planes. Clear of the fog in the air: with the
   player's Fog distance (26 %) they would be gone at 520 m whatever the draw distance.
+
+## 2026-12-14 - The project goes its own way; documents describe the present (the user's decision)
+
+The user no longer wants the project kept close to upstream (gothamor/gta-vcs-recomp): code and documents may be
+changed, moved or removed whatever upstream has. What stays from before: the PS2's behaviour as the reference, a
+switch back for every native replacement, and everyone's credit. The documents were cleaned with it:
+
+- **Finished plans are gone**: the roadmap, the list of steps to a fully native frame, the RSL submission plan and the
+  settings menu's plan. What they found is in the documents that describe the result; code comments that name a
+  milestone or a step find it in NATIVE_RENDERER.md "Step and milestone numbers".
+- **PROGRESS.md is the status and the open bugs**, not a diary; the debug switches have their own file, SWITCHES.md.
+  The diary is in git up to commit 0a0b153.
+- **This log holds the decisions in force.** An entry another one replaced is deleted, not kept beside it.
+- `tools/docs_check.py` compares the documents with the code: links, files, tools, switches, settings.

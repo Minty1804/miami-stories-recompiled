@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Regression suite (milestone 1 of NATIVE_PORT_ROADMAP.md): one command that runs the rig's checks and compares
+"""Regression suite: one command that runs the rig's checks and compares
 them with a stored baseline.
 
     python tools/regress.py [OUT] [--quick] [--set-baseline]

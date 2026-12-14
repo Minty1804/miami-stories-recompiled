@@ -1,4 +1,4 @@
-// VCS sound without the IOP (docs/NATIVE_PORT_ROADMAP.md milestone 6 step 2; docs/game-internals.md 9).
+// VCS sound without the IOP (docs/NATIVE_RENDERER.md milestone 6 step 2; docs/game-internals.md 9).
 //
 // On the PS2 the game's sound runs in Rockstar's CDSTREAM.IRX on the IOP, driving the SPU2 through Sony's libsd.
 // This is that code ported to the host, function by function (module offsets in the comments; read with

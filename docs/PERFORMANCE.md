@@ -3,10 +3,10 @@
 The goal (the user, 2026-10-25): at the PS2's resolution the port runs well past 100 fps everywhere, without changing
 what the game does. This is the working list: what was measured, what was done (with numbers), what is next.
 
-## Where it stands (2026-10-25)
+## Where it stands
 
-Display > Game timing "Frame-rate independent" with the frame rate cap at 240 or Unlimited (= up to 240; the game's
-time step stops getting shorter there). The PGO + ThinLTO build (`tools/build.py --opt pgo`), i7-7700K + GTX 1080 Ti,
+The frame rate cap goes up to 240 (the game's time step stops getting shorter there). The table is the first round's
+result (2026-10-25, sections 1 - 8), kept as the baseline later sections compare with. The PGO + ThinLTO build (`tools/build.py --opt pgo`), i7-7700K + GTX 1080 Ti,
 640x448 internal resolution:
 
 | | before (uncapped, floor lowered) | now |
@@ -17,12 +17,10 @@ time step stops getting shorter there). The PGO + ThinLTO build (`tools/build.py
 | world tour, 40 points (median / slowest 10% / slowest) | - (200 / 140 / 110 after step 1) | 208 / 165 / 120 |
 | 30-minute uncapped autodrive soak | - | 60/60 legs ok; frame time median 6.5 ms, worst 30 s average 9.0 ms |
 
-Before this work the game could not run above 100 fps in any setting (independent timing's ceiling) and the AI drive
-did not hold 60 in original timing. Original timing (30 / 60) is unchanged: reference scenes identical throughout.
+Before that work the game could not run above 100 fps in any setting and the AI drive did not hold 60.
 Where the slowest frames are now: heavy views (~1,950 draws: a rooftop facing the city) at ~120 fps, the game thread
 (6.2 ms + 1.6 ms submitting the chain) and the render worker (6.2 ms) both near the limit. Memory: the RSL replay's
-recordings grew with the blocks seen (~1.3 GB private after 15 minutes of driving) - and, other than was written here
-("then flat - keyed by address, so bounded by the world"), never stopped: section 31, bounded since 2026-11-10.
+recordings are limited (section 31).
 
 ## How it is measured
 
@@ -216,7 +214,7 @@ before (14 / 34 there). Scenes: static pictures identical.
 What the first stage does now (`--opt none`, uncapped drive, worker 3.8-4.4 ms a frame against the game thread's
 6-8 ms): idle ~58% of the time; of the rest, about a third is copying - the RSL replay writing recorded unpacks into VU
 memory, `GS::submitNative` / `submitPackedKick` putting draws on the GS stage's ring, VIF DIRECT data to the GIF. Those
-copies are what step 4 of docs/FULLY_NATIVE.md removes (draws replayed without going through VU memory); smaller
+copies are what step 4 (NATIVE_RENDERER.md) removes (draws replayed without going through VU memory); smaller
 trims there are worth little while the game thread is the slower of the two. The 16 KB save of VU memory before each
 native re-draw (restored if it falls back) is not visible in the profile.
 
@@ -233,7 +231,7 @@ Looked at and left (measured on the drive, uncapped):
   busiest draw function `FUN_002b8ed0` through scratchpad pointers held in registers; the scratchpad path behind the
   check is already inline (section 4).
 
-### 13. Draw items (FULLY_NATIVE.md step 4c, 2026-10-25)
+### 13. Draw items (NATIVE_RENDERER.md step 4c, 2026-10-25)
 
 World / model draw calls became items (one tag in the chain each). Measured even: A/B, three alternating rounds,
 `--opt none`, uncapped - driving 110.5 -> 111.3 fps, chain submission 1.12 -> 1.02 ms, worker 4.38 -> 4.29 ms; standing
@@ -840,7 +838,7 @@ one-second readings). The numbers move with what walks past, so read them as a s
 **The report.** Task Manager showing `vcs.exe` at 5,291 MB on a PC with 8 GB and an Intel HD 4000 (which takes its
 video memory from the same 8 GB); a screenshot only - no log, and not how long the game had run.
 
-**The cause.** The RSL replay's recordings (FULLY_NATIVE.md steps 3-5: a marked world / model block processed once,
+**The cause.** The RSL replay's recordings (NATIVE_RENDERER.md steps 3-5: a marked world / model block processed once,
 its UNPACKs, MSCALs with their meshes and DIRECTs kept and replayed) are keyed by the block's guest address and
 length, and nothing ever dropped one. The summary at the top and section 14 took them for bounded by the world. They
 are not: the game streams a model back in at another address, and the packets it builds itself land at other places
@@ -995,15 +993,13 @@ no watchdog or VU fallback line.
 
 - **The heavy views (~120 fps)**: the game thread's chain submission there (1.4-1.6 ms: the VIF1 chain copy, the walker
   and the RSL observer, the write-watch fold) and the render worker's first stage (6 ms: RSL replay copying recorded
-  unpacks into VU memory - ~12% of its busy time while driving - and the native draws' setup). Step 5 of
-  docs/FULLY_NATIVE.md (state and textures as item ops) takes the chain's share down; the replay's VU-memory round
+  unpacks into VU memory - ~12% of its busy time while driving - and the native draws' setup). The replay's VU-memory round
   trip needs the native handlers to take their inputs from the recordings (as the world handler's mesh already does)
   - with care for the fields an UNPACK leaves alone, which later packets read.
 - **Game thread** (guest code ~64-80% of it, flat: the top function 1.4%): deeper codegen (guest registers kept in host
   registers across calls). The kick's item resolve copies (~2% driving) and the write-watch fold (~2%) are the largest
   host-side items.
-- GS stage: content-derived page generations (more texture-bind memo hits). The per-upload / per-CLUT-load
-  bookkeeping was done 2026-11-27 (section 39).
+- GS stage: content-derived page generations (more texture-bind memo hits).
 - **Stutter, what the cruise still shows** (section 21): the level swap's one ~40 ms game frame, half of it zlib's
   inflate of the new level (`src/game/vcs_inflate.cpp`, ~275 MB/s; a wider bit buffer would be faster, but must stop
   each call at the same symbol as zlib's loop, or the outer inflate's state differs per call); a texture burst's frame
@@ -1154,7 +1150,7 @@ needs no decode: before the endpoint bounds, the first version decoded level 0 o
 ### 37. Runtime speed-ups from batinium's LCS port (2026-11-23)
 
 From [gta-stories-recompiled](https://github.com/batinium/gta-stories-recompiled) (Liberty City Stories on the same
-runtime, commit 1ec8297), ported into ours with a switch back each (PS2RECOMP_PATCHES.md, PROGRESS.md):
+runtime, commit 1ec8297), ported into ours with a switch back each (PS2RECOMP_PATCHES.md, SWITCHES.md):
 
 - **VIF1 UNPACK typed paths**: the format a template argument, SSE lane masks for MODE 0 / 3 (`PS2X_VIF_UNPACK_FAST`,
   `PS2X_VIF_UNPACK_SIMD`). `PS2X_VIF_UNPACK_FAST=verify` over the bench route (Fort Baxter, four city spots, the AI

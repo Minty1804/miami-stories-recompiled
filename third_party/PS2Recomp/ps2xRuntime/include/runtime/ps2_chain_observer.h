@@ -1,4 +1,4 @@
-// [gta-recomp] Observers of the VIF1 DMA chains (game code: docs/RSL_SUBMISSION.md, src/debug/rsl_shadow.cpp,
+// [gta-recomp] Observers of the VIF1 DMA chains (game code: docs/NATIVE_RENDERER.md, src/debug/rsl_shadow.cpp,
 // src/game/vcs_rsl_world.cpp).
 // - Tags: called on the thread that kicks a chain (it is copied then), once per tag, in chain order; chainStart on a
 //   chain's first tag. dataAddr / qwc: the payload (0 when none); vifCodes: the tag's upper 64 bits (the two VIFcodes
@@ -27,7 +27,7 @@ namespace ps2chain
 {
     constexpr uint32_t kReplaceWithMark = 0x80000000u;
     // with kReplaceWithMark: copy none of the marked bytes - the MARK qword's length word is kSkippedLength, and after a
-    // CALL the walk goes on at its return address as if its packet had returned (docs/FULLY_NATIVE.md step 4: a block
+    // CALL the walk goes on at its return address as if its packet had returned (docs/NATIVE_RENDERER.md step 4: a block
     // known unchanged is replayed from its recording)
     constexpr uint32_t kSkipWithMark = 0x40000000u;
     constexpr uint32_t kSkippedLength = 0x00FFFFFFu;

@@ -1,4 +1,4 @@
-// VCS frame rate and game timing (docs/NATIVE_PORT_ROADMAP.md milestone 4; docs/game-internals.md 4).
+// VCS frame rate and game timing (docs/NATIVE_RENDERER.md milestone 4; docs/game-internals.md 4).
 //
 // The game paces itself on the VBlank: a VBlank-start handler (FUN_00370300) runs the registered VBlank callbacks,
 // one of which (FUN_00317aa8 -> FUN_00317ac8) counts VBlanks in the graphics object at 0x520F90 (+0x4). At the end of

@@ -65,7 +65,7 @@ namespace present
     // 16:9 monitor sits in the 32:9 strip, between the bars, not over them.
     void fitRect(float aspect, float frameAspect, float width, float height, float &x0, float &y0, float &w, float &h);
 
-    // Brightness probe (automation rig, docs/NATIVE_PORT_ROADMAP.md milestone 1): the picture's middle region
+    // Brightness probe (automation rig, docs/NATIVE_RENDERER.md milestone 1): the picture's middle region
     // (HUD margins left out) shrunk to 32x24 and read back; mean luma 0..255. Stalls the GPU briefly: opt-in.
     bool frameLuma(const Picture &picture, int srcWidth, int srcHeight, float &mean);
 

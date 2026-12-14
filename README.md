@@ -17,9 +17,9 @@
 
 **Miami Stories Recompiled** is a fork of [gothamor/gta-vcs-recomp](https://github.com/gothamor/gta-vcs-recomp), the native port of **Grand Theft
 Auto: Vice City Stories**: the game's PS2 code recompiled to C++ and run on the PC, the world drawn by a native
-renderer. Upstream's port is kept as it is; this fork adds a further detailed city, PC-style controls and combat, a mod
-loader, a GPS route and a quick save, and a faster renderer. **The original is the baseline**: every change to how the
-game looks or plays is a setting in the F2 menu, with the PS2's behaviour as one of its choices.
+renderer. It has gone its own way since: a further detailed city, PC-style controls and combat, a mod
+loader, a GPS route and a quick save, and a faster renderer. **The original is the baseline**: what changes how the
+game looks or plays is a setting in the F2 menu; plain fixes are always on.
 
 > [!IMPORTANT]
 > **No game code or game data is in this repository.** You need your own **USA (SLUS-21590)** disc as an `.iso`: the
@@ -55,7 +55,7 @@ change.
 
 ## What this fork adds
 
-The most important differences from upstream. Every change, with its upstream behaviour, setting and default:
+The most important differences from the port it grew from. Every change, with its setting and default:
 [docs/FORK.md](docs/FORK.md).
 
 | | |
@@ -69,8 +69,8 @@ The most important differences from upstream. Every change, with its upstream be
 | **Look** | Cutscenes in the PS2's framing; Oswald subtitles; the F2 and F5 menus in the launcher's look |
 | **Fixes** | High-frame-rate bugs (taxi tip, sirens, radio name), HUD flicker in the rain, half the draw calls |
 
-What the port itself does (60+ fps with correct timing, Hor+ widescreen, up to 8× resolution, keyboard / mouse /
-gamepad, the F5 trainer) is upstream's work: see [docs/PROGRESS.md](docs/PROGRESS.md).
+60+ fps with correct timing, Hor+ widescreen, up to 8× resolution, native sound and movies and the F5 trainer are
+gothamor's port underneath. What works and what is open: [docs/PROGRESS.md](docs/PROGRESS.md).
 
 ## In-game keys
 
@@ -109,7 +109,7 @@ report (no game files, no saves).
 ## For developers
 
 [AGENTS.md](AGENTS.md) is the guide to the code, its rules and every tool; [docs/](docs) has how the game works
-inside ([game-internals.md](docs/game-internals.md)), the decisions and the progress.
+inside ([game-internals.md](docs/game-internals.md)), the decisions and the open bugs.
 
 ## Credits
 

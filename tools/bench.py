@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Game-thread benchmark: fixed spots from the Fort Baxter card, perf numbers per spot (milestone 7).
+"""Game-thread benchmark: fixed spots from the Fort Baxter card, perf numbers per spot.
 
     python tools/bench.py [OUT] [--fps 60] [--name bench] [ENV=VAL ...]
 

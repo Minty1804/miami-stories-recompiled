@@ -3,7 +3,7 @@
 The native Linux build: the same source, the same `python3 tools/build.py` pipeline, and the same game as on
 Windows. It is built with the distro's own clang and libraries (a plain host build: no container or Flatpak), and it
 draws with a Vulkan backend of the RHI (`src/rhi/vulkan`). Decisions: DECISIONS.md, 2026-10-30. The Steam Deck is
-postponed; nothing here blocks it.
+postponed (no work planned); nothing here blocks it.
 
 ## Building
 
@@ -118,31 +118,20 @@ prompt) or opens a terminal with the command. `VCS_LAUNCHER_VIDEO=x11|wayland`, 
 | Write watch (`ps2_write_watch.cpp`) | `GetWriteWatch` (dirty bits: free writes) | userfaultfd async write-protect + `PAGEMAP_SCAN`, **opt-in** (`PS2X_WRITE_WATCH=1`) | Correct (0 wrong skips), but each first write to a page after a fold is a page fault on the game thread: no net gain measured (PERFORMANCE.md 20) |
 | Card creation time | `GetFileAttributesExW` | `statx` birth time (mtime without one) | Only the order of new entries; `.ps2x-order` is the source of truth |
 
-## Work list
+## State
 
-| Step | Status |
-|---|---|
-| Toolchain: clang 19+ found, flags as clang-cl, RAM-capped jobs, `--check-deps` | done (2026-10-30): builds with clang 20 on Mint 22.3. Ubuntu's clang-20 picks GCC 14's folder, which has no libstdc++: `toolchain.py` passes `--gcc-install-dir` of the newest GCC that has one. SDL's XTest is off (one package less). libstdc++ needed a few includes MSVC's STL brought in |
-| Recompile on Linux; `generated/` the same as on Windows | recompiles (10,387 files); tree hash `0f27b7e8...` (CRLF -> LF, names + contents of generated/ee and vu1) - to compare with a Windows recompile |
-| Host / runtime fixes: exe folder, XDG data folder, `_BitScanForward`, `fseek` sign on LP64, IOP `strtol` 32-bit, control socket SIGPIPE / reuse, debug trap, card birth time, rig kill / copy | done (2026-10-30), syntax-checked with GCC 13 |
-| Null RHI backend (`VCS_RHI=null`) | done, not run in the game yet |
-| Vulkan RHI backend + SPIR-V shaders + RHI ImGui renderer | runs (2026-10-30, HD 520 / Mesa ANV, X11): title flyover and intro cutscene look right; 27-29 fps at the 30 fps cap in a quick build. Fixed on the way: bindings kept pointers to destroyed buffers (D3D11 keeps a reference) - destroyed objects now unbind themselves |
-| Bit-exact checks on Linux: `PS2X_HLE_VERIFY=1`, `PS2X_VU0_VERIFY=1`, `--iop-tests` | VU0: 0 differences in millions of runs of every program; SPU2 tests pass; HLE (150 s from an empty card: flyover, intro): setup programs, re-draws, C++ clipper, env pass exact; world fast path 8 packets within 1 and 11 off of 2.46 M (103 vertices, ST / XYZF) - not Linux's: Windows' reference has the same (2026-11-03, 150 s: clang-cl 8 within 1 / 13 off of 3.35 M, llvm-mingw 11 / 14 of 3.08 M) |
-| Vulkan validation (`PS2X_RHI_DEBUG=1`, 70 s flyover + intro) | clean: 0 errors, 0 warnings; 1-2 suspended passes a frame (in-pass copies), 0 waits |
-| Picture: Windows D3D11 vs Windows Vulkan, Windows reference vs Linux Vulkan (`scenes.py compare`) | to do |
-| The facing rule and the whole-unit depth per pixel (2026-11-25, game-internals.md 6v / 6w): the side facing away is Vulkan's front too (negative viewport height, `frontFace` clockwise) | by construction; to check: the bridge sign from (-870, -926) at pitch -4 clean, `PS2X_HW_FACING_BIAS=0` showing the blue patches; the awning building's windows (-1125, -738) whole, `PS2X_HW_PIXEL_Z=0` bitten |
-| Crash handler (signals, module+offset, llvm-symbolizer line) | done, tested in a stand-alone program |
-| Sampling profiler (SIGPROF) | works in the game (`VCS_PROFILE_THREAD=MainThread`, PERFORMANCE.md 16) |
-| Write watch: userfaultfd `WP_ASYNC` + `PAGEMAP_SCAN` (Linux 6.7+) | done, opt-in: correct, no net gain on the laptop (PERFORMANCE.md 20) |
-| PGO on Linux (training from a new game when the rig's saves are missing) | done: no measurable gain over ThinLTO on the laptop (PERFORMANCE.md 20) |
-| Input delay measured and cut (host-paced frames, frame lead) | done: 60 cap 50 -> 34 ms (PERFORMANCE.md 19) |
-| The scheduler's guest-thread switches (C++ throws) on Linux vs Windows: `bench.py` | to do |
-| GPU timing (`PS2X_GPU_TIMING`) for Vulkan: timestamp queries | done (and `PS2X_RHI_GPU_TIME`) |
-| Vulkan optimisation pass: layout-based barriers, incremental push descriptors; spirv-opt measured (no gain) | done: 60 fps locked at a 60 cap on the HD 520 (PERFORMANCE.md 16) |
-| The rig on Linux: regress, tour, saves, trainer, controls, shakedown, finale, soundcheck, soak, framerate audit | to do |
-| The launcher: X11 + Wayland, Vulkan, FreeType, portal dialogs, `--install-deps`; CI job on Ubuntu 24.04 (lavapipe) | done (2026-11-01): checked in nested Xephyr / weston (docs/LAUNCHER.md "Checked (Linux)"); GNOME / KDE by hand to do; a Linux release to do |
-| The Windows stutter work (PERFORMANCE.md 21-24) on Linux | done (2026-11-02, PERFORMANCE.md 25): portable, in; Vulkan's free-threaded texture creation added, off by default (no gain on the laptop; `PS2X_HW_EARLY_TEXTURES=1`); `cruise.py` from a copy of the player's card |
-| Hitches driving in the city on the laptop (PERFORMANCE.md 26) | measured: the main thread's driver CPU per draw and the GPU, both at the 60 Hz budget in dense views. Done: no shader depth on Vulkan (early Z), constants written only when they change, redundant Vulkan state not recorded (GPU -10%, main thread -10-15%); then (PERFORMANCE.md 27) depth as dynamic state (pipeline binds -60 to -70%) and vertex uploads of the written bytes only: main thread -12 to -16%, its frames over 20 ms 61 -> 24 |
-| The GitHub issues round of 2026-11-10 (0.2.5's changes: Purple Haze, the radio wheel, rotor damage, F12, the graphics card) | done (2026-11-10; PROGRESS.md milestone 9 has the numbers): first behind a locked desktop on the null renderer, then on the HD 520 with the window shown - all pass (`haze_check.py` with its picture, `controls_check.py` 75 of 75, `shakedown.py`), 57.5 fps at a 60 cap as before; the Vulkan backend got its `[rhi] graphics cards` line. 2026-11-12: merged with the setting's list of cards by name; the list, the "(integrated)" mark and the one log line seen on the HD 520. Not checked: a ThinLTO build, two cards |
-| The changes of 2026-11-10 - 11-14 (RSL memory limit, the on-foot wall fix, the macOS port's shared code, full screen by default, the motion blur's history, the MMI fixes, the radio off the air) | done (2026-11-14, quick build, HD 520, window shown): the recompile changed no generated file (#80: VCS uses none of the seven); `VCS_SELFTEST=1` all ok (the seven MMI macros included); `controls_check.py` 77 of 77; a night drive at 60 fps: `[gs-hw] motion blur` ghost 34-35 ms behind, 4 pictures kept, as on Windows; `[music-timing]` hooked; `[rsl-world] memory` lines; `saves.py`, `shakedown.py`, the launcher's `--self-test` pass. `controls_check`'s wall check now runs in god mode: Vic died in 2 of 10 rounds there and respawned at a hospital, where the mouse's turn measured nothing. Not checked: `memcheck.py`'s full run, a ThinLTO build |
-| Performance on this laptop (i5 Skylake, HD 520: the "modest hardware" target) in PERFORMANCE.md | 30 locked (original timing), 60 locked at a 60 cap, ~83 shown fps uncapped (frame-rate independent; PERFORMANCE.md 16-18) |
+Checked on an i5 Skylake laptop (Intel HD 520, Mint 22.3, X11), last on 2026-11-14: the recompile gives Windows' files,
+the VU0 and native-draw checks are as exact as on Windows, Vulkan's validation is clean, 60 fps holds at a 60 cap
+(PERFORMANCE.md 16, 25 - 27), `controls_check.py`, `saves.py`, `shakedown.py` and the launcher's self-test pass. Releases
+carry an AppImage, built by CI.
+
+Open:
+
+- **Everything since 2026-11-14** was made and played on Windows only: a build and a drive here.
+- The picture against D3D11 (`scenes.py compare` of a Windows D3D11 capture with Vulkan's).
+- The facing rule and the whole-unit depth per pixel (game-internals.md 6v / 6w), right by construction: the bridge sign
+  from (-870, -926) at pitch -4 clean, with blue patches under `PS2X_HW_FACING_BIAS=0`; the awning building's windows
+  (-1125, -738) whole, bitten under `PS2X_HW_PIXEL_Z=0`.
+- The rest of the rig: regress, tour, trainer, finale, soundcheck, soak, the frame-rate audit, `memcheck.py`'s full run.
+- A ThinLTO build; a PC with two graphics cards; GNOME and KDE by hand.
+- `bench.py`: the scheduler's guest-thread switches (C++ throws) against Windows.

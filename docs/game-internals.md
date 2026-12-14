@@ -7,7 +7,7 @@ clearly the same lineage; they are guesses until marked **confirmed**.
 
 Each fact says how it was established, so it can be re-checked. Tools: `tools/eedis.py` (EE
 disassembly with names from `game/vcs/functions.csv`), `tools/vudis.py` (VU microcode), Ghidra
-(`ghidra/`), the runtime's traces (`PS2X_*`, `VCS_*` switches in PROGRESS.md), the control channel
+(`ghidra/`), the runtime's traces (`PS2X_*`, `VCS_*` switches in SWITCHES.md), the control channel
 (`tools/gamectl.py`) and frame dumps (`PS2X_HW_DUMP`). Listings derived from game code go to
 `build/analysis/` and are never committed.
 
@@ -24,7 +24,7 @@ disassembly with names from `game/vcs/functions.csv`), `tools/vudis.py` (VU micr
 - Runs at 30 fps with a frame limiter. GTA III-era code scales movement by `CTimer::ms_fTimeStep`
   (1.0 = 1/50 s), so 60 fps mostly works, but earlier games had known 60 fps bugs (physics, some
   animations, script timers, water cannon). The PSP recomp (OverkillLabs3) and ThirteenAG's PPSSPP
-  fix both patch these for 60 fps - references for milestone 4 of NATIVE_PORT_ROADMAP.md.
+  fix both patch these for 60 fps - the references for our timing (PERFORMANCE.md).
 
 ## 2. Code map
 
@@ -490,13 +490,13 @@ disassembly with names from `game/vcs/functions.csv`), `tools/vudis.py` (VU micr
     from 0x1439A4, put back before FUN_00140B28 from 0x143DB4 - f28 is read again at 0x143DEC / 0x143EA4) and gives each
     splash the car's move speed, so it rides along instead of hanging behind; `VCS_RAIN_MOVING_CARS=0` the game's gate.
     Measured at 30 fps on a rainy drive: 0x143D94 3,150 calls/s with the gate, 5,100 without. **Fixed 2026-11-14** (`src/game/vcs_particle_timing.cpp`;
-    PROGRESS.md has the numbers): before each Update the per-particle rates are scaled by step / (50/30), and the
+    `framerate_audit.py --only particles` measures it): before each Update the per-particle rates are scaled by step / (50/30), and the
     continuous emitters' calls pass at the PS2's rate. Measured with `VCS_PARTICLE_LOG=1` (calls per second by return
     address at 30 / 144 fps, then lifetimes by type), which also sorted the call sites: those that scaled with the frame
     rate are per frame; e.g. the rain-on-the-body site 0x143D94 (1070 / 4270 a second), CFire's 0x2BE65C / 0x2BE728 not
     (24 / 25-30: ms timers), CPed's splash-up 0x1FA5B8 not. AddParticle's callers that read the particle back (and so
     must not get 0 from a skipped call): 0x229BBC (CParticleObject stores it) and 0x33D9B8; the rest overwrite $v0 or
-    call on before reading it (checked in the listing after each jal, build/analysis/particle_sites_v0.txt).
+    call on before reading it (checked in the listing after each jal).
     **CExplosion::Update** (`FUN_002E23A0`; records of 0x50 bytes from `0x51E510`, the byte at +0x34 (`0x51E544`) both
     "active" and a step count, +1 a frame): a car explosion (type 1) bursts `(int)(steps x 0.55) x 30` flames a frame
     for steps 1-9, then 4 CARFLAME_SMOKE a frame (0x2E2EC8, throttled); burning cars (3-5) jet (AddJetExplosion
@@ -524,7 +524,7 @@ disassembly with names from `game/vcs/functions.csv`), `tools/vudis.py` (VU micr
     streaks** (CMotionBlurStreaks::Update `FUN_00169F88`, from CSpecialFX::AddWeaponStreak `FUN_00166CE0`): a 4-slot
     position history shifted every frame - 1/4.8 as long.
   - **Fixed 2026-11-14** (weather, sky, shake, 2D FX, HUD bar, ped fade, streaks, rubbish, steam:
-    `src/game/vcs_effects_timing.cpp`, PROGRESS.md has the numbers). A "PS2 frame tick" on the real-time clock
+    `src/game/vcs_effects_timing.cpp`, `framerate_audit.py --only effects`). A "PS2 frame tick" on the real-time clock
     **`0x488280`** (CTimer's unscaled ms, also running in slow motion and while the photo stops time - as the PS2's frames
     did) decides when what is stepped or re-rolled per frame takes effect; smooth motion is scaled by the frame's share.
     Found on the way:
@@ -566,7 +566,7 @@ disassembly with names from `game/vcs/functions.csv`), `tools/vudis.py` (VU micr
       no neon / traffic light counts frames (both are on the ms clock), and no separate explosion screen flash was found
       - the flash is the explosion's coronas and light.
   - **Rain** (2026-11-14; `build/analysis/decomp/rain.c`, `fx_weather.c`; checked in the running game with
-    `build/analysis/rain_probe.py`):
+    a probe through the rig's `peekf`):
     - **The amount**: CWeather::Rain `0x4CD144` is set by CWeather::Update (`FUN_003E3720`) with no ramp: 0.5 while the
       new weather `0x4CD2A0` is rainy (2) or hurricane (5), else 0 (old weather `0x4CD29E`, interpolation `0x4CD2F0`;
       the `(ms >> 14) & 1` terms there are all raised to 0.5 - measured: 0.5 for the whole of a rainy run).
@@ -596,7 +596,7 @@ disassembly with names from `game/vcs/functions.csv`), `tools/vudis.py` (VU micr
     - **Pulsing above 30 fps (fixed 2026-11-14)**: the start roll is per frame. At 30 fps the slots' 1-in-16 waits
       (~0.5 s each) spread the streaks out within ~20 s of rain starting (until then the PS2's rain pulses too: all 35
       start together); at 144 fps the waits are ~0.1 s, so they stay together for minutes - ~1.5 s of rain, ~3 s of
-      none. `vcs_effects_timing.cpp` 13: the roll fails between PS2 frame ticks (PROGRESS.md has the numbers).
+      none. `vcs_effects_timing.cpp` 13: the roll fails between PS2 frame ticks.
   - **Fine** (time-based): the Purple Haze drift (`0x481CE0` / `E4` are sin / cos of the ms clock, FUN_001676C8),
     coronas (CCoronas::Update `FUN_0027C308`, CRegisteredCorona::Update `FUN_0027BFF8`: step-scaled; only a 3-frame
     snap after the look direction changes), the sun and moon, camera and music fades (`FUN_0037B620` / `0037B778`), bullet
@@ -1469,7 +1469,7 @@ drawing used for packets the VU sends through its clipper. Not the cause (each t
 untextured; stage table 0x19 always ends with 0x2b6 = 0x15b0, tag 49), perspective-correct ST, perspective-correct
 depth, and the near / far clip planes.
 
-The VU's clipper path, read from vu1_code_full.txt and reproduced bit-exactly in `src/game/vcs_vu_clipper.cpp`
+The VU's clipper path, read from its microcode (`tools/vudis.py`) and reproduced bit-exactly in `src/game/vcs_vu_clipper.cpp`
 (milestone 3, 2026-10-23):
 - **Clip test 0x0c38** (all vertices, at least 6) writes per vertex three qwords to the output buffer: ST from the
   texture matrix *not* divided by w, with the clip-space w in lane w; the default colour (qword 51); the clip-space
@@ -1503,7 +1503,7 @@ section: flyover render 14.6 ms (GPU clipping 14.1, VU1 17.7), cutscene 11.8 (11
 frame time at the 30 fps cap again. The intro office, which the stage-5 notes called black on the VU clipper, draws
 correctly on it.
 
-### 6i. RSL submission: how a frame's packets are built (2026-10-24, docs/RSL_SUBMISSION.md phase 0)
+### 6i. RSL submission: how a frame's packets are built (2026-10-24)
 
 Found by decompiling the candidates (`tools/eedecomp.py`, headless Ghidra on the analysed EE project; output in
 `build/analysis/decomp/`), a scan of the code for the packet buffer object, and two runtime measurements:
@@ -1537,7 +1537,7 @@ write it (the scan: `0x2F0360..0x2FB690`, `0x1CEF18`, `0x266868`, `0x2A92C0`, `0
   MIPTBP2 for the draw. The texture's CLUT is uploaded with it, so while driving every bind uploads texture + CLUT
   (~390k uploads / 5 s, nearly all the same slots again). The header packet ends with the IMAGE GIFtag; the pixels
   follow in the next DIRECT: a REF straight to the raster in RAM whose VIFcodes are `NOP; DIRECTHL n` with n = its
-  qwc (how docs/FULLY_NATIVE.md step 3d names textures by raster). T4 textures (the radar tiles among them) are sent
+  qwc (how docs/NATIVE_RENDERER.md step 3d names textures by raster). T4 textures (the radar tiles among them) are sent
   as CT16, and their CLUT goes into the same GS page right after (other blocks).
 - **Draws**, each starting with the state flush and the GS-register queue:
   - `FUN_002F7D58(packet)`: a **model instance** - CALL to the model's prebuilt packet in the model heap (444 calls a
@@ -1570,7 +1570,7 @@ plus `memmove` 3.8% (the runtime flattening the ~4.7 MB chain when it is kicked)
 ~3 ms of a ~19 ms frame**, goes into building and handing over packets. The rest is spread thin (no other function
 above 2.3%).
 
-**Coverage of the draw functions** (docs/RSL_SUBMISSION.md phase 1a, `VCS_RSL_SHADOW=1`, `src/debug/rsl_shadow.cpp`):
+**Coverage of the draw functions** (`VCS_RSL_SHADOW=1`, `src/debug/rsl_shadow.cpp`):
 before-hooks record every call of the draw functions with its argument and the cursor at entry; as the runtime copies
 the frame's chain (`runtime/ps2_chain_observer.h`) each packet-buffer tag is placed in the record whose range holds
 it. Every draw wrote exactly its own tag - a model instance a CALL to its packet, a world draw a REF to its geometry
@@ -1626,14 +1626,14 @@ block at `entry + 4` of the material and CALLs it on later frames: the cursor no
 `0x240D14` (returns to `0x240D1C`), `FUN_002F7B30` from `0x240D1C` (returns to `0x240D24`), the range copied by
 `FUN_0045CE10` at `0x240D9C`. Code that writes something frame-specific into
 the packet buffer while a sector is cached therefore has it sent again in later frames - the draw items of
-docs/FULLY_NATIVE.md step 4c stay packets there.
+docs/NATIVE_RENDERER.md step 4c stay packets there.
 
 **A world block** (the REF payload of `FUN_002F7EB0`, sector geometry in the streamed cells; listed from a RAM dump,
 2026-10-24) is one shape throughout: per packet `UNPACK V4-32 x1 -> TOP+0` (the header: count, nloop), `STMASK`,
 `STROW`, `UNPACK V3-16 x n -> TOP+1` (positions, masked: w from ROW), `STMASK`, `STROW`, `UNPACK V2-8 usn x n -> TOP+0x48`
 (UVs, masked), `UNPACK V4-5 x n -> TOP+0x8F` (colours), `MSCAL 6` (program 0x0030) - no constants; everything else the
 world program reads is VU-resident state from the draw's flush (6d table 0x19). Sizes seen: 208-2,340 qwords, packets
-of up to 70 vertices. Phase 2 draws these from recordings (docs/RSL_SUBMISSION.md).
+of up to 70 vertices. Phase 2 draws these from recordings (docs/NATIVE_RENDERER.md).
 
 **A model packet** (the CALL of `FUN_002F7D58` / `FUN_002F80A0`; decompiled with `tools/eedecomp.py`, packets listed
 from a RAM dump and checked by the phase 2 recorder, 2026-10-24):
@@ -1656,7 +1656,7 @@ from a RAM dump and checked by the phase 2 recorder, 2026-10-24):
   61k world REFs; ~1.29M draw program MSCALs among them.
 
 **Texture uploads** (2026-10-25, from the decompiles of `FUN_003298D8`, `FUN_002F62B8`, `FUN_002F6A78`; native as
-reference ops since FULLY_NATIVE.md step 5b):
+reference ops since NATIVE_RENDERER.md step 5b):
 - `FUN_003298D8(slot, psm, log2 w, log2 h, bytes, source, dest)` writes **two REFs into a 32-byte slot its caller
   reserved**: one to the destination's transfer header (qwc 6, VIFcodes FLUSHE, DIRECTHL 6) and one to the pixels
   (qwc `bytes / 16`, VIFcodes NOP, DIRECTHL `bytes / 16`). The header is a 0x70-byte node of a binary tree rooted at
@@ -1688,7 +1688,7 @@ PRE, PRIM = prim | IIP | TME (when the context's texture entry `0x6EDCBC + conte
 16-bit u / v * 2^-15 with Q 1.0 (kept from the vertex before when untextured), RGBA from bytes 4-7 with alpha halved
 (every channel halved while `*0x488370` is set), XYZ2 = ((x + 0x6C0) << 4) - 8, ((y + 0x720) << 4) - 8 from the
 16-bit coordinates (or x << 4, y << 4 when `screen` is set) and Z = the 32-bit word at +0xC through int -> float ->
-int. The HUD layer draws these (NATIVE_RENDERER.md "HUD layer"); since FULLY_NATIVE.md step 5c they reach it as ops.
+int. The HUD layer draws these (NATIVE_RENDERER.md "HUD layer"); since NATIVE_RENDERER.md step 5c they reach it as ops.
 
 **The frame's fixed structure** (2026-10-25, `PS2X_DUMP_CHAIN=<n>` - every tag of one kick - read with the census).
 The chain starts in the static root list (`0x480D20` / `0x480DE0`, 6a): CALLs to fixed packets in `.data` around
@@ -1701,7 +1701,7 @@ context's matrices (STCYCL, UNPACK) and an MSCAL. Every frame re-sends the same 
 when it differs). The Z clear (6a: 40 column strips) is a VU1 program in the chain, run natively (`zclearProgram`,
 `src/game/vcs_hle_world.cpp`).
 
-**The other packet writers** (2026-10-25, step 5d of FULLY_NATIVE.md; callers from the recompiled code's `jal`s, shapes
+**The other packet writers** (2026-10-25, step 5d of NATIVE_RENDERER.md; callers from the recompiled code's `jal`s, shapes
 from decompiles and the census of what each writes): `FUN_002F8250` is **Im3D's submit** (called by `FUN_002FC2E8` /
 `FUN_002FC838`, `FUN_002FC210` writing the vertices): it runs the state flush, then REFs the vertices with an UNPACK
 and an MSCAL. `FUN_0040F6C8(vu, src)` (called by `FUN_0040F798`) writes one CNT with a 9-qword UNPACK and returns 9;
@@ -1714,7 +1714,7 @@ from `FUN_002AC048`. None of them patches its packets after returning (checked: 
 at the kick).
 
 **The state setters** (2026-10-25, decompiled before / read from the recompiled code's disassembly comments; native as
-state ops since FULLY_NATIVE.md step 5a):
+state ops since NATIVE_RENDERER.md step 5a):
 - `FUN_002F7908` and `FUN_002F7B30` are the same code: queue FOG (6) / FOGCOL (7) / registers 0x14 / 0x15 by the
   dirty bits 0x80 / 0x100 / 0x20 / 0x40 (values at `0x4882E0` / `E8` / `F0` / `F8`), clear bits 0x1E0, and when the
   queue is not empty send it as the draws do (CNT n + 1, FLUSHE, DIRECTHL n + 1, GIFtag `0x1000000000008000 | n`, the
@@ -1748,7 +1748,7 @@ state ops since FULLY_NATIVE.md step 5a):
   the MSCALs; their return values are not used. Four functions: `0x1CEF90` = `FUN_001CEF18(vu, src)` (CNT 3: 3 qwords
   -> VU `vu`), `0x40F798` = `FUN_0040F6C8(vu, src)` when the word at `src + 0x90` is set (CNT 9: 9 qwords, and the word
   cleared), `0x2A9538` -> `FUN_002A92C0` and `0x2F4080` -> `FUN_002F3DD0` (immediate geometry with REFs and their own
-  program). The first two are ~85% of the callback flushes; the native flush writes them since FULLY_NATIVE.md 5f.
+  program). The first two are ~85% of the callback flushes; the native flush writes them since NATIVE_RENDERER.md 5f.
 - **Inside a draw, by return address** (2026-10-25): a hook cannot tell "inside a draw" from "after it" by the guest
   stack pointer alone - a draw's caller often calls a helper next, whose own draws run deeper on the stack than the
   first draw did. What runs inside a draw is called from the draw function itself (`FUN_002F7EB0` 0x2F7EB0-0x2F8024,
@@ -1773,7 +1773,7 @@ state ops since FULLY_NATIVE.md step 5a):
   sector's cache across its call of `FUN_002409C8`; moving the cursor back at a hook point inside that call shifted the
   copied range (the frame lost its alpha pass, effects, HUD and post passes). Packets may be taken at any hook point,
   but the cursor may only move back where no caller can hold it - in practice: only for an emitter / draw region
-  settled at its own stack level, never for a gap (FULLY_NATIVE.md 5h).
+  settled at its own stack level, never for a gap (NATIVE_RENDERER.md 5h).
 - **The material cache's last packet** (2026-10-26): `FUN_002409C8` calls `FUN_002F7B30` at 0x240D1C+8 (return
   0x240D24) to write the material's GS packet, and copies the material's packets (bind and that GS packet) into its
   cache after it returns - the window covers that packet, so it ends at the next hook point, not at the call.
@@ -1937,7 +1937,7 @@ through the rig (`peek`, the item lists below dumped page by page) and `tools/ee
 Found for button prompts by input device (keyboard / Xbox glyphs): `tools/eedecomp.py` of the routines named here, a
 search of the generated code for a function comparing with both `~` (0x7E) and `k` (0x6B), the GXT text, and RAM read
 through the rig (font objects, the menu's help-bar items, and every `C<n><ACTION>` text out of the running game's table:
-`vcs.exe`'s `prompts text <KEY>` command). **`build/analysis/text/american.txt` is not the PS2's text**: 26 of the 244
+`vcs.exe`'s `prompts text <KEY>` command). **The PC / PSP `american.txt` is not the PS2's text**: 26 of the 244
 control texts differ from the game's table in RAM (C*VEWE2 is "~S~ + ~X~" there and "R1 button" in the game, C*DOARM
 "L1 and R1" / "L2 and R2", C*FLUP "left analog stick up" / "up directional button" ...) - read text from the game. A
 prompt reaches the screen by one of three paths:
@@ -2440,7 +2440,7 @@ FUN_0023C820 (camera position only).
   at 300 % and at 18 at 291 %: FUN_0035DEA8 takes a row's last column from where the edge crosses one of the row's
   lines, so next to a slanted edge (here the fan's side from the camera) a covered sector can be left out. Which
   sector depended on the fan's size, so a few percent of Draw distance or a few degrees of heading decided it. A
-  replay of the walker in Python (`walker.py`, whose rounding is a guess) did not show it: trust the game's log.
+  replay of the walker in Python (whose rounding is a guess) did not show it: trust the game's log.
   Wrong first guess, recorded so nobody repeats it: the fan's last point in row -0.21 (outside the grid). Clipping
   the fan to the grid alone changed nothing. The same palms' model has a far instance at 871 m (= its 290 m LOD
   distance x 3) that comes into range at the same time; that was a coincidence, not the cause. Fix
@@ -2517,7 +2517,7 @@ The player's report of 2026-11-25: in a car at (-835, -178), the camera behind i
 by the road on the right past the second street light (x ~ -825, y -250 .. -150, 10-60 m away) missing; at 217 there;
 waiting 15 s changed nothing. Reproduced with the free camera at that pose: the row gone from heading ~222 up, there
 below. With `VCS_SCAN_FAN=0` it was there at 216 / 224 / 228; on the emulated VU1 path (`PS2X_HLE=0`) it went too:
-the entities, not the drawing. Not the polygon: FUN_0035DEA8 replayed in Python (`walker.py`) on the game's triangle and
+the entities, not the drawing. Not the polygon: FUN_0035DEA8 replayed in Python on the game's triangle and
 on the fan, rotated over 60 degrees - every sector of the triangle is in the fan.
 
 - **Palms are not in ScanSectorList's arrays** (0x742B80 etc.: 13 lamps and props there, no palm at either heading).
@@ -2555,7 +2555,7 @@ cells of 6b; at x -1002 between y -470 and -480; `level + 0x248` polled while th
   any draw distance. Detailed city 1 shows it detailed from (11, 13) too (`night10`, radius 0 against 1).
 - **The lights.** A cell list's conditional pieces {kind, value, piece index} (list `+0x30`, count `+0x2C`) with kind
   bit 7 set are by the hour: on while FUN_002287E8(value, kind & 0x7F) - the hour in [from, to), wrapping - says so.
-  Around the tower both cells carry the same: 18/19/20 h to 5 h, 17/18/19 h to 6 h, 19 h to 7 / 8 / 9 h (`conds.py`);
+  Around the tower both cells carry the same: 18/19/20 h to 5 h, 17/18/19 h to 6 h, 19 h to 7 / 8 / 9 h;
   only "on" windows, off being the piece absent. They are the buildings' lit windows and neon: extra geometry whose
   records sit in the cell's list and draw only while their gid has geometry. **FUN_0023D600(level)** asks the hour once,
   for the slot being read (`+0x258`), and queues the pieces on then (`level + 0x294`, count `+0x414`); nothing asks
@@ -2674,7 +2674,7 @@ How it was found: the player's dim poses read live through the control channel (
 replayed hidden; `VCS_SECTOR_PROBE` ranges narrowed it to gids 1727 / 1728 (the rim; body 1486); `VCS_SECTOR_PATH=1728`
 showed the bright pose drawing from 0x241060 and 0x241168 every frame (first return 1, 832 bytes of packets) and the
 dim pose from 0x240FE4 once; `VCS_SECTOR_PATH_SKIP2=1` (the second draw dropped) made the bright pose dim (rim score
-161 against 726, build/light/rim.py). Ruled out on the way: the cell lists, the translucent list (FUN_0023E548; the rim
+161 against 726). Ruled out on the way: the cell lists, the translucent list (FUN_0023E548; the rim
 is not in it), the facing / pixel Z rules, post FX, the hour pieces (6y), the detailed city, the round far limit (6z)
 and the scan fan (6u).
 
@@ -2992,7 +2992,7 @@ below are module offsets (CDSTREAM loads at IOP 0x1D600 on the emulated IOP); "d
   game hands out voices in turn (a machine-gun burst walks 12/13, 14/15, ... - a left / right pair per shot). Core 0
   reaches the output only through core 1's external input, scaled by core 1's AVOL, which sceSdInit sets to 0x7FFF
   (BVOL, the AutoDMA input, 0). An SPU2 emulation that gets AVOL wrong silences ~half the game's sound effects at
-  random (fixed 2026-10-26, PROGRESS.md).
+  random (fixed 2026-10-26).
 - **Init** (0x3B10): `sceSdInit(0)`, SPDIF mode 0x800, main volumes 0 then 0x3FFF, a 128 KB IOP buffer, then every
   bank's `\AUDIO\SET<b/10>\SFX<b>_PS.SDT` read into one sound table: **12 bytes per sound** - offset in the bank's
   .RAW, bytes, sample rate - indexed from bank b's first sound (68 constants written by 0x3B10 to data 0x9FC0; last
@@ -3037,7 +3037,7 @@ below are module offsets (CDSTREAM loads at IOP 0x1D600 on the emulated IOP); "d
   1500 + 100 (no count for streams 0x15 - 0x1C; 0 for those above 8 outside that range), modulo the length unless the
   stream is 0x17. A count is a 1/30 s frame (on the PS2 a station kept going in real time while it wasn't heard). At
   60 fps the counts ran at 59.5 a second instead of 30, so the time out of a car counted double. The native port
-  scales that function by step / (50/30) (`src/game/vcs_music_timing.cpp`; PROGRESS.md has the numbers).
+  scales that function by step / (50/30) (`src/game/vcs_music_timing.cpp`).
 - **Timing the game relies on**: after opening a radio station the EE sends the station's volume 3 samples later;
   on the IOP the preload's four 8 KB DMAs take ~22 samples, so the volume is in before key-on. A preload done
   instantly started the radio at the old volume (0) for one refill period (found by the replay comparison).
@@ -3378,7 +3378,7 @@ script on the pause menu) whenever the game reused the slot. `tools/saves.py` lo
 
 ### 11e. Script commands checked in the game (the trainer, 2026-10-26)
 
-Opcode numbers from the Sanny Builder Library's VCS list (`build/analysis/vcs_sanny.json`), each run from the rig
+Opcode numbers from the Sanny Builder Library's VCS list, each run from the rig
 and its effect read back: 0x024B STORE_CAR_CHAR_IS_IN_NO_SAVE gives the player's vehicle handle - **0x007B
 STORE_CAR_CHAR_IS_IN answers -1 for a car made by CREATE_CAR** (MAIN.SCM uses it on cars the player took); a
 vehicle command on handle -1 never ends its script. 0x004D GET_CAR_COORDINATES, 0x00D0 / 0x00D1 GET / SET_CAR_HEADING
@@ -4319,7 +4319,7 @@ hidden run (rig `peek` / `poke`, snapshots diffed).
     told by the weapon's timer equalling the time of the call let through - not by the state: the weapon's own update
     puts state 1 back to 0 once the timer has passed, so after Fire's "timer = now" the gun reads ready again the very
     next frame (the first version waited for state 1 and never held a shot back). Measured within bursts: PS2 30.0 /
-    30.0 / 29.9 shots/s at 30 / 60 / 144 fps, the gun's rate 10.8 / 11.0 / 11.1 (PROGRESS.md).
+    30.0 / 29.9 shots/s at 30 / 60 / 144 fps, the gun's rate 10.8 / 11.0 / 11.1.
   - Setting up a drive-by in a test: `SET_CHAR_OBJ_KILL_CHAR_ANY_MEANS` makes the passenger of a standing car get
     out and fire on foot (animation-paced: a few shots a second); the threat search keeps him seated.
 - **The first shot** (2026-11-18, the player's report: "about a second between aiming and the shot" in free aim):
@@ -4830,7 +4830,7 @@ Keyboard > Shortcuts > Radar zoom-out, M). Found by reading the recompiled code,
 
 The player's report: with Draw distance and Detailed city distance at their most, the Empire businesses (theirs and the
 gangs') looked low-detail until close, and the cars parked in front of them appeared only close by. Found with the rig
-(`build/rig/saves/user_now`, Draw distance 300 %, Car distance 200 %), by approaching sites 4, 5 and 14 and reading
+(a copy of the player's card, Draw distance 300 %, Car distance 200 %), by approaching sites 4, 5 and 14 and reading
 what changes, then reading the recompiled code:
 
 - **The sites**: 30 (`GA1583` / `GA1613` / `GA1643` their x / y / z, `GA263` the owner (-1 the player, else a gang),

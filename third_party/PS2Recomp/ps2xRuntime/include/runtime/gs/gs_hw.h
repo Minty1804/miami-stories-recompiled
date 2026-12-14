@@ -171,7 +171,7 @@ int64_t gsHwFrameBuildNs();
 void gsHwSetFrameSize(uint32_t width, uint32_t height);
 // [gta-recomp] The size the picture is shown at (the window's letterboxed area); 0 = the render targets' size.
 void gsHwSetOutputSize(uint32_t width, uint32_t height);
-// [gta-recomp] Render targets named by what they are (docs/FULLY_NATIVE.md step 3d): the game says which buffer (FBP,
+// [gta-recomp] Render targets named by what they are (docs/NATIVE_RENDERER.md step 3d): the game says which buffer (FBP,
 // FBW) is which. windowScale: drawn at the native frame's scale (gsHwSetFrameSize) like the picture's own targets
 // instead of 1x - for a buffer only sampled, never shown or copied 1:1, whose detail grows with it (VCS's reflection
 // map); kept at 1x while the GS bloom (PS2X_HW_POSTFX without b) shares its memory. The names show in PS2X_HW_RT_LOG.
@@ -188,7 +188,7 @@ void gsHwSetTargetFilter(uint32_t fbp, uint32_t fbw, int mode);
 // resolution", the player's wish 2026-12-07, docs/game-internals.md 6g). Any thread, any time; a target registered by
 // gsHwSetTargetFilter (or registered here with filter mode 0).
 void gsHwSetTargetFullRead(uint32_t fbp, uint32_t fbw, bool on);
-// [gta-recomp] Texture identity by raster (docs/FULLY_NATIVE.md step 3d): the RAM address of the raster the next upload on
+// [gta-recomp] Texture identity by raster (docs/NATIVE_RENDERER.md step 3d): the RAM address of the raster the next upload on
 // this thread sends, and its byte count - taken by the next upload of exactly that many bytes; a texture made from that
 // upload is named by the address (gsHwTextureForRaster). The thread that processes the VIF1 chain.
 void gsHwSetUploadSource(uint32_t address, uint32_t bytes);
