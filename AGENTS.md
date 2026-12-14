@@ -208,7 +208,9 @@ after upstream's 0.3.0), a `v<VERSION>` tag pushed to origin makes CI
 `docs/releases/v<VERSION>.md` as its notes. **Never publish a macOS build** (the user's rule, 2026-11-26): no .dmg on
 a release, from CI or by hand; the Mac build stays a build from source (docs/MACOS.md), and CI's `macos` job only
 checks pushes and pull requests. `RELEASE.json` names origin, so the launcher's Updates follow
-this repository. Only its own notes are in `docs/releases/` (upstream's were removed). Bump VERSION, write the notes,
+this repository. Only its own notes are in `docs/releases/` (upstream's were removed). The notes hold only the
+line that no game files are included, what is new and the known problems (the user's rule, 2026-12-14): no introduction,
+no word that it is a fork, and installing or updating only when that changed. Bump VERSION, write the notes,
 commit, then tag - only when the user asks for a release.
 
 ## Rules that keep things working
