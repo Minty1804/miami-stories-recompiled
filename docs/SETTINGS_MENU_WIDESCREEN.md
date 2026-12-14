@@ -1,8 +1,8 @@
 # The settings menu and widescreen
 
 Two parts that grew together: the settings (a registry, `vcs.ini`, the F2 menu) and everything that makes the picture
-fit another shape than 4:3. What each setting does for the player is in [FORK.md](FORK.md), the controls in
-[CONTROLS.md](CONTROLS.md).
+fit another shape than 4:3. What the settings do for the player is in [FORK.md](FORK.md) (what is ours), below
+("The port's own settings") and, for the controls, in [CONTROLS.md](CONTROLS.md).
 
 ## The registry
 
@@ -49,6 +49,23 @@ registration order.
   the game's own levels (its pause menu's sliders), changed from either side (game-internals.md 9c).
 - **Full screen** (Display > Screen > Window mode, the default; Alt+Enter): borderless at the desktop's resolution on
   the window's monitor, no mode change. The window's place stays the windowed one. The cursor hides after 2 s.
+
+## The port's own settings
+
+The ones FORK.md doesn't have, since they came with the port:
+
+| Setting | Values (the default in bold) |
+|---|---|
+| Display > Screen | *Window mode*, *Aspect ratio* (**4:3** to 32:9, Match window), *HUD* (**4:3 in the middle**, stretched, at the edges), *When in the background* (**keep running**, mute, pause) |
+| Display > Frame rate | *Frame rate cap* (**60**; 30 is the original, at most 240), *Vertical sync* (**off**: each frame at once, never torn; on; off with tearing, for G-Sync / FreeSync), *Show frame rate* (**off**) |
+| Graphics > Image quality | *Internal resolution* (**1x** - 8x, Match window), *Anti-aliasing (MSAA)* (**off**, 2x - 8x), *Texture filtering* (**the original**, anisotropic 2x - 16x) |
+| Graphics > Effects | *Lighter effects above 30 fps* (**off**): trails, smoke, rain, lightning and shake once a frame, as the port first drew them, instead of as long and as dense as on the PS2 |
+| World > Traffic and people | *Traffic density*, *Pedestrian density* (**100 %**, up to 300 %) - game-internals.md 6o / 12d |
+| World > Draw distance | *Draw distance* (**100 %**, up to 300 %) |
+| Game > Combat | *Drive-by fire rate*: **as on the PS2** (30 shots a second) or the gun's own - game-internals.md 12c |
+| Game > Start-up | *Skip intro movies* (**off**) |
+| Audio | *Master volume* (**100 %**), *Music volume* (**63 %**), *Sound effects volume* (**88 %**), *Movie volume* (**100 %**), *Speakers* (**stereo**, mono, swapped) |
+| Advanced | *Performance overlay* (F3), *Reset all settings* (a second click confirms) |
 
 ## Menu v2
 

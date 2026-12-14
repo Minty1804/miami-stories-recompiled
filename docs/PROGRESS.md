@@ -67,7 +67,8 @@ used to hold is in git up to commit 0a0b153.
 
 - Free aim: the shotguns fire through another path than the other guns (right at range, a little off up close); the
   flame-thrower was never checked. No aim assist on the gamepad.
-- Button prompts: no Nintendo set (a Nintendo pad shows Xbox glyphs).
+- Button prompts: no Nintendo set (a Nintendo pad shows Xbox glyphs); the pause menu's Controls page keeps its picture of
+  the PS2 controller.
 - Render targets patched by an upload instead of dropped (`PS2X_HW_PATCH_TARGETS=1`, unfinished: the bloom buffers);
   rigid / skinned models crossing the clip planes use GPU clipping (no wrong picture seen).
 - What the vehicle's +0x278 is: damage takes from +0x27C, but the trainer's invincibility / repair and the F3 panel use
@@ -79,7 +80,8 @@ used to hold is in git up to commit 0a0b153.
 - Setting up on a PC with nothing installed, `rip_disc.py` with a real DVD drive, a code-signed launcher.
 - Linux and macOS: the "Open" lists of [LINUX.md](LINUX.md) and [MACOS.md](MACOS.md). The changes made since
   2026-11-14 were built and played on Windows only.
-- Mods: the PC car and weapon converters against a real mod's files (none on the dev machine; their self-tests pass).
+- Mods: the PC car and weapon converters against a real mod's files (`carmod_check`, `carmod_verify`, `weaponmod_check`,
+  `rwconv_check` need one; the converters' self-tests pass - MODS.md).
 - For the player to see: no smoke trail behind a thrown grenade with *Disable thrown weapon trails* on; splashes on far
   cars in the rain.
 

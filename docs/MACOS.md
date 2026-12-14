@@ -93,7 +93,7 @@ title bar. Its Build tools step installs the Command Line Tools (`build.py --ins
 
 ## State
 
-Checked on an M1 (8 cores, 16 GB), last on 2026-11-14: the recompile gives the same files, the VU0 and native-draw checks
+Checked on an M1 (8 cores, 16 GB), last on 2026-11-14: the recompile works (10,386 files), the VU0 and native-draw checks
 are as exact as Windows' (the MMI macros through sse2neon too), Metal's validation is clean, 60 fps at a 60 cap
 everywhere `bench.py` looks (ThinLTO, ~3.5 min to build), and controls, HUD, menu, prompts, trainer, saves, shakedown, haze and
 the quick tour pass. A ThreadSanitizer run of the opening found nothing on the render threads. `preserve_none` is off on

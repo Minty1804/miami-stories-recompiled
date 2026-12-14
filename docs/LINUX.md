@@ -120,13 +120,15 @@ prompt) or opens a terminal with the command. `VCS_LAUNCHER_VIDEO=x11|wayland`, 
 
 ## State
 
-Checked on an i5 Skylake laptop (Intel HD 520, Mint 22.3, X11), last on 2026-11-14: the recompile gives Windows' files,
+Checked on an i5 Skylake laptop (Intel HD 520, Mint 22.3, X11), last on 2026-11-14: the recompile works (10,387 files),
 the VU0 and native-draw checks are as exact as on Windows, Vulkan's validation is clean, 60 fps holds at a 60 cap
 (PERFORMANCE.md 16, 25 - 27), `controls_check.py`, `saves.py`, `shakedown.py` and the launcher's self-test pass. Releases
 carry an AppImage, built by CI.
 
 Open:
 
+- `generated/` compared with a Windows recompile (names and contents, line ends aside).
+- The game's window has no icon of its own (`SDL_SetWindowIcon`; DECISIONS.md 2026-11-10).
 - **Everything since 2026-11-14** was made and played on Windows only: a build and a drive here.
 - The picture against D3D11 (`scenes.py compare` of a Windows D3D11 capture with Vulkan's).
 - The facing rule and the whole-unit depth per pixel (game-internals.md 6v / 6w), right by construction: the bridge sign

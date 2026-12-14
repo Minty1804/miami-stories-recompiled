@@ -238,7 +238,8 @@ bound to the wheel, or on foot while aiming.
 - Every action, both sticks' directions and **Walk** have two slots. Click a slot, then press a key, a mouse
   button (left, right, middle, 4, 5) or turn the wheel (each notch is a short press); Esc cancels, a right-click on a
   slot clears it. Shift / Ctrl / Alt bind both sides, Enter is also Keypad Enter.
-- A key does one thing: binding it to a control takes it from the control that had it. The menu keys (Settings menu
+- Binding a key takes it from the controls that work at the same moment and leaves it on the others ("The actions and
+  their default keys" above). The menu keys (Settings menu
   F2, Trainer F5, Free camera F6, Screenshot F8, same page) never take a control's key, and a control can't take theirs - the menu says which setting
   has it.
 - **Walk (hold)**: the left stick at the **Walking speed** (45% by default) while held - GTA walks below about half
@@ -255,8 +256,6 @@ bound to the wheel, or on foot while aiming.
   him are off (game-internals.md 12b), so holding D no longer turns the camera against the mouse. Then the game's camera
   follows him again. Keyboard and mouse only; the right stick or the camera keys hand it back at once. `VCS_FOOTCAM=0`:
   not installed.
-- **A driving key** may share its key with an on-foot control (W is Move forward on foot and Accelerate in a car); within
-  the Driving section a key does one thing, and the menu keys stay out of both.
 - **Mouse camera** (on by default): the mouse turns the camera, and the mouse is held in the window while playing (free
   in the menus and when the window is in the background). **On foot** it turns the camera itself, as in a PC game:
   every movement turns it by the same angle at any speed and frame rate (100%: 400 counts - half an inch at 800 DPI -

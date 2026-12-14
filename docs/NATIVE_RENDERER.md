@@ -37,17 +37,19 @@ every switch named here in SWITCHES.md.
 
 ## The 3D draws: RSL items
 
-RSL keeps its state in memory and flushes it at each draw (game-internals.md 6i). The draw functions are replaced
-(`src/game/vcs_rsl_native.cpp`, `vcs_rsl_world.cpp`): `FUN_002F7EB0` world geometry, `FUN_002F7D58` / `FUN_002F80A0`
-model instances, `FUN_002F8250` immediate geometry (Im3D), `FUN_002FB690` 2D (Im2D).
+RSL keeps its state in memory and flushes it at each draw (game-internals.md 6i). Its draw functions for world geometry
+(`FUN_002F7EB0`) and model instances (`FUN_002F7D58` / `FUN_002F80A0`) are replaced whole when their state flush is one we
+write natively (`src/game/vcs_rsl_native.cpp`, `vcs_rsl_world.cpp`). Otherwise the original runs and what it wrote is
+captured (below), as with immediate geometry (Im3D, `FUN_002F8250`) and 2D (Im2D, `FUN_002FB690`).
 
-- **Items.** A draw writes no packet. Its state flush, GS registers and model become an **item**; the packet buffer
+- **Items.** A replaced draw writes no packet. Its state flush, GS registers and model become an **item**; the packet buffer
   gets one 16-byte CNT that holds the draw's place in the chain (VIFcodes MARK `0x8000 + index` and a NOP with `0xD4`
   and the frame's number: a tag from another frame is counted, not drawn). The render worker runs the item when it
   reaches the tag, so 3D, 2D and effects keep their order.
 - **Recordings.** A model's packet runs through the VIF interpreter once while a recorder notes what each UNPACK wrote
   (only the fields it wrote), each MSCAL, the GS data, VU1 code uploads as raw ops, and the native handler's mesh.
-  Later frames replay that. A recording belongs to the packet's content, not to its address; a packet that keeps
+  Later frames replay that. A recording is found by the packet's kind, address and length,
+  and used while its bytes hash the same; a packet that keeps
   changing goes through the interpreter for a while and is then tried again.
 - **Unchanged data is not copied.** Guest RAM is allocated with the OS's write watch; at each chain kick the written
   pages are folded into per-page generations. A block whose pages are unchanged since a copy the worker confirmed is
@@ -86,8 +88,8 @@ normal frame:
 - An upload is queued, not written into GS memory. Palettes (`LoadClutFromRect`) and textures (`decodeFromQueuedUpload`:
   the same swizzle tables, so a texture read in another format than it was sent in decodes as on the GS) come from
   the queued data. Only the loading screens' art, which arrives in pieces, still goes through GS memory.
-- A texture is named by the game's raster (`gsHwSetUploadSource`, `gsHwTextureForRaster`), so texture packs and mods can
-  find it whatever slot it is in.
+- A texture is named by the game's raster (`gsHwSetUploadSource`, `gsHwTextureForRaster`), its RAM address, whatever GS
+  memory slot it is sent to.
 - The game names its targets (`gsHwSetTargetRole`, `src/game/vcs_display.cpp`): FBP 140 the drawn frame, 0 the shown
   picture, 280 Z, 420 the reflection map (128 wide) and the bloom, 452 bloom, 384 the trails. The radar has none: it is
   drawn straight into the HUD layer.
@@ -256,7 +258,7 @@ it is 1920x1080, 3 x 2.41 pixels per PS2 pixel.
 - With the copies native and 1:1 reads at full resolution, nothing brings the picture back to 640x448; the bloom /
   trails stay at their 1x buffers (their look as on the PS2). The HUD layer is drawn at the same size.
 - `PS2X_HW_FRAME=WxH` forces the frame size (tests in a small window, with `PS2X_HW_OUTPUT` / `PS2X_CAPTURE_SIZE`).
-- **MSAA** (Display > Anti-aliasing, `display.msaa` / `PS2X_HW_MSAA` = 2 / 4 / 8, restart; off by default): the
+- **MSAA** (Graphics > Image quality > Anti-aliasing, `display.msaa` / `PS2X_HW_MSAA` = 2 / 4 / 8, restart; off by default): the
   picture's targets (640 wide) and their depth buffers are multisampled; every read of such a target - render-target
   textures (effects, copies, the self-copy), the display, growth, dumps - sees a single-sampled copy resolved when the
   target was drawn to since the last read (`readable`, `Rt::dirty`); a multisampled frame copy is drawn instead of
@@ -266,7 +268,7 @@ it is 1920x1080, 3 x 2.41 pixels per PS2 pixel.
   map texel's footprint instead of the GS's four taps (`gsHwSetTargetFilter`, `sampleRtFiltered`,
   `atstArefAfailRt.w == 3`, the full shader only). Car panels then stop flickering as the camera moves.
   game-internals.md 6g has the numbers.
-- **Anisotropic filtering** (Display > Texture filtering, `display.aniso` / `PS2X_HW_ANISO` = 2-16, restart; off =
+- **Anisotropic filtering** (Graphics > Image quality > Texture filtering, `display.aniso` / `PS2X_HW_ANISO` = 2-16, restart; off =
   the original bilinear): the game's textures get a mip chain, and bilinear-filtered draws with plain repeat / clamp
   wrapping (about 90% of textured draws outside the barracks) are sampled by the hardware - trilinear, anisotropic -
   instead of the GS's own bilinear (`linearIipFgeAte.x == 2`, `hwSampler`); region wraps, render targets and nearest

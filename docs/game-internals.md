@@ -1688,7 +1688,7 @@ PRE, PRIM = prim | IIP | TME (when the context's texture entry `0x6EDCBC + conte
 16-bit u / v * 2^-15 with Q 1.0 (kept from the vertex before when untextured), RGBA from bytes 4-7 with alpha halved
 (every channel halved while `*0x488370` is set), XYZ2 = ((x + 0x6C0) << 4) - 8, ((y + 0x720) << 4) - 8 from the
 16-bit coordinates (or x << 4, y << 4 when `screen` is set) and Z = the 32-bit word at +0xC through int -> float ->
-int. The HUD layer draws these (NATIVE_RENDERER.md "HUD layer"); since NATIVE_RENDERER.md step 5c they reach it as ops.
+int. The HUD layer draws these (NATIVE_RENDERER.md "HUD layer"); they reach it as items (step 5c).
 
 **The frame's fixed structure** (2026-10-25, `PS2X_DUMP_CHAIN=<n>` - every tag of one kick - read with the census).
 The chain starts in the static root list (`0x480D20` / `0x480DE0`, 6a): CALLs to fixed packets in `.data` around
