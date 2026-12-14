@@ -7,15 +7,15 @@
 //   VCSLauncher.exe --self-test [--iso X]   the launcher's own checks (CI): repository, Python, doctor, disc check
 //   ... --out FILE                      the output to a file instead (scripts, CI)
 //   VCSLauncher.exe --screenshot F.png  the window rendered offscreen and saved (tests, docs; never a window):
-//       [--screen S] [--demo D]         what is shown (screens/screens.h: setup:disc, home, task, sheet:saves,
+//       [--screen S] [--demo D]         what is shown (screens/screens.h: setup:disc, home, task, page:saves,
 //                                       dialog:quit, gallery...; demo: running, count (1% every 0.8 s), link, firstlink, error, done,
 //                                       playing, update, updated (Restart after an update), stale (the build out of date))
 //       [--then S --at T]               switch to S after T seconds (transitions)
+//       [--input "click 937,250; key 40"]   from T seconds on, one after another: clicks (logical units) and keys
+//                                       (virtual-key codes), as a player would
 //       [--frames N]                    N consecutive frames from the start (or from --then): F-000.png...
 //       [--size WxH] [--scale K]        logical size (1100x700) and pixels per unit (1)
 //       [--theme light|dark]            the palette (dark when not given, whatever launcher.ini or Windows say)
-//       [--clock S]                     Home's moving scene S seconds in (its jets, clouds, windows...), plus the run's time
-//       [--step N]                      the old page numbers: 0-3 the setup steps, 4 Saves, 5 Settings, 6 Help
 //       [--action build --every S] [--iso X] [--wait S] [--pick-build-dir PATH]
 //   VCSLauncher.exe --stats             the window with a frame-time overlay (also Ctrl+Shift+F11)
 //   VCSLauncher.exe --after-update PID  (the Restart button after an update) wait for the old launcher to end, then
@@ -195,8 +195,9 @@ namespace
 
     struct Shots
     {
+        std::vector<std::string> input; // --input: "click X,Y", "key N"
         std::string path, screen, demo, then, action, iso, pickBuildDir, theme;
-        double wait = 3.0, every = 0, at = 1.0, clock = 0;
+        double wait = 3.0, every = 0, at = 1.0;
         int frames = 0;
         int width = 1100, height = 700;
         float scale = 1;
@@ -311,6 +312,44 @@ namespace
         render::rendererPresent(true);
     }
 
+    // --input: each entry takes half a second - the pointer arrives, presses, lets go, and what it did settles. True
+    // until all are done
+    bool feedInput(const Shots &shots, double t)
+    {
+        if (shots.input.empty())
+            return false;
+        const double at = (t - shots.at) / 0.5;
+        if (at < 0)
+            return true;
+        const size_t index = size_t(at);
+        if (index >= shots.input.size())
+            return false;
+        static size_t shown = size_t(-1);
+        static int frame = 0;
+        frame = shown == index ? frame + 1 : 0;
+        shown = index;
+        platform::Input &in = platform::input;
+        float x = 0, y = 0;
+        int key = 0;
+        std::fill(std::begin(in.keyPressed), std::end(in.keyPressed), false);
+        in.pressed[platform::kMouseLeft] = frame == 3;
+        in.released[platform::kMouseLeft] = frame == 5;
+        in.down[platform::kMouseLeft] = frame == 3 || frame == 4;
+        if (std::sscanf(shots.input[index].c_str(), " click %f , %f", &x, &y) == 2)
+        {
+            in.mouseX = x * shots.scale;
+            in.mouseY = y * shots.scale;
+            in.mouseInside = true;
+        }
+        else
+        {
+            in.pressed[platform::kMouseLeft] = in.released[platform::kMouseLeft] = in.down[platform::kMouseLeft] = false;
+            if (std::sscanf(shots.input[index].c_str(), " key %d", &key) == 1 && key >= 0 && key < 256)
+                in.keyPressed[key] = frame == 1;
+        }
+        return true;
+    }
+
     std::string numbered(const std::string &path, int index)
     {
         char suffix[16];
@@ -391,7 +430,6 @@ namespace
         {
             options.screen = shots->screen;
             options.demo = shots->demo;
-            options.clock = shots->clock;
         }
         ui::state.wall = shots ? 0 : platform::now();
         screens::init(app, options);
@@ -431,6 +469,7 @@ namespace
                     screens::show(app, shots->then);
                     framesFrom = t;
                 }
+                const bool typing = feedInput(*shots, t);
                 runFrame();
                 const double now = g_loop.fixedTime;
                 // frames of an animation: from the start, or from the switch
@@ -441,7 +480,7 @@ namespace
                         break;
                     continue;
                 }
-                const bool settled = app.doctorDone && !app.doctorRunning && now >= shots->wait && (shots->then.empty() || switched);
+                const bool settled = app.doctorDone && !app.doctorRunning && now >= shots->wait && (shots->then.empty() || switched) && !typing;
                 const bool actionDone = shots->action.empty() ? settled : startedAction && !app.busy() && settled;
                 const bool periodic = shots->every > 0 && now - lastShot >= shots->every;
                 if (shots->frames == 0 && (periodic || actionDone))
@@ -559,25 +598,22 @@ int launcherMain(const std::vector<std::string> &argsIn)
         Shots shots;
         shots.path = argValue(args, "--screenshot");
         shots.screen = argValue(args, "--screen");
-        if (const std::string step = argValue(args, "--step"); !step.empty())
-        {
-            static const char *pages[] = {"setup:folder", "setup:disc", "setup:tools", "setup:game", "sheet:saves", "sheet:settings", "sheet:help"};
-            const int n = std::atoi(step.c_str());
-            if (n >= 0 && n < 7)
-                shots.screen = pages[n];
-        }
         shots.demo = argValue(args, "--demo");
         shots.theme = argValue(args, "--theme");
         shots.then = argValue(args, "--then");
         shots.action = argValue(args, "--action");
+        for (std::string list = argValue(args, "--input"); !list.empty();)
+        {
+            const size_t end = list.find(';');
+            shots.input.push_back(list.substr(0, end));
+            list = end == std::string::npos ? "" : list.substr(end + 1);
+        }
         shots.iso = argValue(args, "--iso");
         shots.pickBuildDir = argValue(args, "--pick-build-dir");
         if (const std::string v = argValue(args, "--wait"); !v.empty())
             shots.wait = std::atof(v.c_str());
         if (const std::string v = argValue(args, "--every"); !v.empty())
             shots.every = std::atof(v.c_str());
-        if (const std::string v = argValue(args, "--clock"); !v.empty())
-            shots.clock = std::atof(v.c_str());
         if (const std::string v = argValue(args, "--at"); !v.empty())
             shots.at = std::atof(v.c_str());
         if (const std::string v = argValue(args, "--frames"); !v.empty())

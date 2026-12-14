@@ -70,7 +70,7 @@ jobs:
           VCS_LAUNCHER_VK_DEBUG: "1"
         run: |
           mkdir -p "$RUNNER_TEMP/shots"
-          for screen in home gallery setup:disc setup:tools sheet:settings; do
+          for screen in home gallery setup:disc setup:tools page:settings; do
             ./VCSLauncher --screenshot "$RUNNER_TEMP/shots/${screen/:/-}.png" --screen "$screen" 2>&1 | tee -a "$RUNNER_TEMP/shots/log.txt"
           done
           if grep -q '^\[vulkan\]' "$RUNNER_TEMP/shots/log.txt"; then echo "validation messages above"; exit 1; fi
@@ -190,7 +190,7 @@ jobs:
         continue-on-error: true # no Metal device on some virtual Macs
         run: |
           mkdir -p "$RUNNER_TEMP/shots"
-          for screen in home gallery setup:disc setup:tools sheet:settings; do
+          for screen in home gallery setup:disc setup:tools page:settings; do
             ./VCSLauncher.app/Contents/MacOS/VCSLauncher --screenshot "$RUNNER_TEMP/shots/${screen/:/-}.png" --screen "$screen"
           done
 

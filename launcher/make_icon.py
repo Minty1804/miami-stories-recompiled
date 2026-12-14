@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Draws the launcher's icon (launcher.ico): Home's backdrop in a rounded square - Vice City at dusk, a striped Rockstar-orange
+"""Draws the launcher's icon (launcher.ico): Vice City at dusk in a rounded square - a striped Rockstar-orange
 sun going down behind the art deco towers of the beach, a line of light on the horizon and the sun on the sea. Colours
 are the dark palette's (launcher/ui/theme.h). And the game's (src/vcs.ico, vcs.exe's): the same scene by day, in the
 light palette's warm tones with a golden sun and no stars, so the two programs don't look alike in Explorer or the taskbar.
@@ -50,7 +50,7 @@ class Palette:
 
 # The launcher: dusk, theme.h's kDarkPalette
 DUSK = Palette(night=0x000000, sky=0x110B03, horizon=0x3D2406, sea=0x0B0803, accent=0xFFAB00, accent_hi=0xFFC23F,
-               skyline=0x070604, lights=0xFFD58A, sun_top=lambda p: mix(p.accent_hi, p.lights, 0.35),  # backdrop.cpp's sun
+               skyline=0x070604, lights=0xFFD58A, sun_top=lambda p: mix(p.accent_hi, p.lights, 0.35),
                far=0.55, sea_far=0x000000, stars=True)
 # The game (vcs.exe): the same scene by day, from kLightPalette's warm tones - a plain white sky (the user's choice),
 # amber towers, a sea that keeps enough colour at the bottom edge to stand apart from a white desktop or Explorer window
@@ -60,7 +60,7 @@ DAY = Palette(night=0xFFFFFF, sky=0xFFFFFF, horizon=0xFFFFFF, sea=0xFFC95C, acce
 
 
 def hash01(n):
-    """backdrop.cpp's hash: the same 'random' numbers every time, in [0, 1)."""
+    """The same 'random' numbers every time, in [0, 1)."""
     n &= 0xFFFFFFFF
     n ^= n >> 16
     n = (n * 0x7FEB352D) & 0xFFFFFFFF
@@ -81,7 +81,7 @@ class Scene:
         self.radius = 0.19  # the rounded square's corners
         self.horizon = q(0.70)
         self.sun = (0.5, self.horizon - 0.15, 0.33)
-        # the sun's stripes: gaps that widen toward the horizon (backdrop.cpp's yAt and gap)
+        # the sun's stripes: gaps that widen toward the horizon
         cx, cy, r = self.sun
         start, span = cy - r * 0.25, self.horizon - (cy - r * 0.25)
         self.gaps = []

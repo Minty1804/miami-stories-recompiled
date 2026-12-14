@@ -1,6 +1,6 @@
-// The launcher's window: a title bar, then one of three modes - Setup (a guided sequence until everything is ready),
-// Home (Play) and Task (a build or another long tool running) - with Saves, Settings and Help as sheets over them,
-// dialogs and toasts on top. docs/LAUNCHER.md, "The player's flow".
+// The launcher's window: the pages along the top (Game, Saves, Settings, Help), a sidebar with the page's entries, and
+// the page. Game shows one of three modes - Setup (until everything is ready), Home (Play) and Task (a build or another
+// long tool running). Dialogs and toasts lie on top. docs/LAUNCHER.md, "The player's flow".
 #pragma once
 
 #include "core/math.h"
@@ -14,13 +14,12 @@ namespace launcher
 
 namespace screens
 {
-    // what --screenshot shows: "" (what's next), setup:folder|disc|tools|game, home, task, sheet:saves|settings|help|
-    // folder, dialog:restore|quit|cancel, gallery; demo: running|count|error|done|playing|update
+    // what --screenshot shows: "" (what's next), setup:folder|disc|tools|game, home, task, page:saves|backups|
+    // settings|updates|help|keyboard|about, dialog:restore|quit|cancel, gallery; demo: running|count|error|done|playing|update
     struct Options
     {
         std::string screen, demo;
         bool screenshot = false; // no window: a fixed size, nothing outside the window
-        double clock = 0;        // where Home's moving scene starts, seconds (--clock: a picture of a given moment)
     };
 
     void init(launcher::App &app, const Options &options);

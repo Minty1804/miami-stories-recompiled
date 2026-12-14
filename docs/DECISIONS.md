@@ -564,34 +564,23 @@ purpose-built PC utility - multi-platform in design, built the way uppies is.
   own five-call backend interface takes the same draw list on another API later (Vulkan on Linux), as uppies plans.
 - **DirectWrite, not FreeType** (uppies' choice): nothing to bundle or license, Windows' own rasterisation. The atlas,
   cache and layout are platform independent; FreeType is the Linux rasteriser.
-- **Three modes instead of pages**: Setup (a guided sequence: one step at a time, the rail filling in), Home (one big
-  button over the sunset), Task (the running tool takes the window). Saves / Settings / Help are sheets.
+- **Three modes for the game's page**: Setup (a guided sequence: one step at a time), Home (one big button), Task (the
+  running tool takes the window). How it looks: 2026-12-14.
 - **Custom chrome on a normal window**: WM_NCCALCSIZE / WM_NCHITTEST rather than a borderless popup, so snapping, the
   system menu, the min / max animations and the shadow stay Windows'.
 - **Zero cost when idle**: the frame loop sleeps in the OS; tool output and process exit wake it (Process's reader
   thread and a thread-pool wait); clocks on screen ask for a frame once a second; nothing animates continuously except
-  while a task runs (spinners, the bar's sheen) - never while the game plays (the game wants the GPU).
+  while a task runs (spinners) - never while the game plays (the game wants the GPU).
 - **Motion is optional**: the launcher's own *Reduce motion* makes everything snap; off until the player turns it on,
   Windows' animation setting ignored.
 - **Tests stay hidden**: `--screenshot` renders offscreen on a fixed clock (same arguments, same picture), with
   `--frames` for transitions; `--hidden --quit-after` runs the real window loop unshown and reports its cost.
 
-## 2026-11-01 - The launcher in light and dark, hot pink, no purple
+## 2026-11-01 - The launcher in light and dark
 
 Light and dark follow Windows (System / Light / Dark in Settings). Colours are fields of a palette struct, so the two
-blend field by field: switching crossfades. Overlays (hover tints, hairlines) are `theme::ink(a)`, shadows
-`theme::shade(a)`. Light mode's scrim washes the content out instead of darkening it. Screenshots default to dark
-(`--theme`), so docs and tests give the same picture on any PC. (The colours themselves: 2026-12-09, the black and
-orange of the F2 menu.)
-
-## 2026-11-01 - Home's backdrop moves (the one exception to an idle launcher)
-
-A launcher that draws nothing when idle was a design rule (docs/LAUNCHER.md); this breaks it on Home only, within
-bounds: 30 frames a second (motion this slow needs no more; 15 when the window isn't focused), never while the game runs
-(it wants the GPU), never with reduce motion on (the scene stands still), never on the other screens, never minimized.
-Cost: ~0.16 ms of CPU a frame, about 0.5% of a core. All with the renderer's primitives (palms are chains of quads, each
-overlapping the next by 0.7 px so antialiased edges leave no seams; the reflection is drawn opaque, sunk toward the
-sea's colour, so overlapping pieces don't show darker).
+blend field by field: switching crossfades. Overlays (hover tints, lines) are `theme::ink(a)`. Screenshots default to dark
+(`--theme`), so docs and tests give the same picture on any PC. (The colours themselves: 2026-12-14.)
 
 ## 2026-11-01 - Pricedown in the launcher only when the player has it installed
 
@@ -600,7 +589,7 @@ desktop release (`Pricedown Bl.otf`). Its licence (Typodermic Desktop EULA v2608
 font (4.1), bundling or embedding it in a desktop application or other software (4.3) and including it in open-source /
 publicly available software (4.6); the zip's guide says apps and software need another licence. So the font is not in
 the repository or the exe: the launcher asks DirectWrite for an installed "Pricedown" (each player may install their own
-copy, 2.1) and falls back to Bahnschrift. Used for three things only: the name on Home, Home's big button, the build
+copy, 2.1) and falls back to Bahnschrift. Used for two things only: the name on Home and the build
 percentage (GTA's money counter is Pricedown). A pre-rendered image of the lettering (fixed artwork, 2.2) was not
 chosen: digits for the percentage would be a reusable glyph set (4.5). A licence for embedding would change this.
 
@@ -1801,7 +1790,7 @@ player chose bright, the look the game has most of the time. Always on, as a fix
 - **The menus are black and Rockstar orange** (the user's wish: the Rockstar Games Launcher and zro's Ignition as the
   references). The orange is #FFAB00, the value most often given for the Rockstar logo's yellow-orange (Pantone 137 C);
   Rockstar publishes no guide, so it is an approximation. Only colours and arrangement are taken: no logo, no artwork,
-  no bundled font (the fork's mark is its initials on an orange tile).
+  no bundled font, and no mark of the fork's own either (it had its initials on an orange tile until 2026-12-14).
 - **The palette is named by use** (`kSurface`, `kText`, `kAccent`...), not by colour: the old names (kPink, kTeal...)
   would have lied after the change, and F5 and the wheel draw with the same constants, so they moved with F2.
 - **The pages' names in the menu are the menu's own** (Gameplay, World Detail, Keyboard & Mouse): the registry's page
@@ -1809,10 +1798,6 @@ player chose bright, the look the game has most of the time. Always on, as a fix
   "Name (detail)" shows as the heading NAME with the detail as a caption, for the same reason.
 - **The help stays in one fixed panel** rather than a line under every row (as Ignition has): the help texts run to
   several sentences, and the fixed panel is what keeps rows from moving under the mouse (Menu v2).
-- **The launcher in the F2 menu's colours** (the player's wish, the same day): its palette is the menu's - black,
-  Rockstar orange with black on it, green / yellow / red for state - and its colour names say what they are for, as the
-  menu's do. Its layout stayed: it was already a dark launcher of cards and sheets, and the player asked for it to match
-  the menu, which colour, the orange segmented thumb and the mark do.
 - **"GTA: Vice City Stories" reads "Miami Stories" in the launcher and the menus** (the player's wish), the disc's
   checks and help included - the disc is still named by its serial, SLUS-21590, so nobody mistakes which one. What
   stays: the README's and the docs' descriptions of what the port is, the legal line in Help (Grand Theft Auto is
@@ -1926,3 +1911,21 @@ switch back for every native replacement, and everyone's credit. The documents w
   The diary is in git up to commit 0a0b153.
 - **This log holds the decisions in force.** An entry another one replaced is deleted, not kept beside it.
 - `tools/docs_check.py` compares the documents with the code: links, files, tools, switches, settings.
+
+## 2026-12-14 - The launcher as plain as the Rockstar Games Launcher; the MS mark gone
+
+The player asked for the launcher's design to be closer to the Rockstar Games Launcher's minimalist one (with a picture
+of its Settings page), and for the *MS* tile at the top left to go, in the launcher and in F2.
+
+- **Its arrangement, not only its colours**: a sidebar with the page's entries and an orange bar at the edge, the pages as
+  words along the top, every page a list of rows with thin lines, outlined pill buttons, square checkboxes, dropdowns.
+  Saves, Settings and Help were sheets sliding over a dimmed window; as pages they need no second layer, and stay open
+  while something is being built.
+- **Setup's steps moved into the sidebar**, with their state: the rail of titles with its moving orange box said the same
+  thing over again.
+- **Home's moving scene is gone** (the sun, the towers, the jets), with the glows, gradients and shadows: a picture is the
+  opposite of what was asked. Nothing moves when nothing happens now, on any page - 16 ms of CPU in 20 s idle. The scene
+  is in git (`launcher/screens/backdrop.cpp` at 4068199), and the exe's icon still shows it, still.
+- **Rows take their actions with them**: what Home's three cards only linked to (update the build, back up, the new
+  version) is done from the row.
+- **No mark in its place**: the name in text is enough, and a tile of initials read as a logo.

@@ -193,11 +193,11 @@ player's card; `rig.default_save`).
 - The launcher (`launcher/`, docs/LAUNCHER.md) only runs `tools/`: build logic stays in Python, so a change to the
   pipeline is a change to the scripts. The tools print `@vcs {json}` event lines (`toolchain.event` / `stage` / `fail`
   with a code) the launcher reads; keep them when changing a tool's output. `VCSLauncher.exe --screenshot F.png
-  [--screen home|task|sheet:saves|gallery... --demo error --frames N --action build]` renders its window offscreen
+  [--screen home|task|page:saves|gallery... --demo error --frames N --action build]` renders its window offscreen
   (tests, docs; `--screen gallery` shows every widget); `--hidden --quit-after S` runs the real loop unshown and prints
   its cost; `--self-test` is CI's check. The launcher's UI is immediate mode: never open a file dialog inside a frame
-  (`screens::runPending`), and keep it idle - no animation that runs forever while nothing happens, except Home's
-  backdrop (the user's wish, 2026-11-01: 30 fps, off while the game runs and with reduce motion; DECISIONS.md).
+  (`screens::runPending`), and keep it idle - no animation that runs forever while nothing happens. Its
+  look is the Rockstar Games Launcher's plain one (the user's wish, 2026-12-14; DECISIONS.md): flat rows, no pictures.
 
 ## Releases
 

@@ -120,7 +120,7 @@ namespace ui
             {
                 const render::Layer previous = render::setLayer(render::Layer::Overlay);
                 render::pushClipAbsolute({0, 0, render::draw.width, render::draw.height});
-                const float size = px(theme::kSmall);
+                const float size = px(theme::kTextSmall);
                 const float w = render::measure(render::kFontBody, size, state.tooltipText) + px(20);
                 const float h = px(28);
                 float x = state.tooltipAnchor.cx() - w * 0.5f;
@@ -134,8 +134,7 @@ namespace ui
                 const float t = animate(tw.t, 1, 22);
                 render::pushOpacity(t);
                 const Rect box = snap({x, y + (1 - t) * px(4), w, h});
-                render::shadow(box.offset(0, px(4)), theme::shade(0.67f), px(10), px(8));
-                render::rectEx(box, theme::kSurfaceTop, theme::kSurfaceTop, px(7), theme::ink(0.055f), hairline());
+                render::rectEx(box, theme::kRaised, theme::kRaised, px(theme::kRadius), theme::border(), hairline());
                 render::drawText(render::kFontBody, size, box.x + px(10), box.y + px(19), theme::kText, state.tooltipText);
                 render::popOpacity();
                 render::popClip();

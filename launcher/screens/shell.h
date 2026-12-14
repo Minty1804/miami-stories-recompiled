@@ -1,4 +1,4 @@
-// What the screens share: the window's UI state (mode, setup step, open sheet and dialog, toasts) and the readings of
+// What the screens share: the window's UI state (page, mode, setup step, dialog, toasts) and the readings of
 // the model they all use. Internal to screens/.
 #pragma once
 
@@ -27,14 +27,15 @@ namespace screens
         Task,
     };
 
-    enum class Sheet
+    // the pages along the top; Game is the mode's: Home, Setup or a running task
+    enum class Page
     {
-        None,
+        Game,
         Saves,
         Settings,
         Help,
-        Folder,
     };
+    constexpr int kPageCount = 4;
 
     enum class Dialog
     {
@@ -45,8 +46,8 @@ namespace screens
         BuildDir,
     };
 
-    // input layers (ui::beginLayer)
-    constexpr int kLayerSheet = 2, kLayerDialog = 3;
+    // input layers (ui::beginLayer); a dropdown's list is 1
+    constexpr int kLayerDialog = 3;
 
     enum Step
     {
@@ -69,18 +70,18 @@ namespace screens
         App *app = nullptr;
         Options options;
 
-        Mode mode = Mode::Home, previousMode = Mode::Home;
-        double modeSince = -10;  // animation clock
-        bool setupOpen = false;  // the player opened Setup from Home (everything is ready)
+        Mode mode = Mode::Home;
+        bool setupOpen = false;  // the player opened Setup with everything ready
 
-        int step = kStepDisc, previousStep = -1;
-        double stepSince = -10;
-        int pinnedStep = -1;     // picked on the rail; -1: follow what's next
+        Page page = Page::Game;
+        int section[kPageCount] = {}; // the entry picked in the sidebar, page by page (Game's are its modes and steps)
+        int viewKey = -1;             // what the page area shows: a change fades the new content in
+        double viewSince = -10;       // animation clock
+
+        int step = kStepDisc;
+        int pinnedStep = -1;       // picked in the sidebar; -1: follow what's next
         double stepGoodSince = -1; // the shown step turned good: hold a moment before moving on
-        bool folderSeen = false; // the folder step with warnings was looked at
-
-        Sheet sheet = Sheet::None, sheetShown = Sheet::None;
-        core::Spring sheetSpring;
+        bool folderSeen = false;   // the folder step with warnings was looked at
 
         Dialog dialog = Dialog::None, dialogShown = Dialog::None;
         float dialogT = 0;
@@ -108,11 +109,6 @@ namespace screens
     ui::Status toolsStatus(const App &app);
     ui::Status gameStatus(const App &app);
     ui::Status stepStatus(const App &app, int step);
-    std::string folderLine(const App &app);
-    std::string discLine(const App &app);
-    std::string toolsLine(const App &app);
-    std::string gameLine(const App &app);
-    std::string stepLine(const App &app, int step);
     const char *stepName(int step);
     bool cpuUnsupported(const App &app);
     bool takesOver(const launcher::Task &t); // a task that takes the window (Task mode)
@@ -120,6 +116,7 @@ namespace screens
     std::string gigabytes(double bytes);
     std::string buildSummary(const App &app); // "Standard · built 2 days ago"
     bool canPlay(const App &app);
+    bool setupNeeded(const App &app); // something is missing before the game can be played
     bool reduceMotion(const App &app); // the launcher's setting (off until set)
     bool darkTheme(const App &app);    // the player's choice, else Windows' app mode
 
@@ -129,32 +126,33 @@ namespace screens
     void chooseRipTarget();
     void play(App &app);
     void restartLauncher(App &app); // after an update: the new launcher starts, this one closes
-    void openSheet(Sheet sheet);
+    void openPage(Page page, int section = -1); // -1: the one it was on
     void openDialog(Dialog dialog);
     void openSetup(int step);
     void toast(const std::string &text, Color color = 0);
 
+    bool enterPressed();            // Enter for the page's main button (not while the keyboard walks the controls)
+
     // ---- layout helpers --------------------------------------------------------------------------------------------
-    // a group appearing: index i of a staggered entrance that began at `since` (animation clock); 0..1
-    float reveal(double since, int index);
-    // pushes the entrance's opacity and slide; pop with popReveal()
-    void pushReveal(double since, int index, float distance = 14);
-    void popReveal();
-    // a heading block: eyebrow, title and description from r.y; returns the y under it
-    float header(Rect r, std::string_view eyebrow, Color eyebrowColor, std::string_view title, std::string_view description);
-    // a label / value row; returns its height
-    float row(Rect r, std::string_view name, std::string_view value, Color valueColor = 0);
-    float windowScale();
+    // a page's title and a line about it from r.y; returns the y under it
+    float header(Rect r, std::string_view title, std::string_view description);
+    // a paragraph; returns the y under it
+    float note(Rect r, float y, std::string_view text, Color color = 0);
+    // the part of `r` the content takes: not wider than reads well
+    Rect column(Rect r);
 
     // ---- the parts (each in its own file) --------------------------------------------------------------------------
-    void drawBackdrop(Rect r, float hero, bool alive = false); // hero: 0..1, the scene of Home; alive: it moves
-    float drawTitleBar(Rect r);              // returns its height
+    constexpr float kFooter = 76; // a row of buttons along the bottom of a page
+    void drawFrame(Rect window);             // frame.cpp: the window's buttons, the pages along the top, the sidebar
     void drawSetup(Rect r);
     void drawHome(Rect r);
     void drawTask(Rect r);
-    void drawSheets(Rect window);
+    void drawPage(Rect r);                   // pages.cpp: Saves, Settings, Help
     void drawDialogs(Rect window);
     void drawToasts(Rect window);
     void drawGallery(Rect r);
-    void drawFolderBody(Rect r, float &y);   // the folder step's content, also the Folder sheet's
+
+    // the sidebar's entries on a page that has sections
+    const std::vector<const char *> &pageSections(Page page);
+    const char *pageHeading(Page page);
 }

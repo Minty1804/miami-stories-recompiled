@@ -1,5 +1,5 @@
-// The window's frame: which mode is shown and the transitions between them, the readings of the model the screens
-// share, and the actions several screens start.
+// What the window shows - the page and the mode -, the readings of the model the screens share, and the actions several
+// screens start.
 #include "shell.h"
 
 #include "model/os.h"
@@ -18,7 +18,6 @@ namespace screens
     namespace
     {
         int g_forcedMode = -1; // --screen: a mode shown whatever the model says
-        float g_hero = 0;
         bool g_checkedUpdates = false;
         bool g_wasPlaying = false;
         float g_dark = -1; // the palette, 1 dark, 0 light: fades across when it changes
@@ -118,26 +117,9 @@ namespace screens
                 return Mode::Task;
             if (shell.setupOpen)
                 return Mode::Setup;
-            if (!app.disc.ok)
-                return Mode::Setup;
-            if (!app.doctorDone || app.doctorFailed())
-                return Mode::Home; // Home says it is checking, or why it couldn't
-            const std::string next = app.next();
-            if (next == "tools" || cpuUnsupported(app))
-                return Mode::Setup;
-            if (next == "build" && !app.doctor["build"]["built"].boolean())
-                return Mode::Setup; // the first build is the last setup step; an update is Home's
+            if (setupNeeded(app))
+                return Mode::Setup; // the first build is the last step; an update is Home's
             return Mode::Home;
-        }
-
-        void drawMode(Mode mode, Rect content)
-        {
-            switch (mode)
-            {
-            case Mode::Setup: drawSetup(content); break;
-            case Mode::Home: drawHome(content); break;
-            case Mode::Task: drawTask(content); break;
-            }
         }
 
         void keyboard(App &app)
@@ -147,13 +129,15 @@ namespace screens
             {
                 if (shell.dialog != Dialog::None)
                     shell.dialog = Dialog::None;
-                else if (shell.sheet != Sheet::None)
-                    shell.sheet = Sheet::None;
-                else if (shell.setupOpen && shell.mode == Mode::Setup)
-                    shell.setupOpen = false;
+                else if (ui::closeDropdown())
+                    return;
+                else if (shell.page != Page::Game)
+                    openPage(Page::Game);
+                else if (shell.setupOpen)
+                    openPage(Page::Game, 0);
             }
             if (in.key(platform::kKeyF1))
-                openSheet(shell.sheet == Sheet::Help ? Sheet::None : Sheet::Help);
+                openPage(shell.page == Page::Help ? Page::Game : Page::Help);
             if (in.ctrl && in.key('L') && app.task)
                 shell.showLog = !shell.showLog;
             if (in.key(platform::kKeyF12) && in.ctrl && in.shift)
@@ -236,72 +220,9 @@ namespace screens
         }
     }
 
-    std::string folderLine(const App &app)
-    {
-        if (!app.doctorDone || app.doctorCached)
-            return "Checking";
-        if (app.doctorFailed())
-            return "Couldn't check";
-        const size_t n = app.doctor["folder"]["warnings"].size();
-        if (n)
-            return n == 1 ? "1 thing to look at" : std::to_string(n) + " things to look at";
-        return gigabytes(app.doctor["folder"]["free_bytes"].num()) + " free";
-    }
-
-    std::string discLine(const App &app)
-    {
-        if (!app.discChecked)
-            return "Not chosen yet";
-        if (app.disc.ok)
-            return "USA, verified";
-        return app.disc.code == "not_found" ? "File not found" : app.disc.code == "not_iso" ? "Not an .iso" : "Not the supported disc";
-    }
-
-    std::string toolsLine(const App &app)
-    {
-        if (app.busy() && app.task->kind == "tools")
-            return "Installing";
-        if (!app.doctorDone || app.doctorCached)
-            return "Checking";
-        if (app.doctorFailed())
-            return "Couldn't check";
-        if (cpuUnsupported(app))
-            return "Processor too old";
-        if (!app.doctor["compiler"]["ok"].boolean())
-            return "Needs installing";
-        if (!app.doctor["downloads"]["ok"].boolean())
-            return "Git missing";
-        return "Ready";
-    }
-
-    std::string gameLine(const App &app)
-    {
-        if (app.busy() && app.task->kind == "build")
-            return "Building";
-        if (!app.doctorDone || app.doctorCached)
-            return "Checking";
-        if (app.doctorFailed())
-            return "Couldn't check";
-        const launcher::Json &b = app.doctor["build"];
-        if (b["current"].boolean())
-            return "Built, up to date";
-        return b["built"].boolean() ? "Needs an update" : "Not built yet";
-    }
-
-    std::string stepLine(const App &app, int step)
-    {
-        switch (step)
-        {
-        case kStepFolder: return folderLine(app);
-        case kStepDisc: return discLine(app);
-        case kStepTools: return toolsLine(app);
-        default: return gameLine(app);
-        }
-    }
-
     const char *stepName(int step)
     {
-        static const char *names[] = {"Folder", "Disc", "Build tools", "Game"};
+        static const char *names[] = {"Folder", "Disc", "Build tools", "Build"};
         return names[std::clamp(step, 0, 3)];
     }
 
@@ -337,7 +258,7 @@ namespace screens
         const launcher::Json &info = app.doctor["build"]["info"];
         std::string opt = info["opt"].str();
         opt = opt.substr(0, opt.find(" - "));
-        const std::string kind = opt == "lto" || opt.rfind("ThinLTO", 0) == 0 ? "Standard" : opt == "none" ? "Quick build"
+        const std::string kind = opt == "lto" || opt.find("ThinLTO") != std::string::npos ? "Standard" : opt == "none" ? "Quick build"
                                  : opt == "pgo" || opt.find("PGO") != std::string::npos ? "Fastest" : opt;
         std::string out;
         if (const double t = info["time"].num(); t > 0)
@@ -364,6 +285,16 @@ namespace screens
         if (app.settings.theme == "light" || app.settings.theme == "dark")
             return app.settings.theme == "dark";
         return platform::window.darkMode;
+    }
+
+    bool setupNeeded(const App &app)
+    {
+        if (!app.disc.ok)
+            return true;
+        if (!app.doctorDone || app.doctorFailed())
+            return false;
+        const std::string next = app.next();
+        return next == "tools" || cpuUnsupported(app) || (next == "build" && !app.doctor["build"]["built"].boolean());
     }
 
     bool canPlay(const App &app) { return app.next() == "play" && !app.doctorCached && !app.gameRunning; }
@@ -441,10 +372,22 @@ namespace screens
         shell.quitNow = true; // the new one waits for this one to end
     }
 
-    void openSheet(Sheet sheet)
+    void openPage(Page page, int section)
     {
-        shell.sheet = sheet;
-        if (sheet == Sheet::Saves)
+        ui::closeDropdown();
+        shell.page = page;
+        if (page == Page::Game)
+        {
+            if (section == 0) // Home: whatever is next, not the step looked at
+            {
+                shell.setupOpen = false;
+                shell.pinnedStep = -1;
+            }
+            return;
+        }
+        if (section >= 0)
+            shell.section[int(page)] = section;
+        if (page == Page::Saves)
             shell.backupsAsked = false; // the list again
     }
 
@@ -454,7 +397,7 @@ namespace screens
     {
         shell.setupOpen = true;
         shell.pinnedStep = step;
-        shell.sheet = Sheet::None;
+        shell.page = Page::Game;
     }
 
     void toast(const std::string &text, Color color)
@@ -464,59 +407,34 @@ namespace screens
             shell.toasts.erase(shell.toasts.begin());
     }
 
+    bool enterPressed()
+    {
+        return platform::input.key(platform::kKeyEnter) && !ui::state.focusVisible && ui::inputAllowed();
+    }
+
     // ---- layout helpers ------------------------------------------------------------------------------------------
 
-    float reveal(double since, int index)
+    Rect column(Rect r)
     {
-        if (ui::state.motion <= 0)
-            return 1;
-        const float t = float((ui::state.time - since - index * 0.04) / 0.45);
-        if (t < 1)
-            ui::keepAnimating();
-        return core::easeOutCubic(t);
+        const Rect inner = r.inset(px(48), 0);
+        return {inner.x, inner.y, std::min(inner.w, px(780)), inner.h};
     }
 
-    void pushReveal(double since, int index, float distance)
+    float header(Rect r, std::string_view title, std::string_view description)
     {
-        const float e = reveal(since, index);
-        render::pushOpacity(e);
-        render::pushOffset(0, std::round((1 - e) * px(distance)));
-    }
-
-    void popReveal()
-    {
-        render::popOffset();
-        render::popOpacity();
-    }
-
-    float header(Rect r, std::string_view eyebrowText, Color eyebrowColor, std::string_view title, std::string_view description)
-    {
-        float y = r.y;
-        if (!eyebrowText.empty())
-        {
-            ui::eyebrow(r.x, y, eyebrowColor, eyebrowText);
-            y += px(22);
-        }
-        const float ts = px(theme::kTitle);
-        const render::FontMetrics m = render::metrics(render::kFontSemibold, ts);
-        render::drawText(render::kFontSemibold, ts, r.x - px(1), y + m.ascent, theme::kText, title);
-        y += m.ascent + m.descent + px(8);
+        const float size = px(theme::kTextTitle);
+        const render::FontMetrics m = render::metrics(render::kFontSemibold, size);
+        render::drawText(render::kFontSemibold, size, r.x - px(1), r.y + m.ascent, theme::kText, title);
+        float y = r.y + m.ascent + m.descent + px(6);
         if (!description.empty())
-            y += ui::paragraph(render::kFontBody, px(theme::kBody), {r.x, y, std::min(r.w, px(620)), 0}, theme::kDim, description) + px(4);
-        return y + px(18);
+            y += ui::paragraph(render::kFontBody, px(theme::kTextBody), {r.x, y, std::min(r.w, px(620)), 0}, theme::kDim, description);
+        return std::round(y + px(14));
     }
 
-    float row(Rect r, std::string_view name, std::string_view value, Color valueColor)
+    float note(Rect r, float y, std::string_view text, Color color)
     {
-        const float nameW = px(130);
-        ui::label(render::kFontBody, px(theme::kSmall), {r.x, r.y, nameW, px(24)}, theme::kFaint, name);
-        const float h = std::max(px(24), ui::paragraphHeight(render::kFontBody, px(theme::kBody), r.w - nameW, value, 1.4f));
-        ui::paragraph(render::kFontBody, px(theme::kBody), {r.x + nameW, r.y + px(1), r.w - nameW, 0},
-                      valueColor ? valueColor : theme::kText, value, 1.4f);
-        return h + px(6);
+        return y + ui::paragraph(render::kFontBody, px(theme::kTextBody), {r.x, y, std::min(r.w, px(640)), 0}, color ? color : theme::kDim, text);
     }
-
-    float windowScale() { return ui::state.scale; }
 
     // ---- the frame -----------------------------------------------------------------------------------------------
 
@@ -531,9 +449,6 @@ namespace screens
         if (!options.screen.empty())
             show(app, options.screen);
         shell.mode = decideMode(app);
-        shell.previousMode = shell.mode;
-        shell.modeSince = ui::state.time;
-        shell.stepSince = ui::state.time;
     }
 
     void show(App &app, const std::string &screen)
@@ -561,8 +476,21 @@ namespace screens
                 demoTask(app, "running");
             g_forcedMode = int(Mode::Task);
         }
-        else if (kind == "sheet")
-            openSheet(which == "saves" ? Sheet::Saves : which == "settings" ? Sheet::Settings : which == "help" ? Sheet::Help : Sheet::Folder);
+        else if (kind == "page")
+        {
+            struct Entry
+            {
+                const char *name;
+                Page page;
+                int section;
+            };
+            static const Entry entries[] = {{"saves", Page::Saves, 0}, {"backups", Page::Saves, 1}, {"settings", Page::Settings, 0},
+                                            {"updates", Page::Settings, 1}, {"help", Page::Help, 0}, {"keyboard", Page::Help, 1},
+                                            {"about", Page::Help, 2}, {"game", Page::Game, -1}};
+            for (const Entry &e : entries)
+                if (which == e.name)
+                    openPage(e.page, e.section);
+        }
         else if (kind == "dialog")
         {
             if (which == "restore")
@@ -594,7 +522,7 @@ namespace screens
         pending();
     }
 
-    Color clearColor() { return theme::kNight; }
+    Color clearColor() { return theme::kPage; }
 
     void frame(App &app)
     {
@@ -660,12 +588,13 @@ namespace screens
             ui::wakeAt((steps + 1) * 0.8);
         }
 
+        Rect body = window;
+        core::cutLeft(body, px(theme::kSidebar));
+        core::cutTop(body, px(theme::kHeader));
         if (g_forcedMode == 100)
         {
-            drawBackdrop(window, 0);
-            Rect content = window;
-            core::cutTop(content, drawTitleBar(window));
-            drawGallery(content);
+            drawFrame(window);
+            drawGallery(body);
             drawToasts(window);
             return;
         }
@@ -673,38 +602,43 @@ namespace screens
         const Mode mode = decideMode(app);
         if (mode != shell.mode)
         {
-            shell.previousMode = shell.mode;
             shell.mode = mode;
-            shell.modeSince = ui::state.time;
             shell.showLog = false;
             if (mode == Mode::Task)
             {
-                // Setup opened from Home is done with once something runs: after it, Home (or Setup, if still needed)
+                // what runs takes the window, whatever page started it; Setup opened with everything ready is done with
+                // then: after the task, Home (or Setup, if still needed)
+                shell.page = Page::Game;
                 shell.setupOpen = false;
                 shell.pinnedStep = -1;
             }
         }
-        ui::animate(g_hero, shell.mode == Mode::Home ? 1.0f : 0.0f, 3.5f);
-        drawBackdrop(window, g_hero, !app.gameRunning);
-        Rect content = window;
-        core::cutTop(content, drawTitleBar(window));
+        drawFrame(window);
 
-        // the mode that is leaving fades and drifts up while the new one rises in
-        const float out = ui::state.motion > 0 ? float((ui::state.time - shell.modeSince) / 0.22) : 1.0f;
-        if (out < 1 && shell.previousMode != shell.mode)
+        // what is new in the page area fades in
+        const int key = shell.page == Page::Game ? int(shell.mode) * 10 + (shell.mode == Mode::Setup ? shell.step : 0)
+                                                 : 100 + int(shell.page) * 10 + shell.section[int(shell.page)];
+        if (key != shell.viewKey)
         {
-            ui::keepAnimating();
-            ui::pushDisabled();
-            render::pushOpacity(1 - core::easeOutCubic(out));
-            render::pushOffset(0, -std::round(core::easeOutCubic(out) * px(10)));
-            drawMode(shell.previousMode, content);
-            render::popOffset();
-            render::popOpacity();
-            ui::popDisabled();
+            shell.viewKey = key;
+            shell.viewSince = ui::state.time;
         }
-        drawMode(shell.mode, content);
+        const float shown = ui::state.motion > 0 ? core::clamp01(float((ui::state.time - shell.viewSince) / 0.2)) : 1.0f;
+        if (shown < 1)
+            ui::keepAnimating();
+        render::pushOpacity(shown);
+        render::pushClip(body);
+        if (shell.page != Page::Game)
+            drawPage(body);
+        else if (shell.mode == Mode::Setup)
+            drawSetup(body);
+        else if (shell.mode == Mode::Task)
+            drawTask(body);
+        else
+            drawHome(body);
+        render::popClip();
+        render::popOpacity();
 
-        drawSheets(window);
         drawDialogs(window);
         drawToasts(window);
     }

@@ -152,13 +152,13 @@ namespace platform
             window.needsRedraw = true;
         }
 
-        // The traffic lights, centred on the UI's title bar row (theme::kTitleBar, 44 pt) instead of AppKit's standard
+        // The traffic lights, centred on a row of 44 pt (the sidebar's name starts under it, screens/frame.cpp) instead of AppKit's standard
         // 28 pt title bar, with the same margin on the left as above them. Their container is made as tall as our
         // bar; AppKit lays them out again after a resize or full screen, so this runs each time (updateSize). Full
         // screen keeps AppKit's own layout (its title bar slides in over the top).
         void placeWindowButtons()
         {
-            constexpr CGFloat kBarHeight = 44; // theme::kTitleBar
+            constexpr CGFloat kBarHeight = 44;
             if (!g_window || ([g_window styleMask] & NSWindowStyleMaskFullScreen))
                 return;
             NSButton *close = [g_window standardWindowButton:NSWindowCloseButton];

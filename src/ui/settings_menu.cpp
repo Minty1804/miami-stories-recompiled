@@ -2,7 +2,7 @@
 //
 // The look (the player's wish, 2026-12-09): black and Rockstar orange, laid out like a launcher's settings - the
 // Rockstar Games Launcher and zro's Ignition launcher as the references (colours and arrangement only). A black sidebar
-// with the fork's mark and the pages in groups (Video, Game, Controls, Extras), the page's title and a line on what it
+// with the name and the pages in groups (Video, Game, Controls, Extras), the page's title and a line on what it
 // holds, each section a card of rows (label left, control right: switches, segmented choices, sliders, key fields),
 // a fixed help panel for the selected row and the keys as key caps. Fixed heights so nothing shifts under the mouse
 // (docs/SETTINGS_MENU_WIDESCREEN.md, Menu v2).
@@ -959,18 +959,12 @@ namespace ui
             wdl->AddLine(ImVec2(wPos.x + sideW, wPos.y), ImVec2(wPos.x + sideW, wEnd.y), u32(kDivider), 1.0f);
             wdl->AddRect(wPos, wEnd, u32(kBorder), round, 0, 1.0f);
 
-            // ---- The sidebar: the fork's mark and name, the pages in their groups, Reset page --------------------------
+            // ---- The sidebar: the name, the pages in their groups, Reset page ------------------------------------------
             const float sidePad = 14.0f * s;
             {
-                // the mark: an orange tile with the initials (the fork's own; no one's logo)
-                const float mark = 30.0f * s;
-                const ImVec2 m0(wPos.x + sidePad + 4.0f * s, wPos.y + 22.0f * s);
-                wdl->AddRectFilled(m0, ImVec2(m0.x + mark, m0.y + mark), u32(kAccent), 7.0f * s);
-                const ImVec2 its = semi->CalcTextSizeA(13.5f * s, FLT_MAX, 0.0f, "MS");
-                wdl->AddText(semi, 13.5f * s, ImVec2(m0.x + (mark - its.x) * 0.5f, m0.y + (mark - its.y) * 0.5f), u32(kOnAccent), "MS");
-                const float tx = m0.x + mark + 11.0f * s;
-                drawTracked(wdl, semi, 13.0f * s, ImVec2(tx, m0.y + 0.5f * s), u32(kText), "MIAMI STORIES", 1.1f * s);
-                drawTracked(wdl, semi, 9.5f * s, ImVec2(tx, m0.y + 17.5f * s), u32(kAccent), "RECOMPILED", 2.2f * s);
+                const ImVec2 at(wPos.x + sidePad + 8.0f * s, wPos.y + 22.0f * s); // in line with the groups' headings
+                drawTracked(wdl, semi, 13.0f * s, ImVec2(at.x, at.y + 0.5f * s), u32(kText), "MIAMI STORIES", 1.1f * s);
+                drawTracked(wdl, semi, 9.5f * s, ImVec2(at.x, at.y + 17.5f * s), u32(kAccent), "RECOMPILED", 2.2f * s);
             }
 
             const float listTop = wPos.y + 76.0f * s;

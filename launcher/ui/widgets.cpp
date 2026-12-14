@@ -80,17 +80,47 @@ namespace ui
         return y - r.y;
     }
 
-    void eyebrow(float x, float y, Color color, std::string_view text)
+    namespace
     {
-        // small capitals with a little tracking: one glyph at a time
-        const float size = px(theme::kEyebrow);
-        float pen = x;
-        for (size_t at = 0; at < text.size();)
+        constexpr float kTracking = 0.09f; // of the size
+
+        std::string upper(std::string_view text)
+        {
+            std::string out(text);
+            for (char &c : out)
+                if (c >= 'a' && c <= 'z')
+                    c = char(c - 'a' + 'A');
+            return out;
+        }
+    }
+
+    float capsWidth(float size, std::string_view text)
+    {
+        const std::string shown = upper(text);
+        float w = 0;
+        for (size_t at = 0; at < shown.size();)
         {
             const size_t start = at;
-            nextCodepoint(text, at);
-            pen = drawText(kFontSemibold, size, pen, y + metrics(kFontSemibold, size).ascent, color,
-                           text.substr(start, at - start)) + px(1.1f);
+            nextCodepoint(shown, at);
+            w += measure(kFontSemibold, size, std::string_view(shown).substr(start, at - start)) + size * kTracking;
+        }
+        return w > 0 ? w - size * kTracking : 0;
+    }
+
+    void caps(float size, Rect r, Color color, std::string_view text, Align align)
+    {
+        const std::string shown = upper(text);
+        const float w = align == Align::Left ? 0 : capsWidth(size, text);
+        float pen = align == Align::Left ? r.x : align == Align::Centre ? r.cx() - w * 0.5f : r.right() - w;
+        // capitals alone: centred by their own height
+        const FontMetrics m = metrics(kFontSemibold, size);
+        const float cap = m.capHeight > 0 ? m.capHeight : m.ascent * 0.7f;
+        const float baseline = std::floor(r.cy() + cap * 0.5f + 0.5f);
+        for (size_t at = 0; at < shown.size();)
+        {
+            const size_t start = at;
+            nextCodepoint(shown, at);
+            pen = drawText(kFontSemibold, size, pen, baseline, color, std::string_view(shown).substr(start, at - start)) + size * kTracking;
         }
     }
 
@@ -101,149 +131,92 @@ namespace ui
 
     namespace
     {
-        // a button's badge: small capitals on solid orange
-        constexpr float kBadgeText = 10.5f;
-        float badgeWidth(std::string_view badge)
+        constexpr float kGhostPad = 10;
+
+        // the square of a checkbox or a choice: t is how much it is on
+        void checkSquare(float cx, float cy, float t, const Widget &w)
         {
-            return badge.empty() ? 0 : std::ceil(measure(kFontSemibold, px(kBadgeText), badge) + px(14));
-        }
-        void drawBadge(float x, float cy, std::string_view badge)
-        {
-            const Rect r{x, std::round(cy - px(9)), badgeWidth(badge), px(18)};
-            shadow(r.offset(0, px(2)), withAlpha(theme::kAccent, 0.35f), px(4), r.h * 0.5f);
-            gradient(r, theme::kAccentHi, theme::kAccent, r.h * 0.5f);
-            drawText(kFontSemibold, px(kBadgeText), r.x + px(7), centredBaseline(kFontSemibold, px(kBadgeText), r), theme::kOnAccent, badge);
+            const float side = std::round(px(17)), x = std::round(cx - side * 0.5f), y = std::round(cy - side * 0.5f);
+            outline({x, y, side, side}, mix(theme::border(), theme::kText, 0.8f * w.hover), hairline());
+            const float in = std::round(px(4));
+            if (t > 0.01f)
+                rect({x + in, y + in, side - 2 * in, side - 2 * in}, fade(theme::kAccent, t));
+            focusRing({x, y, side, side}, w.focus, px(theme::kRadius));
         }
     }
 
-    float buttonWidth(std::string_view label, char32_t icon, float size, Font font, std::string_view badge)
+    float buttonWidth(std::string_view label, ButtonStyle style, float size)
     {
-        const std::string_view text = shownText(label);
-        const float s = size > 0 ? size : px(theme::kBody);
-        return std::ceil(measure(font, s, text) + px(36) + (icon ? s + px(10) : 0) + (badge.empty() ? 0 : badgeWidth(badge) + px(10)));
+        const float s = size > 0 ? size : px(theme::kTextCaps);
+        return std::ceil(capsWidth(s, shownText(label)) + (style == ButtonStyle::Ghost ? px(2 * kGhostPad) : s * 4));
     }
 
-    bool button(std::string_view label, Rect r, ButtonStyle style, char32_t icon, bool enabled, float size, Font font,
-                std::string_view badge)
+    bool button(std::string_view label, Rect r, ButtonStyle style, bool enabled, float size)
     {
         const Interaction in = interact(id(label), r, true, enabled);
-        const std::string_view text = shownText(label);
-        Widget &w = *in.w;
-        const float s = size > 0 ? size : px(theme::kBody);
-        const float radius = std::min(px(theme::kRadiusSmall + 2), r.h * 0.5f);
-        // hovering lifts it a little; pressing sinks it back and shrinks it slightly
-        const float lift = (w.hover - w.press) * px(1);
-        Rect box = r.scaled(1.0f - 0.025f * w.press).offset(0, -lift);
-        render::pushOpacity(enabled ? 1.0f : 0.45f);
+        const Widget &w = *in.w;
+        const float s = size > 0 ? size : px(theme::kTextCaps);
+        const float radius = r.h * 0.5f;
+        render::pushOpacity(enabled ? 1.0f : 0.4f);
         Color textColor = theme::kText;
         switch (style)
         {
         case ButtonStyle::Primary:
-            shadow(box.offset(0, px(6)), withAlpha(theme::kAccent, 0.22f + 0.30f * w.hover), px(14 + 6 * w.hover), radius);
-            gradient(box, mix(theme::kAccent, rgb(0xFFFFFF), 0.10f * w.hover), mix(theme::kAccentHi, rgb(0xFFFFFF), 0.10f * w.hover),
-                     radius, Gradient::Horizontal);
-            // a highlight along the top edge: light from above
-            gradient({box.x, box.y, box.w, box.h * 0.5f}, rgb(0xFFFFFF, 40), rgb(0xFFFFFF, 0), {radius, radius, 0, 0});
+            rect(r, mix(mix(theme::kAccent, rgb(0xFFFFFF), 0.22f * w.hover), rgb(0x000000), 0.12f * w.press), radius);
             textColor = theme::kOnAccent;
             break;
         case ButtonStyle::Secondary:
-            rectEx(box, mix(theme::kSurfaceHi, theme::kSurfaceTop, w.hover), mix(theme::kSurfaceHi, theme::kSurfaceTop, w.hover * 0.6f),
-                   radius, theme::ink(0.07f + 0.06f * w.hover), hairline());
+        case ButtonStyle::Danger:
+        {
+            const Color edge = style == ButtonStyle::Danger ? theme::kBad : theme::border();
+            const Color lit = style == ButtonStyle::Danger ? theme::kBad : theme::kText;
+            const Color fill = theme::ink(0.05f * w.hover + 0.05f * w.press);
+            rectEx(r, fill, fill, radius, mix(edge, lit, w.hover), hairline());
+            if (style == ButtonStyle::Danger)
+                textColor = theme::kBad;
             break;
+        }
         case ButtonStyle::Ghost:
-            rect(box, theme::ink(0.07f * w.hover + 0.04f * w.press), radius);
             textColor = mix(theme::kDim, theme::kText, w.hover);
             break;
-        case ButtonStyle::Danger:
-            rectEx(box, mix(theme::kDangerFill, theme::kDangerFillHi, w.hover), mix(theme::kDangerFill, theme::kDangerFillHi, w.hover), radius,
-                   withAlpha(theme::kBad, 0.35f), hairline());
-            textColor = mix(theme::kDangerText, theme::kText, 0.6f * w.hover);
-            break;
         }
-        const float textW = measure(font, s, text);
-        const float iconW = icon ? s + px(10) : 0;
-        const float badgeW = badge.empty() ? 0 : badgeWidth(badge) + px(10);
-        float x = std::floor(box.cx() - (textW + iconW + badgeW) * 0.5f);
-        if (icon)
-        {
-            drawIcon(kFontIcons, s * 0.95f, x + s * 0.5f, box.cy(), textColor, icon);
-            x += iconW;
-        }
-        drawText(font, s, x, centredBaseline(font, s, box), textColor, text);
-        if (!badge.empty())
-            drawBadge(x + textW + px(10), box.cy(), badge);
+        caps(s, r, textColor, shownText(label), Align::Centre);
         render::popOpacity();
         focusRing(r, w.focus, radius);
         return in.clicked && enabled;
     }
 
-    bool iconButton(std::string_view idLabel, char32_t icon, Rect r, std::string_view tip, bool enabled, float iconSize)
+    bool ButtonRow::left(std::string_view label, ButtonStyle style, bool enabled)
     {
-        const Interaction in = interact(id(idLabel), r, true, enabled);
-        Widget &w = *in.w;
-        const float radius = std::min(px(theme::kRadiusSmall), r.h * 0.5f);
-        rect(r.scaled(1.0f - 0.06f * w.press), theme::ink(0.08f * w.hover + 0.05f * w.press), radius);
-        const Color c = enabled ? mix(theme::kDim, theme::kText, w.hover) : theme::kFaint;
-        drawIcon(kFontIcons, iconSize > 0 ? iconSize : px(15), r.cx(), r.cy(), c, icon);
-        focusRing(r, w.focus, radius);
-        tooltip(id(idLabel), r, tip);
-        return in.clicked && enabled;
-    }
-
-    bool segmented(std::string_view idLabel, Rect r, const std::vector<std::string> &options, int &selected, bool enabled)
-    {
-        pushId(idLabel);
-        Widget &w = widget(id("#track"));
-        const int n = int(options.size());
-        const float seg = r.w / float(std::max(n, 1));
-        if (w.fresh)
-            w.spring.snap(float(selected));
-        spring(w.spring, float(selected), 420, 0.82f);
-        const float radius = px(theme::kRadiusSmall + 1);
-        render::pushOpacity(enabled ? 1.0f : 0.5f);
-        rectEx(r, theme::kBase, theme::kBase, radius, theme::ink(0.06f), hairline());
-        // the thumb, orange as the game's F2 menu has it, slides on a spring to the chosen segment
-        const Rect thumb = Rect{r.x + w.spring.value * seg, r.y, seg, r.h}.inset(px(3));
-        shadow(thumb.offset(0, px(2)), theme::shade(0.67f), px(6), radius - px(3));
-        rectEx(thumb, theme::kAccentHi, theme::kAccent, radius - px(3), theme::ink(0.08f), hairline());
-        bool changed = false;
-        for (int i = 0; i < n; ++i)
+        Rect b = core::cutLeft(r, buttonWidth(label, style));
+        if (first && style == ButtonStyle::Ghost)
         {
-            const Rect cell{r.x + float(i) * seg, r.y, seg, r.h};
-            const Interaction in = interact(id(options[size_t(i)]), cell, true, enabled);
-            if (in.clicked && selected != i)
-            {
-                selected = i;
-                changed = true;
-            }
-            const float near = core::clamp01(1.0f - std::fabs(w.spring.value - float(i)));
-            const Color c = mix(mix(theme::kFaint, theme::kDim, in.w->hover), theme::kOnAccent, near);
-            label(kFontSemibold, px(theme::kSmall), cell.inset(px(8), 0), c, options[size_t(i)], Align::Centre);
-            focusRing(cell.inset(px(2)), in.w->focus, radius);
+            b.x -= px(kGhostPad);
+            r.x -= px(kGhostPad);
+            r.w += px(kGhostPad);
         }
-        render::popOpacity();
-        popId();
-        return changed;
+        first = false;
+        core::cutLeft(r, px(12));
+        return button(label, core::centred(b, b.w, px(kButtonHeight)), style, enabled);
     }
 
-    bool toggle(std::string_view idLabel, Rect r, bool &value, bool enabled)
+    bool ButtonRow::right(std::string_view label, ButtonStyle style, bool enabled)
+    {
+        const Rect b = core::cutRight(r, buttonWidth(label, style));
+        core::cutRight(r, px(12));
+        return button(label, core::centred(b, b.w, px(kButtonHeight)), style, enabled);
+    }
+
+    bool checkbox(std::string_view idLabel, Rect r, bool &value, bool enabled)
     {
         const Interaction in = interact(id(idLabel), r, true, enabled);
         Widget &w = *in.w;
         if (in.clicked)
             value = !value;
         if (w.fresh)
-            w.spring.snap(value ? 1.0f : 0.0f);
-        spring(w.spring, value ? 1.0f : 0.0f, 500, 0.7f);
-        const float t = core::clamp01(w.spring.value);
-        const Rect track = centred(r, px(38), px(22)).offset(r.w * 0.5f - px(19), 0);
-        rectEx(track, mix(theme::kSurfaceTop, theme::kAccent, t), mix(theme::kSurfaceTop, theme::kAccentHi, t), track.h * 0.5f,
-               theme::ink(0.08f * (1 - t)), hairline());
-        const float knob = px(16) * (1.0f + 0.12f * w.press);
-        const float kx = track.x + px(3) + knob * 0.5f + w.spring.value * (track.w - px(6) - knob);
-        shadow({kx - knob * 0.5f, track.cy() - knob * 0.5f + px(1), knob, knob}, theme::shade(0.67f), px(3), knob * 0.5f);
-        circle(kx, track.cy(), knob * 0.5f, mix(theme::kDim, rgb(0xFFFFFF), std::max(t, w.hover * 0.5f)));
-        focusRing(track, w.focus, track.h * 0.5f);
+            w.t = value ? 1.0f : 0.0f;
+        animate(w.t, value ? 1.0f : 0.0f, 28);
+        checkSquare(r.right() - px(9), r.cy(), w.t, w);
         return in.clicked;
     }
 
@@ -253,53 +226,161 @@ namespace ui
         const Interaction in = interact(id(idLabel), r, true, enabled);
         Widget &w = *in.w;
         if (w.fresh)
-            w.spring.snap(selected ? 1.0f : 0.0f);
-        spring(w.spring, selected ? 1.0f : 0.0f, 520, 0.6f);
-        rect(r, theme::ink(0.035f * w.hover + 0.03f * core::clamp01(w.spring.value)), px(10));
-        const float cx = r.x + px(22), cy = r.y + px(detail.empty() ? 0 : 0) + r.h * 0.5f;
-        const float ring = px(9);
-        outline({cx - ring, cy - ring, ring * 2, ring * 2}, mix(theme::kFaint, theme::kAccent, core::clamp01(w.spring.value)),
-                px(1.6f), ring);
-        const float dot = px(4.5f) * std::max(0.0f, w.spring.value);
-        if (dot > 0.2f)
-            circle(cx, cy, dot, theme::kAccent);
-        const float tx = r.x + px(44);
+            w.t = selected ? 1.0f : 0.0f;
+        animate(w.t, selected ? 1.0f : 0.0f, 28);
+        render::pushOpacity(enabled ? 1.0f : 0.45f);
+        checkSquare(r.x + px(9), r.cy(), w.t, w);
+        const float tx = r.x + px(34), tw = r.right() - tx;
         if (detail.empty())
-            label(kFontBody, px(theme::kBody), {tx, r.y, r.right() - tx - px(12), r.h}, theme::kText, title);
+            label(kFontBody, px(theme::kTextRow), {tx, r.y, tw, r.h}, theme::kText, title);
         else
         {
-            label(kFontSemibold, px(theme::kBody), {tx, r.y + r.h * 0.5f - px(19), r.right() - tx - px(12), px(20)},
-                  theme::kText, title);
-            label(kFontBody, px(theme::kSmall), {tx, r.y + r.h * 0.5f + px(1), r.right() - tx - px(12), px(18)},
-                  theme::kDim, detail);
+            label(kFontBody, px(theme::kTextRow), {tx, r.cy() - px(21), tw, px(22)}, theme::kText, title);
+            label(kFontBody, px(theme::kTextBody), {tx, r.cy() + px(1), tw, px(20)}, theme::kDim, detail);
         }
-        focusRing(r, w.focus, px(10));
+        render::popOpacity();
         return in.clicked && enabled;
     }
 
-    // ---- surfaces and marks ---------------------------------------------------------------------------------------
+    // ---- the dropdown ---------------------------------------------------------------------------------------------
 
-    void card(Rect r, Color fill, Color edge)
+    namespace
     {
-        const float radius = px(theme::kRadius);
-        if (!fill)
-            fill = theme::kSurface;
-        shadow(r.offset(0, px(8)), theme::shade(0.55f), px(18), radius);
-        rectEx(r, mix(fill, rgb(0xFFFFFF), 0.025f), fill, radius, theme::ink(0.06f), hairline());
-        if (edge)
-        {
-            pushClip(r);
-            rect({r.x, r.y, px(3), r.h}, edge, {radius, 0, 0, radius});
-            popClip();
-        }
+        constexpr int kLayerList = 1; // over the page, under dialogs
+        Id g_open = 0;                // the dropdown whose list is open
+        uint64_t g_openFrame = 0;     // the last frame it was drawn
     }
 
-    float pillWidth(std::string_view text) { return std::ceil(measure(kFontSemibold, px(11.5f), text) + px(18)); }
-
-    void pill(Rect r, std::string_view text, Color color)
+    bool closeDropdown()
     {
-        rect(r, withAlpha(color, 0.16f), r.h * 0.5f);
-        label(kFontSemibold, px(11.5f), r, color, text, Align::Centre);
+        const bool open = g_open && g_openFrame + 1 >= state.frame;
+        g_open = 0;
+        return open;
+    }
+
+    bool dropdown(std::string_view idLabel, Rect r, const std::vector<std::string> &options, int &selected, bool enabled)
+    {
+        const Id wid = id(idLabel);
+        const Interaction in = interact(wid, r, true, enabled);
+        Widget &w = *in.w;
+        if (g_open == wid && (w.fresh || !enabled))
+            g_open = 0; // the page it was open on went away
+        const int count = int(options.size());
+        bool changed = false;
+        const bool wasOpen = g_open == wid;
+        if (in.clicked && !wasOpen)
+        {
+            g_open = wid;
+            if (state.focusVisible && count > 0)
+                requestFocus(id(idLabel, std::clamp(selected, 0, count - 1)));
+        }
+        else if (in.focused && state.focusVisible && !wasOpen)
+        {
+            // the arrows change the choice without opening the list
+            const int next = selected + (platform::input.key(platform::kKeyDown) ? 1 : 0) - (platform::input.key(platform::kKeyUp) ? 1 : 0);
+            if (next != selected && next >= 0 && next < count)
+            {
+                selected = next;
+                changed = true;
+            }
+        }
+
+        render::pushOpacity(enabled ? 1.0f : 0.4f);
+        outline(r, mix(theme::border(), theme::kText, wasOpen ? 1.0f : w.hover), hairline(), px(theme::kRadius));
+        const Rect inner = r.inset(px(12), 0);
+        if (selected >= 0 && selected < count)
+            label(kFontBody, px(theme::kTextBody), {inner.x, r.y, inner.w - px(22), r.h}, theme::kText, options[size_t(selected)]);
+        drawIcon(kFontIcons, px(11), inner.right() - px(5), r.cy(), theme::kDim, theme::icon::kChevronDown);
+        render::popOpacity();
+        focusRing(r, w.focus, px(theme::kRadius));
+
+        if (!wasOpen)
+            return changed;
+        g_openFrame = state.frame;
+        const float item = px(36), listH = item * float(count) + px(8);
+        // below the box, or above it where the window ends
+        Rect list{r.x, r.bottom() + px(4), r.w, listH};
+        if (list.bottom() + render::draw.dy > render::draw.height - px(8))
+            list.y = r.y - px(4) - listH;
+        const render::Layer previous = render::setLayer(render::Layer::Overlay);
+        render::pushClipAbsolute({0, 0, render::draw.width, render::draw.height});
+        beginLayer(kLayerList);
+        // a click anywhere else closes it
+        const Rect all = Rect{0, 0, render::draw.width, render::draw.height}.offset(-render::draw.dx, -render::draw.dy);
+        if (interact(id("#outside"), all, false).pressed)
+            g_open = 0;
+        rect(list, theme::kRaised); // under the border too: what lies below doesn't show through it
+        outline(list, theme::border(), hairline());
+        for (int i = 0; i < count; ++i)
+        {
+            const Id itemId = id(idLabel, i);
+            const Rect cell{list.x + hairline(), list.y + px(4) + item * float(i), list.w - 2 * hairline(), item};
+            const Interaction it = interact(itemId, cell, true);
+            rect(cell, theme::ink(0.08f * std::max(it.w->hover, it.w->focus)));
+            if (i == selected)
+                rect({cell.x, cell.y + px(8), px(3), cell.h - px(16)}, theme::kAccent);
+            label(kFontBody, px(theme::kTextBody), cell.inset(px(12), 0), i == selected ? theme::kText : mix(theme::kDim, theme::kText, it.w->hover),
+                  options[size_t(i)]);
+            if (it.focused && state.focusVisible)
+            {
+                const int step = (platform::input.key(platform::kKeyDown) ? 1 : 0) - (platform::input.key(platform::kKeyUp) ? 1 : 0);
+                if (step && i + step >= 0 && i + step < count)
+                    requestFocus(id(idLabel, i + step));
+            }
+            if (it.clicked)
+            {
+                changed = selected != i;
+                selected = i;
+                g_open = 0;
+                if (state.focusVisible)
+                    requestFocus(wid);
+            }
+        }
+        endLayer();
+        render::popClip();
+        render::setLayer(previous);
+        return changed;
+    }
+
+    // ---- rows -----------------------------------------------------------------------------------------------------
+
+    float rowHeight(float width, std::string_view detail, float controlWidth)
+    {
+        if (detail.empty())
+            return px(54);
+        const float textW = width - (controlWidth > 0 ? controlWidth + px(28) : 0);
+        return px(18) + px(22) + px(3) + paragraphHeight(kFontBody, px(theme::kTextBody), textW, detail, 1.4f) + px(18);
+    }
+
+    Rect row(Rect r, float &y, std::string_view title, std::string_view detail, float controlWidth, float height, Color detailColor)
+    {
+        const float h = rowHeight(r.w, detail, controlWidth);
+        const float textW = r.w - (controlWidth > 0 ? controlWidth + px(28) : 0);
+        if (detail.empty())
+            label(kFontBody, px(theme::kTextRow), {r.x, y, textW, h}, theme::kText, title);
+        else
+        {
+            label(kFontBody, px(theme::kTextRow), {r.x, y + px(18), textW, px(22)}, theme::kText, title);
+            paragraph(kFontBody, px(theme::kTextBody), {r.x, y + px(43), textW, 0}, detailColor ? detailColor : theme::kDim, detail, 1.4f);
+        }
+        const Rect control{r.right() - controlWidth, y, controlWidth, h};
+        y = std::round(y + h);
+        rect({r.x, y, r.w, hairline()}, theme::divider());
+        y += hairline();
+        return height > 0 ? core::centred(control, control.w, height) : control;
+    }
+
+    // ---- marks ----------------------------------------------------------------------------------------------------
+
+    float notice(Rect r, Color color, std::string_view title, std::string_view text)
+    {
+        const float textW = r.w - px(40);
+        const float h = px(16) + px(22) + (text.empty() ? 0 : px(4) + paragraphHeight(kFontBody, px(theme::kTextBody), textW, text)) + px(16);
+        rect({r.x, r.y, r.w, h}, theme::ink(0.05f));
+        rect({r.x, r.y, px(3), h}, color);
+        label(kFontSemibold, px(theme::kTextRow), {r.x + px(20), r.y + px(16), textW, px(22)}, theme::kText, title);
+        paragraph(kFontBody, px(theme::kTextBody), {r.x + px(20), r.y + px(42), textW, 0}, theme::kDim, text);
+        return h;
     }
 
     void spinner(float cx, float cy, float radius, Color color, float thickness)
@@ -342,97 +423,61 @@ namespace ui
 
     namespace
     {
-        void drawStatus(Status status, float cx, float cy, float r, float appear, int number)
+        void drawStatus(Status status, float cx, float cy, float r, float appear)
         {
             if (appear <= 0.01f)
                 return;
-            const float pop = core::easeOutBack(appear);
-            const float rr = r * (0.6f + 0.4f * pop);
+            const float thick = std::max(1.0f, r * 0.2f);
             render::pushOpacity(core::clamp01(appear * 1.6f));
             switch (status)
             {
-            case Status::Checking:
-                arc(cx, cy, rr - px(1), px(1.5f), 0, 2 * core::kPi, withAlpha(theme::kFaint, 0.35f));
-                spinner(cx, cy, rr - px(1), theme::kDim, px(1.8f));
-                break;
-            case Status::Running:
-                circle(cx, cy, rr, withAlpha(theme::kAccent, 0.14f));
-                spinner(cx, cy, rr - px(1), theme::kAccent, px(2));
-                break;
-            case Status::Good:
-                circle(cx, cy, rr, withAlpha(theme::kGood, 0.16f));
-                checkMark(cx, cy, rr * 1.15f, theme::kGood, px(2), core::clamp01((appear - 0.15f) / 0.85f));
-                break;
+            case Status::Checking: spinner(cx, cy, r * 0.8f, theme::kFaint, thick); break;
+            case Status::Running: spinner(cx, cy, r * 0.8f, theme::kAccent, thick); break;
+            case Status::Good: checkMark(cx, cy, r * 1.9f, theme::kGood, thick, appear); break;
             case Status::Warning:
-                circle(cx, cy, rr, withAlpha(theme::kWarn, 0.16f));
-                line(cx, cy - rr * 0.42f, cx, cy + rr * 0.08f, px(2.2f), theme::kWarn);
-                circle(cx, cy + rr * 0.40f, px(1.4f), theme::kWarn);
+                line(cx, cy - r * 0.75f, cx, cy + r * 0.2f, thick * 1.15f, theme::kWarn);
+                circle(cx, cy + r * 0.72f, thick * 0.75f, theme::kWarn);
                 break;
-            case Status::Failed:
-                circle(cx, cy, rr, withAlpha(theme::kBad, 0.16f));
-                crossMark(cx, cy, rr * 1.2f, theme::kBad, px(2), core::clamp01((appear - 0.15f) / 0.85f));
-                break;
-            case Status::Missing:
-            {
-                arc(cx, cy, rr - px(1), px(1.5f), 0, 2 * core::kPi, theme::kFaint);
-                if (number > 0)
-                {
-                    const std::string n = std::to_string(number);
-                    const float s = r * 0.95f;
-                    const float w = measure(kFontSemibold, s, n);
-                    const FontMetrics m = metrics(kFontSemibold, s);
-                    drawText(kFontSemibold, s, cx - w * 0.5f, std::floor(cy + (m.ascent - m.descent) * 0.5f), theme::kDim, n);
-                }
-                break;
-            }
+            case Status::Failed: crossMark(cx, cy, r * 2.0f, theme::kBad, thick, appear); break;
+            case Status::Missing: arc(cx, cy, r * 0.8f, std::max(1.0f, thick * 0.75f), 0, 2 * core::kPi, theme::kFaint); break;
             }
             render::popOpacity();
         }
     }
 
-    void statusBadge(Id wid, float cx, float cy, float radius, Status status, int number)
+    void statusMark(Id wid, float cx, float cy, float radius, Status status)
     {
         Widget &w = widget(wid);
         const int s = int(status);
         if (w.fresh || w.value < 0)
         {
             w.value = s;
-            w.previous = -1;
             w.t = 1;
         }
         else if (w.value != s)
         {
-            w.previous = w.value;
             w.value = s;
             w.t = 0;
         }
-        // linear time for the morph, eased inside drawStatus
         if (w.t < 1)
         {
-            w.t = state.motion > 0 ? std::min(1.0f, w.t + state.dt / 0.45f) : 1.0f;
+            w.t = state.motion > 0 ? std::min(1.0f, w.t + state.dt / 0.35f) : 1.0f;
             keepAnimating();
         }
-        if (w.previous >= 0 && w.t < 1)
-            drawStatus(Status(w.previous), cx, cy, radius, 1.0f - core::clamp01(w.t * 2.2f), number);
-        drawStatus(status, cx, cy, radius, w.previous >= 0 ? w.t : 1.0f, number);
+        drawStatus(status, cx, cy, radius, w.t);
     }
 
-    void progressBar(Id wid, Rect r, float value, Color from, Color to)
+    void progressBar(Id wid, Rect r, float value)
     {
         Widget &w = widget(wid);
-        const float radius = r.h * 0.5f;
-        rect(r, theme::ink(0.06f), radius);
-        const float t = float(state.time);
+        rect(r, theme::ink(0.12f));
         if (value < 0)
         {
-            // indeterminate: a band slides across and back
-            const float phase = float(std::fmod(t / 1.5, 1.0));
-            const float e = core::easeInOutCubic(phase);
-            const float bw = r.w * 0.32f;
-            const float x = r.x - bw + e * (r.w + bw);
+            // how far is not known: a band slides across
+            const float phase = float(std::fmod(state.time / 1.5, 1.0));
+            const float bw = r.w * 0.28f;
             pushClip(r);
-            gradient({x, r.y, bw, r.h}, withAlpha(from, 0.0f), from, radius, Gradient::Horizontal);
-            gradient({x + bw * 0.5f, r.y, bw * 0.5f, r.h}, from, to, radius, Gradient::Horizontal);
+            rect({r.x - bw + core::easeInOutCubic(phase) * (r.w + bw), r.y, bw, r.h}, theme::kAccent);
             popClip();
             keepAnimating();
             w.t = 0;
@@ -441,22 +486,7 @@ namespace ui
         if (w.fresh)
             w.t = value;
         animate(w.t, core::clamp01(value), 6);
-        const float fw = std::max(r.h, r.w * w.t);
-        if (w.t <= 0.0005f)
-            return;
-        const Rect fill{r.x, r.y, fw, r.h};
-        shadow(fill.offset(0, px(1)), withAlpha(from, 0.35f), px(6), radius);
-        gradient(fill, from, to, radius, Gradient::Horizontal);
-        // a sheen travels along the filled part every couple of seconds
-        const float period = 2.4f;
-        const float phase = float(std::fmod(t, double(period))) / period;
-        const float sw = std::max(px(60), fw * 0.25f);
-        const float sx = fill.x - sw + phase * 1.6f * (fw + sw);
-        pushClip(fill);
-        gradient({sx, r.y, sw * 0.5f, r.h}, rgb(0xFFFFFF, 0), rgb(0xFFFFFF, 70), 0, Gradient::Horizontal);
-        gradient({sx + sw * 0.5f, r.y, sw * 0.5f, r.h}, rgb(0xFFFFFF, 70), rgb(0xFFFFFF, 0), 0, Gradient::Horizontal);
-        popClip();
-        keepAnimating();
+        rect({r.x, r.y, r.w * w.t, r.h}, theme::kAccent);
     }
 
     float rollingNumber(Id wid, Font font, float size, float x, float baseline, Color color, int value)
@@ -576,7 +606,7 @@ namespace ui
             wakeAt(s.lastScroll + 1.0);
         animate(s.bar, show ? 1.0f : 0.0f, show ? 16.0f : 5.0f);
         if (s.bar > 0.01f)
-            rect(thumb.inset(-in.w->hover * px(1), 0), theme::ink((0.16f + 0.14f * in.w->hover) * s.bar), px(2) + in.w->hover * px(1));
+            rect(thumb.inset(-in.w->hover * px(1), 0), theme::ink((0.20f + 0.14f * in.w->hover) * s.bar));
     }
 
     void scrollToEnd(Id wid) { g_scrolls[wid].toEnd = true; }
@@ -589,7 +619,7 @@ namespace ui
 
     void logView(Id wid, Rect r, const std::deque<std::string> &lines)
     {
-        rectEx(r, theme::kLogFill, theme::kLogFill, px(10), theme::ink(0.05f), hairline());
+        rect(r, theme::kWell);
         const Rect view = r.inset(px(14), px(10));
         const float size = px(12.5f);
         const float step = std::ceil(px(19));

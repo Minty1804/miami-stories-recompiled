@@ -90,7 +90,7 @@ two-click confirm, locked rows, the mod row, keyboard / gamepad navigation, Q / 
 
 - **The frame**: the game dimmed behind (62% black), a rounded window of up to 1080 x 650 (times the menu scale),
   a black sidebar beside a near-black body.
-- **The sidebar**: the fork's mark (its initials on an orange tile), *MIAMI STORIES / RECOMPILED*, the pages under
+- **The sidebar**: the name, *MIAMI STORIES / RECOMPILED*, the pages under
   tracked capital group names - VIDEO (Display, Graphics, World Detail), GAME (Gameplay, Audio), CONTROLS (Keyboard &
   Mouse, Gamepad), EXTRAS (Mods, Advanced) - with icons; the page shown is filled with
   an orange bar on its left. The items shrink to fit a low window instead of scrolling. *Reset page to defaults* at its

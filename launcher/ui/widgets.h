@@ -1,5 +1,5 @@
-// The widgets the screens are made of. Each draws itself in its rectangle and animates by itself (hover, press, focus,
-// springs); they take logical sizes through ui::px and colours from theme.h.
+// The widgets the screens are made of. Each draws itself in its rectangle and animates by itself (hover, press, focus);
+// they take logical sizes through ui::px and colours from theme.h.
 #pragma once
 
 #include "render/font.h"
@@ -14,10 +14,10 @@ namespace ui
 {
     enum class ButtonStyle
     {
-        Primary,   // the orange gradient: the one thing to do next
-        Secondary, // a raised control
-        Ghost,     // text until hovered
-        Danger,
+        Primary,   // solid orange: the one thing to do next
+        Secondary, // an outline
+        Ghost,     // text alone
+        Danger,    // a red outline
     };
 
     // ---- text -----------------------------------------------------------------------------------------------------
@@ -32,28 +32,43 @@ namespace ui
     // wrapped at r.w from r.y down; returns the height used
     float paragraph(render::Font font, float size, Rect r, Color color, std::string_view text, float lineHeight = 1.45f);
     float paragraphHeight(render::Font font, float size, float width, std::string_view text, float lineHeight = 1.45f);
-    // a small capitals label above a title
-    void eyebrow(float x, float y, Color color, std::string_view text);
+    // spaced capitals (buttons, tags, the pages along the top), vertically centred in r. The text in any case
+    void caps(float size, Rect r, Color color, std::string_view text, Align align = Align::Left);
+    float capsWidth(float size, std::string_view text);
 
     // ---- controls -------------------------------------------------------------------------------------------------
-    // badge: a small solid orange tag after the label ("NEW"), counted in the width
-    float buttonWidth(std::string_view label, char32_t icon = 0, float size = 0, render::Font font = render::kFontSemibold,
-                      std::string_view badge = {});
-    bool button(std::string_view label, Rect r, ButtonStyle style = ButtonStyle::Secondary, char32_t icon = 0,
-                bool enabled = true, float size = 0, render::Font font = render::kFontSemibold, std::string_view badge = {});
-    bool iconButton(std::string_view idLabel, char32_t icon, Rect r, std::string_view tooltip, bool enabled = true,
-                    float iconSize = 0);
-    bool segmented(std::string_view idLabel, Rect r, const std::vector<std::string> &options, int &selected,
-                   bool enabled = true);
-    bool toggle(std::string_view idLabel, Rect r, bool &value, bool enabled = true);
-    // a selectable row with a radio dot, a title and a line under it
+    constexpr float kButtonHeight = 38;
+    float buttonWidth(std::string_view label, ButtonStyle style = ButtonStyle::Secondary, float size = 0);
+    // size: of the text (0: the usual)
+    bool button(std::string_view label, Rect r, ButtonStyle style = ButtonStyle::Secondary, bool enabled = true, float size = 0);
+
+    // buttons side by side in a rectangle, from its left or its right end
+    struct ButtonRow
+    {
+        Rect r;
+        bool first = true; // a ghost first on the left lines its text up with the rectangle
+
+        bool left(std::string_view label, ButtonStyle style = ButtonStyle::Secondary, bool enabled = true);
+        bool right(std::string_view label, ButtonStyle style = ButtonStyle::Secondary, bool enabled = true);
+    };
+
+    // a square, filled with orange when on, at the right of r; all of r takes the click
+    bool checkbox(std::string_view idLabel, Rect r, bool &value, bool enabled = true);
+    // the same square beside a name and a line under it: one of several
     bool choiceRow(std::string_view idLabel, Rect r, std::string_view title, std::string_view detail, bool selected,
                    bool enabled = true);
+    // the choice in a box; clicking opens the list over the page
+    bool dropdown(std::string_view idLabel, Rect r, const std::vector<std::string> &options, int &selected, bool enabled = true);
+    bool closeDropdown(); // Escape: true when a list was open
 
-    // ---- surfaces and marks ---------------------------------------------------------------------------------------
-    void card(Rect r, Color fill = 0, Color edge = 0); // 0: the theme's surface; edge: a coloured left edge
-    float pillWidth(std::string_view text);
-    void pill(Rect r, std::string_view text, Color color);
+    // ---- rows -----------------------------------------------------------------------------------------------------
+    // a setting: its name, a line about it, room for a control on the right, a thin line under it. Moves y past it;
+    // returns the rectangle of the control (as high as the row, or `height` centred in it)
+    Rect row(Rect r, float &y, std::string_view title, std::string_view detail = {}, float controlWidth = 0, float height = 0,
+             Color detailColor = 0);
+    float rowHeight(float width, std::string_view detail, float controlWidth = 0);
+
+    // ---- marks ----------------------------------------------------------------------------------------------------
     void spinner(float cx, float cy, float radius, Color color, float thickness);
     void checkMark(float cx, float cy, float size, Color color, float thickness, float progress = 1);
     void crossMark(float cx, float cy, float size, Color color, float thickness, float progress = 1);
@@ -67,11 +82,14 @@ namespace ui
         Failed,
         Running,
     };
-    // a round badge that morphs between states: a spinner becomes a check that draws itself, or a cross
-    void statusBadge(Id id, float cx, float cy, float radius, Status status, int number = 0);
+    // a small mark that changes with the state: a spinner, a check that draws itself, a cross, an empty ring
+    void statusMark(Id id, float cx, float cy, float radius, Status status);
+
+    // something wrong (red) or worth a look (yellow): a coloured edge, a title and what to do. Returns its height
+    float notice(Rect r, Color color, std::string_view title, std::string_view text);
 
     // value 0..1 eased toward; negative: indeterminate (a sliding band)
-    void progressBar(Id id, Rect r, float value, Color from, Color to);
+    void progressBar(Id id, Rect r, float value);
     // a number whose digits roll like an odometer when it changes; returns its width
     float rollingNumber(Id id, render::Font font, float size, float x, float baseline, Color color, int value);
 

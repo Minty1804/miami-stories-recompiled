@@ -91,67 +91,52 @@ GitHub release as the Windows zip, and only when both were made (DECISIONS.md 20
 
 ## The player's flow
 
-One window with a title bar the launcher draws itself, and always one of three modes; moving between them is where the
-motion is (2026-11-01, the user's "rethink everything"; before, a sidebar of pages - DECISIONS.md 2026-11-01).
+One window, laid out as the Rockstar Games Launcher is (the player's wish, 2026-12-14): a sidebar on the left, four pages
+along the top - **Game**, **Saves**, **Settings**, **Help** -, and the page as a list of rows with a thin line between
+them: a name, a line about it, and its control at the right end.
 
-- **Setup** (`launcher/screens/setup.cpp`), until the game can be played: a rail of the four steps (Folder, Disc,
-  Build tools, Game: their titles in Pricedown when installed, each with a line under it) whose line fills in green as
-  they are done, and one step at a time below it in a large card - an orange label, a title, a line of explanation, the
-  step, its state as a badge in the card's top right corner, and a footer whose primary (orange) button is the
-  step's next thing. A step that turns good plays its check (a stroke that draws itself), holds 0.9 s, and the next
-  slides in from the side it comes from. Behind the step shown sits a solid orange box, as in Vice City's menus: each
-  step's is a quadrilateral of its own (its corners set off the step's text, each differently), and going to another
-  step carries the box there while its corners blend from the old shape into the new one (`render::quad`, a filled
-  convex quadrilateral). Any step can be looked at from the
-  rail. The Folder step only stops Setup when doctor has a warning for it and nothing is built yet.
-- **Home** (`home.cpp`): the name over Vice City at dusk (`backdrop.cpp`, drawn by the renderer: the icon's striped sun
-  behind the beach's art deco towers, a hazier row behind them with smaller, dimmer windows, the sea with their
-  reflection; stars at night). It moves, gently: the sun's stripes slide into the horizon, cloud streaks come and go
-  across the sun (one every 10 s or so fades in somewhere around it, drifts and fades out: three to five at a time), far-off jets cross high up, at irregular times, each on a line of its own (through a random point of the upper
-  sky at up to 24 degrees, in from the left, the right or the top; dimmed behind the words and the title bar) and with its
-  own pace and distance drawing trails that spread, drift and fade over half a
-  minute, windows go on and off and the tallest tower's light blinks, lines roll in on the water and the sun's reflection
-  wavers - drawn at 30 frames a second (15 unfocused), only while Home shows, never while the game runs, and still with
-  reduce motion on. In front of it,
-  one big button for what's next (Play, or Check again when the check failed; with an update ready Play stays and a
-  smaller *Update the build* sits under it with an orange NEW badge, why in its tooltip - offered, never forced), what was built under it ("Built 2 days ago ·
-  Standard · AVX2"), and three cards along the bottom: Setup (opens it at any step), Saves, Updates. While the game runs
-  the button is a "Playing · 12:34" panel (redrawn once a second, never continuously); a non-zero exit becomes a red
-  card with `gameExitText()` and the log.
-- **Task** (`task.cpp`): a build, the installer, a disc copy, an update, a report or a restore takes the window: a
-  large percentage whose digits roll like an odometer (the one leaving blurs and fades as it rises, the one arriving
-  comes up out of a blur into focus), a bar with a sheen, the time so far and left, the stages as a
-  timeline (spinners that turn into checks or a cross), Cancel (asks first), the log in a drawer that rises from the
-  bottom (Ctrl+L, or *Show details*; it opens by itself on a failure). A failure slides in a card with a red edge that
-  shakes once: the code's title and fix (`errorHelp` in `launcher/model/tasks.cpp`), *Try again*, *Open the log*,
-  *Make a report*. Success: the check, what happened, *Play* after a build.
-- **Sheets** (`sheets.cpp`): Saves, Settings and Help from the title bar slide in from the right on a spring over a
-  dimmed window; Escape, the dim or the button close them. **Dialogs** (`overlays.cpp`: restore a backup, cancel a
-  task, quit during a task, the chosen build folder's check) scale up and fade in; **toasts** rise at the bottom and
-  leave after 6 s.
-- Keyboard: Enter is the highlighted action, Escape closes the top sheet or dialog, F1 Help, Ctrl+L the log, Tab /
-  Shift+Tab walk the controls with a focus ring. *Reduce motion* in Settings: everything snaps and Home's scene
-  stands still. Off until the player turns it on (`reduce_motion` in launcher.ini). Windows' "Animate controls and
-  elements inside windows" has no say: it is off on many PCs tuned for speed - the dev machine's too - and first made
-  the launcher snap, then (as the starting value) made new installs start with reduce motion on (2026-11-01).
-- Light and dark (`ui/theme.h`): Rockstar orange (#FFAB00, black on it) is the primary colour - the thing to do, the
-  selection, the chosen segment - on black (dark) or on white and warm greys (light); green only for done, yellow and red
-  only for attention. The same colours as the game's F2 menu (2026-12-09, the player's wish: the Rockstar Games
-  Launcher's look; until then hot pink on black or blush), the names by use (`kAccent`, `kGood`, `kWarn`, `kBad`). The
-  title bar carries the fork's mark as F2 does: *MS* in black on an orange tile. *Appearance*
-  in Settings: System (the default: Windows' app mode, `AppsUseLightTheme`, followed live on `WM_SETTINGCHANGE`), Light
-  or Dark (`theme=` in launcher.ini). Every colour is a field of a palette; the two palettes crossfade over a quarter
-  of a second when the choice or Windows' mode changes, and the window's own frame (DWM dark mode, Windows 11's border)
-  switches with them. The icon (`launcher/make_icon.py`, which writes `launcher.ico`) is Home's backdrop in a rounded square: the
-  striped orange sun behind the beach's towers, the horizon's line and the sun on the sea, in the dark palette. Each size is
-  drawn for itself: 16 and 20 px only the sun, its stripes and the sea; towers from 24 px; up to 64 px every edge and
-  stripe on whole pixels; lit windows and stars only at 256. The same script draws vcs.exe's icon (`src/vcs.ico`): the
-  scene by day - a white sky, a golden sun, dark amber towers, no stars - so the game and the launcher don't look
-  alike in Explorer or on the taskbar.
+- **The sidebar** (`launcher/screens/frame.cpp`): the name and version, then the page's entries; the one shown is white
+  with an orange bar at the window's edge. On Game: *Play*, and under *Setup* the four steps with their state (a check, a
+  spinner, a yellow mark, a cross, an empty ring). An orange dot on a page or an entry: something waits there (an update,
+  a task still running).
+- **Game** shows one of three modes:
+  - **Setup** (`setup.cpp`), until the game can be played: Folder, Disc, Build tools, Build, one at a time, with the
+    step's buttons along the bottom, the orange one its next thing. A step that turns good shows its check, holds 0.9 s,
+    and the next comes in. Any step can be looked at from the sidebar. The Folder step only stops Setup when doctor has a
+    warning for it and nothing is built yet.
+  - **Home** (`home.cpp`): the name, one orange button for what's next (Play, or Check again when the check failed), and
+    rows for the build ("Built 2 days ago · Standard · AVX2"; out of date, why and *Update the build* - offered, never
+    forced: Play stays), the saves (*Back up*) and, when there is one, the new version. While the game runs the button is
+    "Playing · 12m 34s" (redrawn once a second, never continuously); a non-zero exit says why under it with
+    `gameExitText()` and the log.
+  - **Task** (`task.cpp`): a build, the installer, a disc copy, an update, a report or a restore takes the window: a
+    large percentage whose digits roll like an odometer, a thin bar, the time so far and left, the stages with their
+    times, Cancel (asks first), the log along the bottom (Ctrl+L, or *Show the log*; it opens by itself on a failure). The
+    other pages stay open to it. A failure says the code's title and fix (`errorHelp` in `launcher/model/tasks.cpp`), with
+    *Try again*, *Open the log*, *Make a report*. Success: what happened, *Play* after a build.
+- **Saves, Settings, Help** (`pages.cpp`): each a few entries in the sidebar, below.
+- **Dialogs** (`overlays.cpp`: restore a backup, cancel a task, quit during a task, the chosen build folder's check) and
+  **toasts** (bottom right, 6 s).
+- Keyboard: Enter is the orange button, Escape closes a dialog or a list and goes back to the game's page, F1 Help,
+  Ctrl+L the log, Tab / Shift+Tab walk the controls with a focus ring, the arrows change a dropdown's choice. *Reduce
+  motion* in Settings: everything snaps. Off until the player turns it on (`reduce_motion` in launcher.ini). Windows'
+  "Animate controls and elements inside windows" has no say: it is off on many PCs tuned for speed.
+- **The look** (`ui/theme.h`): flat - no gradients, shadows or pictures. The Rockstar launcher's dark greys (the sidebar a
+  step lighter than the page), white and grey text, outlined pill buttons in spaced capitals, square checkboxes filled
+  with orange, outlined dropdowns. Rockstar orange (#FFAB00, black on it) is only the thing to do and the thing selected;
+  green only for done, yellow and red only for attention. Colours and arrangement only: no logo or artwork of theirs.
+  *Theme* in Settings: System (the default: Windows' app mode, `AppsUseLightTheme`, followed live on `WM_SETTINGCHANGE`),
+  Light or Dark (`theme=` in launcher.ini). Every colour is a field of a palette; the two palettes crossfade when the
+  choice or Windows' mode changes, and the window's own frame (DWM dark mode, Windows 11's border) switches with them.
+- **The exe's icon** (`launcher/make_icon.py`, which writes `launcher.ico`): a striped orange sun behind the beach's
+  towers, the horizon's line and the sun on the sea, in a rounded square. Each size is drawn for itself: 16 and 20 px only
+  the sun, its stripes and the sea; towers from 24 px; up to 64 px every edge and stripe on whole pixels; lit windows and
+  stars only at 256. The same script draws vcs.exe's icon (`src/vcs.ico`): the scene by day, so the game and the launcher
+  don't look alike in Explorer or on the taskbar.
 - The first frame: the last doctor answer (`build/launcher_state.json`) gives the right mode at once; while this run's
   check is out, only "fine" is believed (anything else shows as checking) and the big button waits.
 
-What each step and sheet holds:
+What each step and page holds:
 
 - **Folder** (tools/doctor.py `check_folder`): the **build folder** - `build\` next to the source, or one the
   player chooses (*Choose another folder*: a folder dialog, then tools/build_dir.py `check` says what it would mean -
@@ -163,7 +148,7 @@ What each step and sheet holds:
   `src/disc/vcs_disc_id.h`): SYSTEM.CNF's boot file, then the SHA-1 of `SLUS_215.90` - about a second. What a player can
   act on: another release ("the European release of Vice City Stories (SLES_546.22)", "Liberty City Stories (USA)"),
   not a PS2 disc, a `.bin` / `.chd` / `.cso` / archive with how to convert it. A drop zone that answers while a file is
-  dragged over the window (OLE drag and drop: it glows and breathes), the file dialog, a search of Downloads / Desktop /
+  dragged over the window (OLE drag and drop: its outline turns orange), the file dialog, a search of Downloads / Desktop /
   Documents / its folder (one level deep, DVD-sized `.iso` files, Vice City Stories names first), or **Copy from a DVD
   drive** (tools/rip_disc.py). The choice goes into `build\vcs.ini` as `iso=` (vcs.exe's settings keep lines they don't
   own); a relative `iso=` is read against the build folder, then the source folder.
@@ -173,25 +158,24 @@ What each step and sheet holds:
   ok, `toolchain: "mingw"`, and the step's text says so. With `VCS_TOOLCHAIN=msvc`: vswhere, one `-requires` query per
   component - `-path` ignores `-requires`; the clang-cl the build would take: scoop's LLVM, then Visual Studio's, then
   PATH; `toolchain: "msvc"`; missing parts: *Install build tools* runs tools/setup_vs.py.
-- **Game**: built and current, or the reasons not (doctor's `check_build`: no exe, generated/ stale, no / other
+- **Build**: built and current, or the reasons not (doctor's `check_build`: no exe, generated/ stale, no / other
   `build_info.json`, source files newer than vcs.exe). Build type: Standard (ThinLTO) / Quick / Fastest (PGO), a
-  segmented control; unset, the current build's type is kept.
+  dropdown; unset, the current build's type is kept.
 - **Play**: `build\vcs.exe <iso>`, working folder `build\`, no console, output to `build\run\launcher_game.log`, in a
   job that outlives the launcher. The launcher minimises (or closes, or stays: *Settings*) and comes back when the game
   ends; a non-zero exit is explained from vcs.exe's exit codes (`vcs_disc_id.h`: 2 no disc, 3 unreadable, 4 wrong disc,
   5 no window / graphics / sound; `0xC...` a crash, with the log).
 - **Saves**: the card's folder, Back up now, the backups with Restore (asks first; tools/backup.py). The list includes
   the game's own `auto-*` backups, made before it deletes or overwrites a save (game-internals.md 10f).
-- **Settings**: what the launcher does when the game starts, updates (check now, check at start, Update now when one
-  is found - a dot on the title bar's Settings marks it), Appearance (System / Light / Dark), Reduce motion, a desktop
-  shortcut.
+- **Settings**: *General* - what the launcher does when the game starts, Theme (System / Light / Dark), Reduce motion, a
+  desktop shortcut; *Updates* - check now, check at start, Update now when one is found.
 - **Restart after an update** (2026-11-04): the update's done card offers **Restart** (Enter; the primary button) and
   *Later*. Restart starts the new launcher - `VCSLauncher.exe` in the release folder (this one now runs as
   `VCSLauncher.exe.old`), or `$APPIMAGE` on Linux (the new image renamed over the file) - detached, its output to
   `build/run/launcher_restart.log`, with `--after-update <old pid>`, and closes this one. The new launcher waits for that
   process to end (at most 15 s) before anything else, so its start removes `VCSLauncher.exe.old` and an AppImage's old
   mount is gone; then it is the new version's window (an AppImage puts the new files in place first). After *Later*,
-  Home's Updates card reads "Restart to finish" and Settings shows the installed version with the same Restart button.
+  Home's Version row says it is installed and Settings > Updates too, each with the same Restart button.
   `update.py apply` marks a real update with `restart: true` in its result; "already the newest" has none and gets OK.
   Checked on Linux (2026-11-04) end to end: a 0.2.0 AppImage updated to a local 0.2.1 one through Settings, Restart,
   the old process ended at once, the new one opened as 0.2.1 with its files installed. That test found the old mount
@@ -213,8 +197,8 @@ static exe, 17 s from scratch. Layers, each using only those below it:
 | Path | What |
 |---|---|
 | `launcher/main.cpp` | entry, the command-line forms, the frame loop, `--screenshot` |
-| `launcher/screens/` | the window: `screens.cpp` (which mode, transitions, the model's readings), `titlebar`, `backdrop`, `setup`, `home`, `task`, `sheets`, `overlays` (dialogs, toasts), `gallery` |
-| `launcher/ui/` | immediate-mode widgets with retained animation state (`ui.cpp`: ids, hover / press / focus, input layers, `animate` / `spring`, `wakeAt`, tooltips; `widgets.cpp`: buttons, segmented control, toggle, choice rows, cards, pills, status badges that morph, progress bar, rolling numbers, scroll areas, the log view), `theme.h` (every colour and size) |
+| `launcher/screens/` | the window: `screens.cpp` (which page and mode, the model's readings), `frame` (the window's buttons, the pages, the sidebar), `setup`, `home`, `task`, `pages` (Saves, Settings, Help), `overlays` (dialogs, toasts), `gallery` |
+| `launcher/ui/` | immediate-mode widgets with retained animation state (`ui.cpp`: ids, hover / press / focus, input layers, `animate` / `spring`, `wakeAt`, tooltips; `widgets.cpp`: rows, buttons, checkboxes, choice rows, dropdowns, notices, status marks, progress bar, rolling numbers, scroll areas, the log view), `theme.h` (every colour and size) |
 | `launcher/render/` | `icons.cpp`: the icons, drawn from distance shapes into the atlas (both OSes); `draw.cpp`: the draw list - one 96-byte instance per primitive (rounded rect with gradient and border, glyph - sharp or Gaussian-blurred, sampled only inside its own texels -, Gaussian shadow, line, arc), base and overlay layers, clip / opacity / offset stacks; `font.cpp`: the glyph atlas (R8, shelf-packed, grows 1024 -> 4096 without moving glyphs, quarter-pixel variants), layout, ellipsis, wrapping; `font_dwrite.cpp` / `font_freetype.cpp`: DirectWrite / FreeType rasterise; `renderer.h`, `d3d11/` (`ui.hlsl`, compiled by fxc at build time) and `vulkan/` (the same `ui.hlsl` through glslang) |
 | `launcher/platform/` | `platform.h` (window, input, time, wake, dialogs); `platform_win32.cpp`; `platform_linux.cpp` + `linux/` (`x11.cpp`, `wayland.cpp`, `dbus.cpp`) |
 | `launcher/core/` | `math.h` (rects and rect cutting, sRGB colours, `damp`, a sub-stepped `Spring`, easings), `png.cpp` |
@@ -239,8 +223,8 @@ static exe, 17 s from scratch. Layers, each using only those below it:
   **Icons** are no font (since 2026-11-01, both OSes): `render/icons.cpp` draws each from a few distance shapes on a
   24-unit grid (strokes with round caps, arcs, discs, rounded rectangles, polygons) at the exact pixel size into the
   glyph atlas - one glyph instance to draw, overlapping strokes never darker where they meet, axis-aligned 1-pixel
-  strokes snapped to pixel centres below 25 px. `theme::icon`'s Segoe code points are only their identifiers now. **Pricedown** (GTA's lettering, Typodermic) for the few prominent things - the
-  name on Home, Home's big button, the build percentage - when the player has it installed (`render::kFontBrand`,
+  strokes snapped to pixel centres below 25 px. `theme::icon`'s Segoe code points are only their identifiers now. **Pricedown** (GTA's lettering, Typodermic) for the two prominent things - the
+  name on Home and the build percentage - when the player has it installed (`render::kFontBrand`,
   `fontFound`), else the display font. Its desktop EULA lets each person install it, not ship it in software or in
   open-source projects (4.1, 4.3, 4.6), so it is looked up by name and never in the repository or the exe
   (DECISIONS.md 2026-11-01). `VCS_BRAND_FONT=<file>` uses a font file of the player's own instead (tests).
@@ -302,9 +286,9 @@ repository root, ~1 MB stripped, 27 s from scratch on the dev laptop.
 `VCSLauncher.app` (`python3 tools/build.py --launcher`; docs/MACOS.md). The same layers with macOS' pieces:
 
 - **Window** (`platform/platform_macos.mm`): one `NSWindow` with a full-size content view and a transparent title bar.
-  The UI draws its own title bar as everywhere, but macOS' traffic lights stay (top left: `screens/titlebar.cpp` leaves
-  room for them and draws no window buttons), as do resizing, tiling and full screen. AppKit centres them on a 28 pt
-  title bar; `placeWindowButtons` moves them onto the centre line of ours (44 pt, 15 pt in from the left and top) after
+  The UI draws to the window's top as everywhere, but macOS' traffic lights stay (top left: `screens/frame.cpp` starts
+  the sidebar's name under them and draws no window buttons), as do resizing, tiling and full screen. AppKit centres them on a 28 pt
+  title bar; `placeWindowButtons` moves them onto the centre line of a 44 pt row (15 pt in from the left and top) after
   every resize and on leaving full screen, where AppKit lays them out again. A press on the caption the UI
   reports drags the window (`performWindowDragWithEvent`); a double click does what System Settings > Desktop & Dock
   says. Keys become Windows virtual keys; Command counts as Ctrl (Cmd+L and the rest). Typed text through
@@ -398,16 +382,14 @@ recompiler, the runtime headers it compiles in, the translate / sync scripts; `r
 The launcher's command line: `--check`, `--build [--iso X]`, `--play [--iso X]`, `--self-test`, `--out FILE` (a GUI
 exe prints to the terminal that started it only through AttachConsole; `--out` for scripts and CI), and
 `--screenshot F.png`: the window rendered offscreen into a texture and saved - tests never put a window on the desktop.
-`--screen` picks what is shown (`setup:folder|disc|tools|game`, `home`, `task`, `sheet:saves|settings|help|folder`,
+`--screen` picks what is shown (`setup:folder|disc|tools|game`, `home`, `task`, `page:saves|backups|settings|updates|help|keyboard|about`,
 `dialog:restore|quit|cancel`, `gallery` - every widget in its states), `--demo` a sample state (`running`, `link`,
 `firstlink`, `error`, `done`, `playing`, `update`, `updated` - an update in place with Restart / Later, `gameerror`,
 `stale` - Home with the build out of date), `--after-update PID` waits for PID to end first (the Restart button's), `--then S --at T` switches after T seconds and `--frames N` saves N
 consecutive frames (a transition, frame by frame), `--scale K` / `--size WxH` the pixels per unit and the logical size,
-`--theme light|dark` the palette (dark when not given, whatever launcher.ini or Windows say), `--clock S` Home's moving
-scene S seconds further on (its jets, clouds and windows at a given moment: the stills otherwise land wherever the
-doctor's run left the clock);
-`--step N` (the old page numbers), `--action build --every S`, `--iso X`, `--wait S`, `--pick-build-dir PATH` as
-before. Screenshots run on a fixed 60 Hz clock, so the same arguments give the same picture. `--hidden --quit-after S`
+`--theme light|dark` the palette (dark when not given, whatever launcher.ini or Windows say), `--input "click 937,250; key 40"` clicks (logical
+units) and keys (virtual-key codes) from `--at` on, half a second each, as a player would - on the real settings and
+saves: a changed setting is written -, `--action build --every S`, `--iso X`, `--wait S`, `--pick-build-dir PATH`. Screenshots run on a fixed 60 Hz clock, so the same arguments give the same picture. `--hidden --quit-after S`
 runs the real window and frame loop without showing it and prints the frames drawn and the CPU used (the idle cost);
 `--stats` (or Ctrl+Shift+F11) overlays frame times.
 
@@ -417,13 +399,11 @@ runs the real window and frame loop without showing it and prints the frames dra
 |---|---|
 | Launcher build from scratch | **17 s** (configure 5 s, 28 steps 12 s; 2026-11-01); was 81 s with SDL3 + Dear ImGui |
 | VCSLauncher.exe | **1.0 MB**, static, no third-party code (was 4 MB) |
-| Idle cost (`--hidden --quit-after 20`) | 62 frames in 20 s - the entrance animation and the doctor's run - then none; 94 ms of CPU in all (before Home moved) |
-| Home, moving (2026-11-01) | 783 frames in 20 s - the entrance, then ~33 a second; 0.16 ms of CPU a frame (about 0.5% of one core); every other screen still draws nothing when idle |
+| Idle cost (`--hidden --quit-after 20`, 2026-12-14) | 71 frames in 20 s - the first fade, the doctor's run - then none; **16 ms of CPU in all** |
 | A frame | 0.67 ms CPU on average (the first ones, rasterising glyphs: up to 14 ms); one draw call, a few hundred instances |
 | Linux AppImage | 36 MB; made in 37 s; first start puts 174 MB in place in ~3 s; the game built from it in 18 min (laptop, ThinLTO); an update's start + rebuild 1.7 s |
 | Linux: build from scratch (laptop, clang 20, ThinLTO) | **27 s**; `VCSLauncher` 1.0 MB stripped (the X11 icon is 0.17 MB of it) |
 | Linux: idle (reduce motion, `--hidden --quit-after 20`) | 7 frames in 20 s (the entrance and the doctor's answer), then none; **5 ms of CPU in all** |
-| Linux: Home, moving (`--hidden --quit-after 10`, paced at 60 Hz) | 346 frames in 10 s (~33 a second after the entrance); 0.96 ms a frame on the laptop at its idle clock (0.33 of it the renderer: upload + submit); 40 ms of CPU a second |
 | `doctor.py` | 0.8 s |
 | Release zip | 82 MB; 1 min to make with the libraries cached, +17 s to fetch them |
 | First build from the release, through the hidden launcher (i7-7700K, 8 threads, ThinLTO, offline) | **8 min 42 s**: configure 52 s (with the recompiler), MIPS -> C++ 36 s, configure again 41 s, compile + link 6 min 25 s (786 steps) |
@@ -437,4 +417,3 @@ runs the real window and frame loop without showing it and prints the frames dra
   (SignPath's programme) would remove that.
 - Linux: `rip_disc.py`; a clipboard (the terminal stands in for *Copy the command*); xdg-foreign for the portal dialog's
   parent on Wayland; GNOME and KDE checked by hand.
-- Art from the player's own disc behind Home (read at run time, never shipped): the backdrop has the slot.

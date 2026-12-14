@@ -1,5 +1,5 @@
-// On top of everything: dialogs (they scale up and fade in over a dim, and block the rest of the window) and toasts
-// (short messages that rise at the bottom and leave on their own).
+// On top of everything: dialogs (over a dim, blocking the rest of the window) and toasts
+// (short messages at the bottom right that leave on their own).
 #include "shell.h"
 
 #include "model/os.h"
@@ -15,9 +15,7 @@ namespace screens
 {
     using namespace render;
     using core::alphaOf;
-    using core::mix;
     using core::withAlpha;
-    using core::rgb;
     using ui::ButtonStyle;
 
     namespace
@@ -33,32 +31,26 @@ namespace screens
         int dialogBox(Rect window, float t, std::string_view title, const std::vector<std::pair<std::string, Color>> &paragraphs,
                       const std::vector<DialogButton> &buttons)
         {
-            const float width = std::min(px(480), window.w - px(48));
+            const float width = std::min(px(500), window.w - px(48));
             const float textW = width - px(64);
-            float h = px(32) + px(32);
+            float h = px(30) + px(38);
             for (const auto &p : paragraphs)
-                h += ui::paragraphHeight(kFontBody, px(15), textW, p.first) + px(10);
-            h += px(28) + px(40) + px(28);
-            const float e = core::easeOutCubic(t);
-            const Rect box = core::centred(window, width, h).offset(0, (1 - e) * px(12)).scaled(0.96f + 0.04f * core::easeOutBack(t));
+                h += ui::paragraphHeight(kFontBody, px(theme::kTextBody), textW, p.first) + px(8);
+            h += px(20) + px(ui::kButtonHeight) + px(28);
+            const Rect box = ui::snap(core::centred(window, width, h));
             ui::blockInput(box);
-            render::pushOpacity(core::clamp01(t * 1.4f));
-            shadow(box.offset(0, px(16)), theme::shade(0.9f), px(34), px(16));
-            rectEx(box, theme::kSurfaceHi, theme::kSurface, px(16), theme::ink(0.08f), ui::hairline());
+            render::pushOpacity(t);
+            rectEx(box, theme::kRaised, theme::kRaised, px(theme::kRadius), theme::divider(), ui::hairline());
             float y = box.y + px(30);
-            drawText(kFontSemibold, px(21), box.x + px(32), y + metrics(kFontSemibold, px(21)).ascent, theme::kText, title);
-            y += px(42);
+            ui::label(kFontSemibold, px(19), {box.x + px(32), y, textW, px(24)}, theme::kText, title);
+            y += px(38);
             for (const auto &p : paragraphs)
-                y += ui::paragraph(kFontBody, px(15), {box.x + px(32), y, textW, 0}, p.second ? p.second : theme::kDim, p.first) + px(10);
-            Rect row{box.x + px(32), box.bottom() - px(28) - px(40), textW, px(40)};
+                y += ui::paragraph(kFontBody, px(theme::kTextBody), {box.x + px(32), y, textW, 0}, p.second ? p.second : theme::kDim, p.first) + px(8);
+            ui::ButtonRow row{{box.x + px(32), box.bottom() - px(28) - px(ui::kButtonHeight), textW, px(ui::kButtonHeight)}};
             int result = -1;
             for (const DialogButton &b : buttons)
-            {
-                const float w = ui::buttonWidth(b.label);
-                if (ui::button(b.label + "##dialog", core::cutRight(row, w), b.style))
+                if (row.right(b.label + "##dialog", b.style))
                     result = b.result;
-                core::cutRight(row, px(10));
-            }
             // Enter: the first button (the one on the right, the dialog's own action)
             if (result < 0 && !buttons.empty() && platform::input.key(platform::kKeyEnter) && !ui::state.focusVisible && t > 0.5f)
                 result = buttons.front().result;
@@ -117,8 +109,7 @@ namespace screens
             shell.dialogShown = Dialog::None;
             return;
         }
-        // a quick, slightly springy entrance; a quicker exit
-        ui::animate(shell.dialogT, shell.dialog != Dialog::None ? 1.0f : 0.0f, shell.dialog != Dialog::None ? 14.0f : 22.0f);
+        ui::animate(shell.dialogT, shell.dialog != Dialog::None ? 1.0f : 0.0f, shell.dialog != Dialog::None ? 22.0f : 28.0f);
         const float t = shell.dialogT;
         const Layer previous = setLayer(Layer::Overlay);
         ui::beginLayer(kLayerDialog, shell.dialog != Dialog::None);
@@ -139,7 +130,6 @@ namespace screens
             {
                 app.startRestore(shell.restoreName);
                 shell.backupsAsked = false;
-                shell.sheet = Sheet::None;
             }
             if (r >= 0)
                 shell.dialog = Dialog::None;
@@ -198,21 +188,19 @@ namespace screens
         {
             const Toast &toast = *it;
             const float age = float(now - toast.since);
-            const float in = ui::state.motion > 0 ? core::easeOutBack(age / 0.35f) : 1.0f;
-            const float out = ui::state.motion > 0 ? core::clamp01(float(kLife - age) / 0.35f) : 1.0f;
-            if (age < 0.35f || kLife - age < 0.35f)
+            const float in = ui::state.motion > 0 ? core::clamp01(age / 0.2f) : 1.0f;
+            const float out = ui::state.motion > 0 ? core::clamp01(float(kLife - age) / 0.2f) : 1.0f;
+            if (age < 0.2f || kLife - age < 0.2f)
                 ui::keepAnimating();
-            ui::wakeAt(toast.since + kLife - 0.35);
-            const float size = px(theme::kBody);
+            ui::wakeAt(toast.since + kLife - 0.2);
+            const float size = px(theme::kTextBody);
             const std::string text = ellipsize(kFontBody, size, toast.text, std::min(px(640), window.w - px(120)));
-            const float w = measure(kFontBody, size, text) + px(62);
-            const float h = px(42);
-            const Rect box{window.cx() - w * 0.5f, y - h + (1 - in) * px(24) - (1 - out) * px(8), w, h};
-            render::pushOpacity(core::clamp01(in) * out);
-            shadow(box.offset(0, px(8)), theme::shade(0.9f), px(16), h * 0.5f);
-            rectEx(box, theme::kSurfaceTop, theme::kSurfaceHi, h * 0.5f, theme::ink(0.09f), ui::hairline());
-            circle(box.x + px(22), box.cy(), px(4), toast.color);
-            drawText(kFontBody, size, box.x + px(38), box.cy() + px(5), theme::kText, text);
+            const float w = measure(kFontBody, size, text) + px(40), h = px(44);
+            const Rect box = ui::snap({window.right() - px(28) - w, y - h, w, h});
+            render::pushOpacity(in * out);
+            rectEx(box, theme::kRaised, theme::kRaised, 0, theme::divider(), ui::hairline());
+            rect({box.x, box.y, px(3), box.h}, toast.color);
+            ui::label(kFontBody, size, {box.x + px(20), box.y, w, h}, theme::kText, text);
             render::popOpacity();
             y -= (h + px(10)) * out;
         }

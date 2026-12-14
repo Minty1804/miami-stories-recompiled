@@ -1,6 +1,6 @@
-// Setup: the guided sequence until the game can be played. A rail of the four steps (Folder, Disc, Build tools,
-// Game) fills in as they are done; one step at a time below it, large. A step that turns good plays its check, holds
-// a moment, and the next slides in. Any step can be looked at from the rail.
+// Setup: what the game needs before it can be played, one step at a time - Folder, Disc, Build tools, Build, in the
+// sidebar with their state. A step that turns good shows its check, holds a moment, and the next comes in. Any step can
+// be looked at from the sidebar. Each is a list of rows, with its buttons along the bottom.
 #include "shell.h"
 
 #include "model/os.h"
@@ -9,30 +9,15 @@
 
 #include <cmath>
 
-namespace fs = std::filesystem;
-
 namespace screens
 {
     using namespace render;
     using core::mix;
-    using core::withAlpha;
-    using core::rgb;
     using ui::ButtonStyle;
 
     namespace
     {
         uint64_t g_lastFrame = 0;
-        int g_direction = 1;
-
-        bool setupNeeded(const App &app)
-        {
-            if (!app.disc.ok)
-                return true;
-            if (!app.doctorDone || app.doctorFailed())
-                return false;
-            const std::string next = app.next();
-            return next == "tools" || cpuUnsupported(app) || (next == "build" && !app.doctor["build"]["built"].boolean());
-        }
 
         int autoStep(const App &app)
         {
@@ -47,223 +32,205 @@ namespace screens
             return kStepGame;
         }
 
-        // a button cut from the footer row: from the right (the primary end) or the left
-        bool footerButton(Rect &row, std::string_view text, ButtonStyle style, char32_t icon = 0, bool enabled = true,
-                          bool fromRight = true)
+        // the step's main button, at the right end of the footer; Enter presses it too
+        bool mainButton(ui::ButtonRow &footer, std::string_view text, bool enabled = true)
         {
-            const float w = ui::buttonWidth(text, icon);
-            const Rect r = fromRight ? core::cutRight(row, w) : core::cutLeft(row, w);
-            if (fromRight)
-                core::cutRight(row, px(10));
+            const bool clicked = footer.right(text, ButtonStyle::Primary, enabled);
+            return enabled && (clicked || enterPressed());
+        }
+
+        void warn(Rect r, float &y, Color color, std::string_view title, std::string_view text)
+        {
+            y += ui::notice({r.x, y, r.w, 0}, color, title, text) + px(14);
+        }
+
+        void working(Rect r, float &y, std::string_view what)
+        {
+            const Rect c = ui::row(r, y, what, "", px(20));
+            ui::spinner(c.right() - px(9), c.cy(), px(7), theme::kDim, px(1.6f));
+        }
+
+        // false while the check of this PC is out or when it gave no answer, saying so
+        bool checked(App &app, Rect r, float &y)
+        {
+            if (app.doctorFailed())
+                warn(r, y, theme::kBad, "Couldn't check this PC", app.doctorError);
+            else if (!app.doctorDone)
+                working(r, y, "Checking this PC");
             else
-                core::cutLeft(row, px(8));
-            bool clicked = ui::button(text, core::centred(r, r.w, px(40)), style, icon, enabled);
-            // Enter does the primary thing (unless the keyboard is walking the controls)
-            if (style == ButtonStyle::Primary && enabled && ui::inputAllowed() && !ui::state.focusVisible &&
-                platform::input.key(platform::kKeyEnter))
-                clicked = true;
-            return clicked;
+                return true;
+            return false;
         }
 
-        void heading(Rect r, float &y, std::string_view text)
-        {
-            ui::label(kFontSemibold, px(15.5f), {r.x, y, r.w, px(24)}, theme::kText, text);
-            y += px(28);
-        }
+        // Each step is drawn twice a frame: its rows inside the page's scroll area (returns where they ended), then the
+        // footer's buttons (`footer` given: no rows).
 
-        void note(Rect r, float &y, std::string_view text, Color color = theme::kDim)
+        float stepFolder(App &app, Rect r, ui::ButtonRow *footer)
         {
-            y += ui::paragraph(kFontBody, px(theme::kBody), {r.x, y, std::min(r.w, px(640)), 0}, color, text) + px(6);
-        }
-
-        // a card inside the step for something that needs a look (yellow) or is wrong (red)
-        void callout(Rect r, float &y, Color color, std::string_view title, std::string_view body)
-        {
-            const float textW = r.w - px(56);
-            const float h = px(18) + px(22) + ui::paragraphHeight(kFontBody, px(theme::kBody), textW, body) + px(16);
-            const Rect box{r.x, y, r.w, h};
-            rectEx(box, withAlpha(color, 0.08f), withAlpha(color, 0.05f), px(10), withAlpha(color, 0.25f), ui::hairline());
-            drawIcon(kFontIcons, px(15), box.x + px(24), box.y + px(28), color, color == theme::kBad ? theme::icon::kCancel : theme::icon::kWarning);
-            ui::label(kFontSemibold, px(theme::kBody), {box.x + px(44), box.y + px(16), textW, px(22)}, theme::kText, title);
-            ui::paragraph(kFontBody, px(theme::kBody), {box.x + px(44), box.y + px(40), textW, 0}, theme::kDim, body);
-            y += h + px(12);
-        }
-
-        void checkFailed(App &app, Rect r, float &y)
-        {
-            callout(r, y, theme::kBad, "Couldn't check", app.doctorError);
-            if (ui::button(app.doctorRunning ? "Checking..." : "Check again", {r.x, y, ui::buttonWidth("Check again", theme::icon::kRefresh), px(38)},
-                           ButtonStyle::Secondary, theme::icon::kRefresh, !app.doctorRunning))
-                app.refresh();
-            y += px(50);
-        }
-
-        void checking(Rect r, float &y)
-        {
-            ui::spinner(r.x + px(9), y + px(11), px(7), theme::kDim, px(1.8f));
-            ui::label(kFontBody, px(theme::kBody), {r.x + px(26), y, r.w, px(22)}, theme::kDim, "Checking this PC...");
-            y += px(34);
-        }
-
-        // ---- the steps ---------------------------------------------------------------------------------------------
-
-        // Each step is drawn twice a frame: its body inside the card's scroll area (returns where it ended), then its
-        // footer's buttons under it (footer pass: body not drawn).
-        float stepFolder(App &app, Rect body, Rect &footer, bool footerPass)
-        {
-            if (footerPass)
+            if (footer)
             {
-                if (footerButton(footer, "Looks good", ButtonStyle::Primary, theme::icon::kCheck, app.doctorDone))
+                if (mainButton(*footer, "Looks good", app.doctorDone))
                 {
                     shell.folderSeen = true;
-                    shell.pinnedStep = -1;
+                    openPage(Page::Game, 0);
                 }
                 return 0;
             }
-            float y = body.y;
-            y = header({body.x, y, body.w, 0}, "STEP 1 OF 4", theme::kAccent, "Where it's built",
-                       "The game is compiled into a folder of its own. It can go on another drive with more room; a short local folder works best.");
-            drawFolderBody(body, y);
+            float y = header(r, "Folder", "The game is compiled into a folder of its own. It can go on another drive with more room; a "
+                                          "short local folder works best.");
+            const bool locked = app.busy() || app.gameRunning;
+            if (app.doctorDone && !app.doctorCached && !app.doctorFailed())
+            {
+                const launcher::Json &warnings = app.doctor["folder"]["warnings"];
+                for (size_t i = 0; i < warnings.size(); ++i)
+                    warn(r, y, theme::kWarn, "Worth fixing", warnings[i]["message"].str());
+            }
+            {
+                // the build folder: the launcher knows it without the check
+                const bool custom = app.buildCustom();
+                const float w = ui::buttonWidth("Change") + px(12) + ui::buttonWidth("Open") +
+                                (custom ? px(12) + ui::buttonWidth("Use the default", ButtonStyle::Ghost) : 0);
+                ui::ButtonRow buttons{ui::row(r, y, "Build folder", launcher::pathText(app.build), w)};
+                if (buttons.right("Change", ButtonStyle::Secondary, !locked))
+                    chooseBuildDir(app.build.parent_path());
+                if (buttons.right("Open##build"))
+                    launcher::openFolder(app.build);
+                if (custom && buttons.right("Use the default", ButtonStyle::Ghost, !locked))
+                {
+                    app.startBuildDirCheck(app.root / "build");
+                    shell.awaitingBuildDir = true;
+                }
+            }
+            const bool known = app.doctor.isObject();
+            if (known)
+            {
+                const launcher::Json &f = app.doctor["folder"];
+                ui::row(r, y, "Free space", gigabytes(f["free_bytes"].num()) + " on that drive; a build needs about " + gigabytes(f["need_bytes"].num()));
+            }
+            if (ui::button("Open##source", ui::row(r, y, "Source folder", launcher::pathText(app.root), ui::buttonWidth("Open"), px(ui::kButtonHeight))))
+                launcher::openFolder(app.root);
+            if (known)
+            {
+                const launcher::Json &m = app.doctor["memory"];
+                ui::row(r, y, "PC memory", m["message"].str(), 0, 0, m["ok"].boolean() ? 0 : theme::kWarn);
+            }
+            checked(app, r, y);
             return y;
         }
 
-        void discFooter(App &app, Rect &footer)
+        void discFooter(App &app, ui::ButtonRow &footer)
         {
-            const bool ok = app.discChecked && app.disc.ok;
-            if (ok)
+            if (app.discChecked && app.disc.ok)
             {
-                if (footerButton(footer, "Continue", ButtonStyle::Primary, theme::icon::kChevronRight))
-                    shell.pinnedStep = -1;
-                if (footerButton(footer, "Choose another", ButtonStyle::Secondary))
+                if (mainButton(footer, "Continue"))
+                    openPage(Page::Game, 0);
+                if (footer.right("Choose another"))
                     chooseIso();
             }
-            else if (footerButton(footer, "Choose your .iso", ButtonStyle::Primary, theme::icon::kOpenFile))
+            else if (mainButton(footer, "Choose your .iso"))
                 chooseIso();
-            // tools/rip_disc.py is Windows only (for now)
-            if (launcher::os::kWindows &&
-                footerButton(footer, "Copy from a DVD drive", ButtonStyle::Ghost, theme::icon::kDisc, !app.busy(), false))
-            {
-                app.drives = launcher::Json();
-                app.startRipList();
-                shell.showDrives = true;
-            }
-            if (footerButton(footer, "Search again", ButtonStyle::Ghost, theme::icon::kRefresh, true, false))
+            if (footer.left("Search again", ButtonStyle::Ghost))
             {
                 app.scanForDisc();
                 if (!app.disc.ok)
                     toast("No Miami Stories .iso in Downloads, Desktop, Documents or this folder.", theme::kWarn);
             }
+            // tools/rip_disc.py is Windows only (for now)
+            if (launcher::os::kWindows && footer.left("Copy from a DVD drive", ButtonStyle::Ghost, !app.busy()))
+            {
+                app.drives = launcher::Json();
+                app.startRipList();
+                shell.showDrives = true;
+            }
         }
 
-        float stepDisc(App &app, Rect body, Rect &footer, bool footerPass)
+        // the disc image, and where one can be dropped: the outline turns orange while a file is dragged over the window
+        void dropZone(App &app, Rect zone)
         {
-            if (footerPass)
-            {
-                discFooter(app, footer);
-                return 0;
-            }
-            float y = body.y;
-            y = header({body.x, y, body.w, 0}, "STEP 2 OF 4", theme::kAccent, "Your disc",
-                       "Your own copy of Miami Stories for the PS2 (USA, SLUS-21590) as a disc image. The game is "
-                       "recompiled from it and reads its files from it while you play.");
-
-            // the drop zone: it answers while a file is dragged over the window
             const bool ok = app.discChecked && app.disc.ok;
-            const Rect zone{body.x, y, body.w, px(132)};
             const ui::Interaction in = ui::interact(ui::id("#dropzone"), zone, true);
             ui::Widget &w = *in.w;
-            const bool over = platform::input.dragOver;
-            ui::animate(w.t, over ? 1.0f : 0.0f, 14);
-            const float glow = w.t;
-            const float breathe = over ? 0.5f + 0.5f * std::sin(float(ui::state.time) * 5.0f) : 0.0f;
-            if (over)
-                ui::keepAnimating();
-            const Rect box = zone.scaled(1.0f + 0.012f * glow);
-            if (glow > 0.01f)
-                shadow(box, withAlpha(theme::kAccent, 0.20f * glow + 0.08f * breathe), px(18), px(14));
-            const Color edge = ok && glow < 0.5f ? withAlpha(theme::kGood, 0.35f) : mix(theme::ink(0.10f + 0.06f * w.hover), theme::kAccent, glow);
-            rectEx(box, mix(theme::kWell, theme::kWellGlow, glow), mix(theme::kWellBottom, theme::kWellGlowBottom, glow), px(14), edge,
-                   px(1.5f) + px(0.5f) * glow);
-            const Color iconColor = glow > 0.5f ? theme::kAccent : ok ? theme::kGood : app.discChecked ? theme::kBad : theme::kDim;
-            const float iconCx = box.x + px(64), iconCy = box.cy();
-            circle(iconCx, iconCy, px(34), withAlpha(iconColor, 0.10f));
-            drawIcon(kFontIcons, px(30), iconCx, iconCy, iconColor, theme::icon::kDisc);
-            const float tx = box.x + px(120), tw = box.right() - tx - px(24);
-            if (glow > 0.5f)
-            {
-                ui::label(kFontSemibold, px(18), {tx, box.y, tw, box.h}, theme::kText, "Drop it to use it");
-            }
+            ui::animate(w.t, platform::input.dragOver ? 1.0f : 0.0f, 18);
+            rect(zone, theme::ink(0.03f + 0.03f * w.hover + 0.03f * w.t), px(theme::kRadius));
+            outline(zone, mix(theme::border(), theme::kAccent, std::max(w.t, w.focus)), w.t > 0.5f ? px(2) : ui::hairline(), px(theme::kRadius));
+            const Rect text = zone.inset(px(24), 0);
+            auto lines = [&](std::string_view title, std::string_view detail, Color color, float titleW) {
+                const float h = ui::paragraphHeight(kFontBody, px(theme::kTextBody), text.w, detail, 1.4f);
+                const float y = zone.cy() - (px(26) + h) * 0.5f;
+                ui::label(kFontSemibold, px(theme::kTextRow), {text.x, y, titleW, px(22)}, theme::kText, title);
+                ui::paragraph(kFontBody, px(theme::kTextBody), {text.x, y + px(26), text.w, 0}, color, detail, 1.4f);
+                return y;
+            };
+            if (w.t > 0.5f)
+                ui::label(kFontSemibold, px(theme::kTextRow), text, theme::kText, "Drop it to use it", ui::Align::Centre);
             else if (app.discChecked)
             {
                 const std::string &code = app.disc.code;
-                const char *tag = ok ? "VERIFIED" : code == "not_found" ? "NOT FOUND" : code == "not_iso" ? "NOT AN ISO" : "NOT SUPPORTED";
-                const float pw = ui::pillWidth(tag);
-                ui::label(kFontSemibold, px(16), {tx, box.y + px(30), tw - pw - px(12), px(24)}, theme::kText,
-                          launcher::pathText(app.iso.filename()));
-                ui::pill({box.right() - pw - px(22), box.y + px(31), pw, px(22)}, tag, ok ? theme::kGood : theme::kBad);
-                ui::label(kFontBody, px(theme::kSmall), {tx, box.y + px(56), tw, px(20)}, theme::kFaint,
-                          launcher::pathText(app.iso.parent_path()));
-                ui::paragraph(kFontBody, px(theme::kSmall), {tx, box.y + px(80), tw, 0}, ok ? theme::kDim : theme::kBad,
-                              app.disc.message + (ok && app.discFound ? "  -  found automatically" : ""));
+                const char *tag = ok ? "Verified" : code == "not_found" ? "Not found" : code == "not_iso" ? "Not an iso" : "Not supported";
+                const float size = px(theme::kTextCaps), tagW = ui::capsWidth(size, tag);
+                const std::string detail = launcher::pathText(app.iso.parent_path()) + "\n" + app.disc.message +
+                                           (ok && app.discFound ? " (found automatically)" : "");
+                const float y = lines(launcher::pathText(app.iso.filename()), detail, ok ? theme::kDim : theme::kBad, text.w - tagW - px(16));
+                ui::caps(size, {text.x, y, text.w, px(22)}, ok ? theme::kGood : theme::kBad, tag, ui::Align::Right);
             }
             else
-            {
-                ui::label(kFontSemibold, px(17), {tx, box.y + px(36), tw, px(26)}, theme::kText, "Drop your .iso onto this window");
-                ui::label(kFontBody, px(theme::kBody), {tx, box.y + px(66), tw, px(22)}, theme::kDim,
-                          launcher::os::kWindows ? "Or choose it, or copy it from a disc in a DVD drive." : "Or choose it.");
-            }
+                lines("Drop your .iso onto this window",
+                      launcher::os::kWindows ? "Or choose it, or copy it from a disc in a DVD drive." : "Or choose it.", theme::kDim, text.w);
             if (in.clicked)
                 chooseIso();
-            ui::tooltip(ui::id("#dropzone"), zone, "Choose a disc image");
-            y += zone.h + px(18);
-
-            if (shell.showDrives)
-            {
-                heading(body, y, "Copy from a DVD drive");
-                note(body, y, "Put the disc in a DVD drive of this PC. It is copied to an .iso (about 3.9 GB, a few minutes) and used from then on.");
-                if (app.busy() && app.task->kind == "rip_list")
-                    checking(body, y);
-                else if (!app.drives.size())
-                    note(body, y, "No DVD drive found on this PC.", theme::kWarn);
-                else
-                    for (size_t i = 0; i < app.drives.size(); ++i)
-                    {
-                        const launcher::Json &d = app.drives[i];
-                        const std::string drive = d["drive"].str();
-                        const std::string detail = d["ok"].boolean() ? d["message"].str() + "  (" + d["boot"].str() + ")" : d["message"].str();
-                        if (ui::choiceRow("drive" + drive, {body.x, y, body.w, px(54)}, drive, detail, shell.ripDrive == drive, d["ok"].boolean()))
-                            shell.ripDrive = drive;
-                        y += px(58);
-                    }
-                float bx = body.x;
-                const float w1 = ui::buttonWidth("Copy to an .iso...");
-                if (ui::button("Copy to an .iso...", {bx, y, w1, px(38)}, ButtonStyle::Secondary, 0, !shell.ripDrive.empty() && !app.busy()))
-                    chooseRipTarget();
-                bx += w1 + px(8);
-                const float w2 = ui::buttonWidth("Look again");
-                if (ui::button("Look again", {bx, y, w2, px(38)}, ButtonStyle::Ghost, 0, !app.busy()))
-                    app.startRipList();
-                bx += w2 + px(8);
-                if (ui::button("Close##drives", {bx, y, ui::buttonWidth("Close"), px(38)}, ButtonStyle::Ghost))
-                    shell.showDrives = false;
-                y += px(52);
-            }
-            return y;
         }
 
-        // one checked thing: a badge, its name, what was found
-        void checkRow(Rect body, float &y, std::string_view idLabel, ui::Status status, std::string_view name, std::string_view value)
+        float stepDisc(App &app, Rect r, ui::ButtonRow *footer)
         {
-            const float h = std::max(px(44), ui::paragraphHeight(kFontBody, px(theme::kBody), body.w - px(190), value, 1.4f) + px(20));
-            ui::statusBadge(ui::id(idLabel), body.x + px(14), y + px(22), px(11), status);
-            ui::label(kFontSemibold, px(theme::kBody), {body.x + px(40), y + px(11), px(140), px(22)}, theme::kText, name);
-            ui::paragraph(kFontBody, px(theme::kBody), {body.x + px(180), y + px(12), body.w - px(190), 0},
-                          status == ui::Status::Failed || status == ui::Status::Missing ? theme::kBad : theme::kDim, value, 1.4f);
-            y += h;
-            rect({body.x + px(40), y - 1, body.w - px(40), 1}, theme::ink(0.05f));
+            if (footer)
+            {
+                discFooter(app, *footer);
+                return 0;
+            }
+            float y = header(r, "Disc", "Your own copy of Miami Stories for the PS2 (USA, SLUS-21590) as a disc image. The game is "
+                                        "recompiled from it and reads its files from it while you play.");
+            y += px(6);
+            dropZone(app, {r.x, y, r.w, px(120)});
+            y += px(120) + px(20);
+            if (!shell.showDrives)
+                return y;
+
+            ui::row(r, y, "Copy from a DVD drive",
+                    "Put the disc in a DVD drive of this PC. It is copied to an .iso (about 3.9 GB, a few minutes) and used from then on.");
+            if (app.busy() && app.task->kind == "rip_list")
+                working(r, y, "Looking for drives");
+            else if (!app.drives.size())
+                ui::row(r, y, "No DVD drive found on this PC");
+            else
+                for (size_t i = 0; i < app.drives.size(); ++i)
+                {
+                    const launcher::Json &d = app.drives[i];
+                    const std::string drive = d["drive"].str();
+                    const std::string detail = d["ok"].boolean() ? d["message"].str() + "  (" + d["boot"].str() + ")" : d["message"].str();
+                    if (ui::choiceRow("drive" + drive, {r.x, y, r.w, px(60)}, drive, detail, shell.ripDrive == drive, d["ok"].boolean()))
+                        shell.ripDrive = drive;
+                    y += px(60);
+                }
+            y += px(16);
+            ui::ButtonRow buttons{{r.x, y, r.w, px(ui::kButtonHeight)}};
+            if (buttons.left("Copy to an .iso", ButtonStyle::Secondary, !shell.ripDrive.empty() && !app.busy()))
+                chooseRipTarget();
+            if (buttons.left("Look again", ButtonStyle::Ghost, !app.busy()))
+                app.startRipList();
+            if (buttons.left("Close##drives", ButtonStyle::Ghost))
+                shell.showDrives = false;
+            return y + px(ui::kButtonHeight);
         }
 
-        float stepTools(App &app, Rect body, Rect &footer, bool footerPass)
+        // one checked thing: its name, what was found, its state
+        void checkRow(Rect r, float &y, std::string_view idLabel, ui::Status status, std::string_view name, std::string_view value)
+        {
+            const bool bad = status == ui::Status::Failed;
+            const Rect c = ui::row(r, y, name, value, px(24), 0, bad ? theme::kBad : 0);
+            ui::statusMark(ui::id(idLabel), c.right() - px(9), c.cy(), px(8), status);
+        }
+
+        float stepTools(App &app, Rect r, ui::ButtonRow *footer)
         {
             const launcher::Json &d = app.doctor;
             const launcher::Json &c = d["compiler"], &cpu = d["cpu"], &dl = d["downloads"];
@@ -271,89 +238,69 @@ namespace screens
             const std::string code = c["code"].str();
             const bool ready = app.doctorDone && !app.doctorFailed();
             const bool needCompiler = ready && !c["ok"].boolean() && !cached;
-            if (footerPass)
+            if (footer)
             {
                 if (needCompiler)
                 {
                     const char *label = launcher::os::kMac        ? "Install the Command Line Tools"
                                         : !launcher::os::kWindows ? "Install packages"
-                                        : code == "no_clang"   ? "Add the Clang tools"
-                                        : code == "old_clang"  ? "Update Visual Studio"
-                                                               : "Install build tools";
-                    if (footerButton(footer, label, ButtonStyle::Primary, theme::icon::kDownload, !app.busy()))
+                                        : code == "no_clang"      ? "Add the Clang tools"
+                                        : code == "old_clang"     ? "Update Visual Studio"
+                                                                  : "Install build tools";
+                    if (mainButton(*footer, label, !app.busy()))
                         app.startInstallTools();
-                    if (!launcher::os::kWindows && !launcher::os::kMac)
-                    {
-                        // the same command in a terminal: where there is no password prompt for pkexec to show
-                        if (footerButton(footer, "Install in a terminal", ButtonStyle::Ghost, theme::icon::kCode, !app.busy(), false))
-                            launcher::openTerminal(c["command"].str());
-                    }
-                    else if (code != "no_clang" && code != "old_clang")
-                        ui::label(kFontBody, px(theme::kSmall), core::cutRight(footer, px(84)), theme::kFaint, "about 6 GB", ui::Align::Right);
                 }
-                else if (footerButton(footer, "Continue", ButtonStyle::Primary, theme::icon::kChevronRight, ready && !cpuUnsupported(app) && !cached))
-                    shell.pinnedStep = -1;
-                if (footerButton(footer, app.doctorRunning ? "Checking..." : "Check again", ButtonStyle::Ghost, theme::icon::kRefresh, !app.doctorRunning, false))
+                else if (mainButton(*footer, "Continue", ready && !cpuUnsupported(app) && !cached))
+                    openPage(Page::Game, 0);
+                if (footer->left(app.doctorRunning ? "Checking" : "Check again", ButtonStyle::Ghost, !app.doctorRunning))
                     app.refresh();
+                // the same command in a terminal: where there is no password prompt for pkexec to show
+                if (needCompiler && !launcher::os::kWindows && !launcher::os::kMac &&
+                    footer->left("Install in a terminal", ButtonStyle::Ghost, !app.busy()))
+                    launcher::openTerminal(c["command"].str());
                 return 0;
             }
-            float y = body.y;
-            y = header({body.x, y, body.w, 0}, "STEP 3 OF 4", theme::kAccent, "Build tools",
-                       launcher::os::kWindows && c["toolchain"].str() == "msvc"
-                           ? "The game is compiled on your PC with Microsoft's free C++ tools and clang. Nothing of the game "
-                             "is downloaded - only the compiler."
-                       : launcher::os::kWindows
-                           ? "The game is compiled on your PC with clang (llvm-mingw), which the first build downloads by "
-                             "itself. Nothing of the game is downloaded - only the compiler."
-                       : launcher::os::kMac
-                           ? "The game is compiled on your Mac with Apple's clang, from the free Command Line Tools. Nothing "
-                             "of the game is downloaded - only the open-source libraries it builds with."
-                           : "The game is compiled on your PC with clang and your distribution's packages. Nothing of the "
-                             "game is downloaded - only the compiler and libraries.");
-            if (!app.doctorDone)
-            {
-                checking(body, y);
+            float y = header(r, "Build tools",
+                             launcher::os::kWindows && c["toolchain"].str() == "msvc"
+                                 ? "The game is compiled on your PC with Microsoft's free C++ tools and clang (about 6 GB). Nothing of "
+                                   "the game is downloaded - only the compiler."
+                             : launcher::os::kWindows
+                                 ? "The game is compiled on your PC with clang (llvm-mingw), which the first build downloads by "
+                                   "itself. Nothing of the game is downloaded - only the compiler."
+                             : launcher::os::kMac
+                                 ? "The game is compiled on your Mac with Apple's clang, from the free Command Line Tools. Nothing "
+                                   "of the game is downloaded - only the open-source libraries it builds with."
+                                 : "The game is compiled on your PC with clang and your distribution's packages. Nothing of the "
+                                   "game is downloaded - only the compiler and libraries.");
+            if (!checked(app, r, y))
                 return y;
-            }
-            if (app.doctorFailed())
-            {
-                checkFailed(app, body, y);
-                return y;
-            }
             if (cpuUnsupported(app) && !cached)
-                callout(body, y, theme::kBad, launcher::errorHelp("cpu_unsupported").title,
-                        cpu["message"].str() + ". " + launcher::errorHelp("cpu_unsupported").fix);
-            if (needCompiler && launcher::os::kWindows)
-                callout(body, y, theme::kWarn, launcher::errorHelp(code).title,
-                        c["message"].str() + ". The launcher can run Microsoft's installer with the right options ticked; "
-                        "Windows asks for permission first, and the installer shows its own progress.");
-            else if (needCompiler && launcher::os::kMac)
-                callout(body, y, theme::kWarn, launcher::errorHelp(code).title,
-                        c["message"].str() + ". macOS opens Apple's installer for them (about 1 GB); when it has "
-                        "finished, choose Check again.");
-            else if (needCompiler)
-                callout(body, y, theme::kWarn, launcher::errorHelp(code).title,
-                        c["message"].str() + ". The launcher installs them with your distribution's package manager and "
-                        "asks for your password first. The command: " + c["command"].str());
+                warn(r, y, theme::kBad, launcher::errorHelp("cpu_unsupported").title,
+                     cpu["message"].str() + ". " + launcher::errorHelp("cpu_unsupported").fix);
+            if (needCompiler)
+                warn(r, y, theme::kWarn, launcher::errorHelp(code).title,
+                     c["message"].str() +
+                         (launcher::os::kWindows ? ". The launcher can run Microsoft's installer with the right options ticked; Windows "
+                                                   "asks for permission first, and the installer shows its own progress."
+                          : launcher::os::kMac   ? ". macOS opens Apple's installer for them (about 1 GB); when it has finished, choose "
+                                                   "Check again."
+                                                 : ". The launcher installs them with your distribution's package manager and asks for "
+                                                   "your password first. The command: " + c["command"].str()));
             auto status = [&](bool good, bool bad) {
-                return cached ? (good ? ui::Status::Good : ui::Status::Checking) : good ? ui::Status::Good : bad ? ui::Status::Failed : ui::Status::Warning;
+                return good ? ui::Status::Good : cached ? ui::Status::Checking : bad ? ui::Status::Failed : ui::Status::Warning;
             };
             if (cpu.isObject())
-                checkRow(body, y, "#cpu", status(cpu["ok"].boolean(), true), "Processor", cpu["message"].str());
-            checkRow(body, y, "#compiler", app.busy() && app.task->kind == "tools" ? ui::Status::Running : status(c["ok"].boolean(), true),
+                checkRow(r, y, "#cpu", status(cpu["ok"].boolean(), true), "Processor", cpu["message"].str());
+            checkRow(r, y, "#compiler", app.busy() && app.task->kind == "tools" ? ui::Status::Running : status(c["ok"].boolean(), true),
                      "Compiler", c["ok"].boolean() ? c["message"].str() : "Missing");
-            checkRow(body, y, "#libraries", status(dl["ok"].boolean(), true), "Libraries",
+            checkRow(r, y, "#libraries", status(dl["ok"].boolean(), true), "Libraries",
                      dl["bundled"].boolean() ? "Bundled with this release" : dl["message"].str());
-            checkRow(body, y, "#python", ui::Status::Good, "Python",
+            if (!dl["ok"].boolean() && !cached && launcher::os::kWindows && // Linux: git is one of the packages
+                ui::button("Get Git", ui::row(r, y, "Git", "It fetches the libraries", ui::buttonWidth("Get Git"), px(ui::kButtonHeight))))
+                launcher::openUrl("https://git-scm.com/download/win");
+            checkRow(r, y, "#python", ui::Status::Good, "Python",
                      d["python"]["version"].str() + (d["python"]["bundled"].boolean() ? "  (bundled)" : "  (" + app.pythonText + ")"));
-            checkRow(body, y, "#memory", status(d["memory"]["ok"].boolean(), false), "Memory", d["memory"]["message"].str());
-            y += px(12);
-            if (!dl["ok"].boolean() && !cached && launcher::os::kWindows) // Linux: git is one of the packages
-            {
-                if (ui::button("Get Git", {body.x, y, ui::buttonWidth("Get Git", theme::icon::kOpen), px(38)}, ButtonStyle::Secondary, theme::icon::kOpen))
-                    launcher::openUrl("https://git-scm.com/download/win");
-                y += px(50);
-            }
+            checkRow(r, y, "#memory", status(d["memory"]["ok"].boolean(), false), "Memory", d["memory"]["message"].str());
             return y;
         }
 
@@ -366,50 +313,38 @@ namespace screens
             return "Optimised (ThinLTO). What most players want.";
         }
 
-        float stepGame(App &app, Rect body, Rect &footer, bool footerPass)
+        float stepGame(App &app, Rect r, ui::ButtonRow *footer)
         {
             const launcher::Json &b = app.doctor["build"];
             const bool built = b["built"].boolean(), current = b["current"].boolean();
-            if (footerPass)
+            if (footer)
             {
-                const char *label = current ? "Build again" : built ? "Update the build" : "Build the game";
-                if (footerButton(footer, label, ButtonStyle::Primary, theme::icon::kRepair,
-                                 !app.busy() && app.disc.ok && app.doctorDone && !app.doctorCached && !app.doctorFailed()))
+                const bool can = !app.busy() && app.disc.ok && app.doctorDone && !app.doctorCached && !app.doctorFailed();
+                // built and current: building again is there, but not the thing to do
+                if (current ? footer->right("Build again", ButtonStyle::Secondary, can)
+                            : mainButton(*footer, built ? "Update the build" : "Build the game", can))
                     app.startBuild();
-                if (footerButton(footer, app.doctorRunning ? "Checking..." : "Check again", ButtonStyle::Ghost, theme::icon::kRefresh, !app.doctorRunning, false))
+                if (footer->left(app.doctorRunning ? "Checking" : "Check again", ButtonStyle::Ghost, !app.doctorRunning))
                     app.refresh();
                 return 0;
             }
-            float y = body.y;
-            y = header({body.x, y, body.w, 0}, "STEP 4 OF 4", theme::kAccent, "Build the game",
-                       std::string("Recompiled from your disc and compiled into ") + launcher::os::kGameExe + ", on this PC.");
-            if (!app.doctorDone)
-            {
-                checking(body, y);
+            float y = header(r, "Build", std::string("Recompiled from your disc and compiled into ") + launcher::os::kGameExe + ", on this PC.");
+            if (!checked(app, r, y))
                 return y;
-            }
-            if (app.doctorFailed())
-            {
-                checkFailed(app, body, y);
-                return y;
-            }
-            const char *tag = current ? "UP TO DATE" : built ? "NEEDS AN UPDATE" : "NOT BUILT YET";
-            ui::pill({body.x, y, ui::pillWidth(tag), px(22)}, tag, current ? theme::kGood : built ? theme::kWarn : theme::kDim);
-            y += px(34);
             if (current)
-                note(body, y, "Built from this version (" + buildSummary(app) + "). Press Play.", theme::kText);
+                checkRow(r, y, "#built", ui::Status::Good, "Up to date", buildSummary(app));
             else if (built)
             {
+                std::string why;
                 for (size_t i = 0; i < b["reasons"].size(); ++i)
-                    note(body, y, "\xE2\x80\xA2  " + b["reasons"][i].str());
-                note(body, y, "Updating takes minutes: only what changed is compiled again.", theme::kText);
+                    why += b["reasons"][i].str() + "\n";
+                checkRow(r, y, "#built", gameStatus(app), "Needs an update", why + "Updating takes minutes: only what changed is compiled again.");
             }
             else
-                note(body, y, "The first build takes 10 to 60 minutes depending on the PC, once. The PC stays usable meanwhile, and "
-                              "if it stops, building again continues where it stopped.", theme::kText);
-            y += px(14);
+                checkRow(r, y, "#built", gameStatus(app), "Not built yet",
+                         "The first build takes 10 to 60 minutes depending on the PC, once. The PC stays usable meanwhile, and if it "
+                         "stops, building again continues where it stopped.");
 
-            heading(body, y, "Build type");
             static const char *opts[] = {"lto", "none", "pgo"};
             std::string opt = app.settings.opt;
             if (opt.empty())
@@ -418,238 +353,25 @@ namespace screens
                 opt = had.rfind("none", 0) == 0 ? "none" : had.rfind("pgo", 0) == 0 ? "pgo" : "lto";
             }
             int selected = opt == "none" ? 1 : opt == "pgo" ? 2 : 0;
-            if (ui::segmented("#opt", {body.x, y, std::min(body.w, px(460)), px(40)}, {"Standard", "Quick to build", "Fastest game"}, selected, !app.busy()))
+            if (ui::dropdown("#opt", ui::row(r, y, "Build type", optNote(opts[selected]), px(210), px(40)),
+                             {"Standard", "Quick to build", "Fastest game"}, selected, !app.busy()))
             {
                 app.settings.opt = opts[selected];
                 app.saveSettings();
             }
-            y += px(50);
-            note(body, y, optNote(opts[selected]), theme::kFaint);
-            y += px(10);
-            note(body, y, "The game's own settings - graphics, widescreen, controls, sound - are in the game: press F2 while playing.", theme::kFaint);
             return y;
         }
-
-        void drawStep(App &app, int step, Rect card)
-        {
-            const Rect inner = card.inset(px(36), 0);
-            Rect body = inner;
-            core::cutTop(body, px(30));
-            const Rect footer = core::cutBottom(body, px(72));
-            rect({card.x, footer.y, card.w, 1}, theme::ink(0.05f));
-            const ui::Id scrollId = ui::id("#setup-scroll", step);
-            using StepFn = float (*)(App &, Rect, Rect &, bool);
-            const StepFn fn = step == kStepFolder ? stepFolder : step == kStepDisc ? stepDisc : step == kStepTools ? stepTools : stepGame;
-            ui::beginScroll(scrollId, {card.x, body.y, card.w, body.h - px(6)});
-            Rect unused = footer;
-            const float bottom = fn(app, body, unused, false);
-            ui::endScroll(scrollId, bottom + px(16));
-            // the step's state, in the card's top right corner (it stays put while the card scrolls)
-            ui::statusBadge(ui::id("#stepbadge", step), card.right() - px(40), card.y + px(40), px(15), stepStatus(app, step), step + 1);
-            Rect row = footer.inset(0, px(14));
-            fn(app, body, row, true);
-            // everything ready and Setup opened from Home: a way back, beside the step's own buttons
-            if (shell.setupOpen && !setupNeeded(app) && footerButton(row, "Close##setup", ButtonStyle::Secondary))
-            {
-                shell.setupOpen = false;
-                shell.pinnedStep = -1;
-            }
-        }
-
-        // The rail: the four steps' titles (Pricedown when the player has it) on a line that fills in green as they
-        // are done, and a solid box behind the step shown, as in Vice City's menus: each step has a box of its own
-        // shape (four corners set off its text a little, each differently), and moving to another step carries the
-        // box there while its corners travel from the old shape into the new one. The step's state is a badge on its
-        // card, not here.
-        void drawRail(App &app, Rect r, int shown)
-        {
-            const int n = kStepCount;
-            const float x0 = r.x + px(40), x1 = r.right() - px(40);
-            const float gap = (x1 - x0) / float(n - 1);
-            const bool brand = fontFound(kFontBrand);
-            const Font titleFont = brand ? kFontBrand : kFontSemibold;
-            const float titleSize = brand ? px(23) : px(15.5f), lineSize = px(12);
-            const float titleY = r.y + px(6), lineY = r.y + px(34);
-            const float titleMid = titleY + px(13);
-
-            // done steps fill the line in green, on a spring
-            int done = 0;
-            while (done < n && stepStatus(app, done) == ui::Status::Good)
-                ++done;
-            ui::Widget &w = ui::widget(ui::id("#rail"));
-            if (w.fresh)
-                w.spring.snap(float(std::max(done - 1, 0)));
-            ui::spring(w.spring, float(std::max(done - 1, 0)), 120, 0.9f);
-
-            // each step's box: around its title and line, then its corners pushed in or out (logical units:
-            // x, y of top-left, top-right, bottom-right, bottom-left; + is right / down)
-            static const float kShapes[kStepCount][8] = {
-                {-6, 3, 8, -4, 4, 5, -9, -2},
-                {7, -5, -5, 3, 9, -3, -3, 6},
-                {-8, -3, 5, 6, -4, -4, 8, 3},
-                {4, 5, -9, -2, 6, 4, -5, -5},
-            };
-            std::string lines[kStepCount];
-            Rect boxes[kStepCount];
-            float textW[kStepCount];
-            float shapes[kStepCount][8];
-            for (int i = 0; i < n; ++i)
-            {
-                lines[i] = stepLine(app, i);
-                textW[i] = std::max(measure(titleFont, titleSize, stepName(i)), measure(kFontBody, lineSize, lines[i]));
-                const float bw = std::min(textW[i] + px(44), gap * 0.9f);
-                boxes[i] = {x0 + gap * float(i) - bw * 0.5f, r.y - px(6), bw, px(66)};
-                const Rect &b = boxes[i];
-                const float corners[8] = {b.x, b.y, b.right(), b.y, b.right(), b.bottom(), b.x, b.bottom()};
-                for (int k = 0; k < 8; ++k)
-                    shapes[i][k] = corners[k] + px(kShapes[i][k]);
-            }
-
-            // the line, in pieces between the steps' text, at the titles' height
-            const float lineH = px(2);
-            const float fillTo = x0 + gap * w.spring.value;
-            for (int i = 0; i + 1 < n; ++i)
-            {
-                const float a = x0 + gap * float(i) + textW[i] * 0.5f + px(18);
-                const float b = x0 + gap * float(i + 1) - textW[i + 1] * 0.5f - px(18);
-                if (b <= a)
-                    continue;
-                rect({a, titleMid - lineH * 0.5f, b - a, lineH}, theme::ink(0.08f), lineH * 0.5f);
-                if (done > 0 && fillTo > a)
-                    gradient({a, titleMid - lineH * 0.5f, std::min(b, fillTo) - a, lineH}, theme::kGood,
-                             mix(theme::kGood, rgb(0xFFFFFF), 0.2f), lineH * 0.5f, Gradient::Horizontal);
-            }
-
-            // the box: where it is along the rail (a spring, no overshoot past a step), its corners blended between
-            // the shapes of the two steps it is between
-            ui::Widget &box = ui::widget(ui::id("#railbox"));
-            const int target = std::clamp(shown, 0, n - 1);
-            if (box.fresh)
-                box.spring.snap(float(target));
-            ui::spring(box.spring, float(target), 600, 1.0f); // there in about a quarter of a second
-            const float pos = std::clamp(box.spring.value, 0.0f, float(n - 1));
-            const int from = std::min(int(pos), n - 2);
-            const float t = pos - float(from);
-            float corners[8];
-            for (int k = 0; k < 8; ++k)
-                corners[k] = core::lerp(shapes[from][k], shapes[from + 1][k], t);
-            quad(corners, theme::kAccent);
-            const float boxCx = (corners[0] + corners[2] + corners[4] + corners[6]) * 0.25f;
-
-            for (int i = 0; i < n; ++i)
-            {
-                const float cx = x0 + gap * float(i);
-                // the step's own box is where it takes clicks: nothing beside the rail is covered
-                const Rect hit = boxes[i];
-                const ui::Interaction in = ui::interact(ui::id("#railstep", i), hit, true);
-                if (in.clicked)
-                {
-                    shell.pinnedStep = i;
-                    if (i == kStepFolder)
-                        shell.folderSeen = true;
-                }
-                // how far inside the moving box this step is: on the box its text turns white
-                const float inside = core::clamp01(1.0f - std::fabs(boxCx - cx) / (gap * 0.5f));
-                if (i != target && in.w->hover > 0.01f)
-                    quad(shapes[i], theme::ink(0.05f * in.w->hover * (1 - inside)));
-                const ui::Status status = stepStatus(app, i);
-                const Color titleColor = mix(mix(theme::kDim, theme::kText, in.w->hover), theme::kOnAccent, inside);
-                ui::label(titleFont, titleSize, {cx - gap * 0.5f, titleY, gap, px(26)}, titleColor, stepName(i), ui::Align::Centre);
-                const Color lineColor = mix(status == ui::Status::Warning ? theme::kWarn : theme::kFaint, withAlpha(theme::kOnAccent, 0.88f), inside);
-                ui::label(kFontBody, lineSize, {cx - gap * 0.5f, lineY, gap, px(18)}, lineColor, lines[i], ui::Align::Centre);
-                if (in.w->focus > 0.01f)
-                    outline(hit.inset(-px(4)), withAlpha(theme::kText, in.w->focus), px(2), px(6));
-            }
-        }
     }
 
-    void drawFolderBody(Rect body, float &y)
-    {
-        App &app = *shell.app;
-        const bool locked = app.busy() || app.gameRunning;
-        // the build folder: the launcher knows it without the check
-        {
-            const bool custom = app.buildCustom();
-            const char *tag = custom ? "CHOSEN" : "DEFAULT";
-            ui::label(kFontSemibold, px(15.5f), {body.x, y, body.w, px(24)}, theme::kText, "Build folder");
-            ui::pill({body.right() - ui::pillWidth(tag), y + px(1), ui::pillWidth(tag), px(22)}, tag, custom ? theme::kAccent : theme::kFaint);
-            y += px(28);
-            note(body, y, "The built game, its settings and logs: about 1 to 3 GB.", theme::kFaint);
-            y += row({body.x, y, body.w, 0}, "Location", launcher::pathText(app.build));
-            if (app.doctor.isObject())
-                y += row({body.x, y, body.w, 0}, "Free space",
-                         gigabytes(app.doctor["folder"]["free_bytes"].num()) + " on that drive  (a build needs about " +
-                             gigabytes(app.doctor["folder"]["need_bytes"].num()) + ")");
-            y += px(6);
-            float bx = body.x;
-            const float w1 = ui::buttonWidth("Choose another folder", theme::icon::kFolder);
-            if (ui::button("Choose another folder", {bx, y, w1, px(38)}, ButtonStyle::Secondary, theme::icon::kFolder, !locked))
-                chooseBuildDir(app.build.parent_path());
-            bx += w1 + px(8);
-            if (custom)
-            {
-                const float w2 = ui::buttonWidth("Use the default");
-                if (ui::button("Use the default", {bx, y, w2, px(38)}, ButtonStyle::Ghost, 0, !locked))
-                {
-                    app.startBuildDirCheck(app.root / "build");
-                    shell.awaitingBuildDir = true;
-                }
-                bx += w2 + px(8);
-            }
-            if (ui::button("Open##build", {bx, y, ui::buttonWidth("Open"), px(38)}, ButtonStyle::Ghost))
-                launcher::openFolder(app.build);
-            y += px(48);
-            if (app.gameRunning)
-                note(body, y, "Quit the game to change it.", theme::kWarn);
-        }
-        y += px(14);
-        {
-            ui::label(kFontSemibold, px(15.5f), {body.x, y, body.w, px(24)}, theme::kText, "Source folder");
-            y += px(28);
-            note(body, y, "The launcher, its scripts and the recompiled code (0.2 GB). Move it by moving the whole folder.", theme::kFaint);
-            y += row({body.x, y, body.w, 0}, "Location", launcher::pathText(app.root));
-            if (app.doctor.isObject())
-            {
-                const launcher::Json &m = app.doctor["memory"];
-                y += row({body.x, y, body.w, 0}, "PC memory", m["message"].str(), m["ok"].boolean() ? theme::kText : theme::kWarn);
-            }
-            y += px(6);
-            const char *openLabel = launcher::os::kWindows ? "Open in Explorer" : launcher::os::kMac ? "Show in Finder" : "Open the folder";
-            if (ui::button(openLabel, {body.x, y, ui::buttonWidth(openLabel, theme::icon::kOpen), px(38)}, ButtonStyle::Ghost, theme::icon::kOpen))
-                launcher::openFolder(app.root);
-            y += px(52);
-        }
-        if (!app.doctorDone || app.doctorCached)
-        {
-            if (!app.doctorDone)
-                checking(body, y);
-            return;
-        }
-        if (app.doctorFailed())
-        {
-            checkFailed(app, body, y);
-            return;
-        }
-        const launcher::Json &f = app.doctor["folder"];
-        for (size_t i = 0; i < f["warnings"].size(); ++i)
-            callout(body, y, theme::kWarn, "Worth fixing", f["warnings"][i]["message"].str());
-    }
-
-    void drawSetup(Rect r)
+    void drawSetup(Rect body)
     {
         App &app = *shell.app;
         const bool firstFrame = g_lastFrame + 1 < ui::state.frame;
         g_lastFrame = ui::state.frame;
 
-        // which step: the one picked on the rail, else the first that isn't done (after a moment on one just done)
+        // which step: the one picked in the sidebar, else the first that isn't done (after a moment on one just done)
         int target = shell.pinnedStep >= 0 ? shell.pinnedStep : autoStep(app);
-        if (firstFrame)
-        {
-            shell.step = target;
-            shell.previousStep = -1;
-            shell.stepGoodSince = -1;
-        }
-        if (target != shell.step && shell.pinnedStep < 0 && stepStatus(app, shell.step) == ui::Status::Good)
+        if (!firstFrame && target != shell.step && shell.pinnedStep < 0 && stepStatus(app, shell.step) == ui::Status::Good)
         {
             if (shell.stepGoodSince < 0)
                 shell.stepGoodSince = ui::state.time;
@@ -659,53 +381,30 @@ namespace screens
                 ui::keepAnimating();
             }
         }
+        else
+            shell.stepGoodSince = -1;
         if (target != shell.step)
         {
-            g_direction = target > shell.step ? 1 : -1;
-            shell.previousStep = shell.step;
             shell.step = target;
-            shell.stepSince = ui::state.time;
             shell.stepGoodSince = -1;
             shell.showDrives = false;
+            ui::keepAnimating(); // the sidebar follows next frame
         }
 
-        const double since = shell.mode == Mode::Setup ? shell.modeSince : ui::state.time;
-        Rect area = r.inset(px(40), 0);
-        core::cutTop(area, px(26));
-        core::cutBottom(area, px(28));
-        const float width = std::min(area.w, px(800));
-        area = {area.cx() - width * 0.5f, area.y, width, area.h};
+        using StepFn = float (*)(App &, Rect, ui::ButtonRow *);
+        static const StepFn steps[kStepCount] = {stepFolder, stepDisc, stepTools, stepGame};
+        const StepFn fn = steps[shell.step];
+        const Rect footer = core::cutBottom(body, px(kFooter));
+        rect({footer.x, footer.y, footer.w, ui::hairline()}, theme::divider());
 
-        pushReveal(since, 0, 10);
-        drawRail(app, core::cutTop(area, px(64)), shell.step);
-        popReveal();
-        core::cutTop(area, px(14));
-
-        // the card; the step inside slides in from the side it comes from
-        pushReveal(since, 2, 18);
-        ui::card(area);
-        render::pushClip(area);
-        const float t = ui::state.motion > 0 ? float((ui::state.time - shell.stepSince) / 0.42) : 1.0f;
-        if (t < 1 && shell.previousStep >= 0 && shell.previousStep != shell.step)
-        {
-            const float e = core::easeOutCubic(t);
-            ui::keepAnimating();
-            ui::pushDisabled();
-            render::pushOpacity(1 - core::clamp01(t * 2.2f));
-            render::pushOffset(-g_direction * e * px(60), 0);
-            drawStep(app, shell.previousStep, area);
-            render::popOffset();
-            render::popOpacity();
-            ui::popDisabled();
-            render::pushOpacity(core::clamp01((t - 0.15f) / 0.6f));
-            render::pushOffset(g_direction * (1 - e) * px(60), 0);
-            drawStep(app, shell.step, area);
-            render::popOffset();
-            render::popOpacity();
-        }
-        else
-            drawStep(app, shell.step, area);
-        render::popClip();
-        popReveal();
+        const Rect content = column(body).offset(0, px(22));
+        const ui::Id scroll = ui::id("#setup", shell.step);
+        ui::pushId(shell.step);
+        ui::beginScroll(scroll, body);
+        const float bottom = fn(app, content, nullptr);
+        ui::endScroll(scroll, bottom + px(24));
+        ui::ButtonRow buttons{{content.x, footer.y, content.w, footer.h}};
+        fn(app, {}, &buttons);
+        ui::popId();
     }
 }

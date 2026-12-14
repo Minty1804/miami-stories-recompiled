@@ -24,12 +24,11 @@ set(VCS_LAUNCHER_COMMON
     ui/ui.cpp
     ui/widgets.cpp
     screens/screens.cpp
-    screens/backdrop.cpp
-    screens/titlebar.cpp
+    screens/frame.cpp
     screens/setup.cpp
     screens/home.cpp
     screens/task.cpp
-    screens/sheets.cpp
+    screens/pages.cpp
     screens/overlays.cpp
     screens/gallery.cpp
     model/tasks.cpp
