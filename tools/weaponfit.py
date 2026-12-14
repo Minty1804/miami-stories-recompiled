@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Where VCS holds each weapon, against VC (FORK.md T11, game-internals.md 9g): VC's original weapon models fitted onto
+"""Where VCS holds each weapon, against VC (FORK.md T11, docs/MODS.md): VC's original weapon models fitted onto
 VCS's, one rigid transform per weapon - the table tools/dff2mdl.py WEAPON_PLACES and src/mods/rwconv.cpp kWeaponPlaces
 carry.
 

@@ -248,7 +248,7 @@ def mat_apply(m, v, translate=True):
     return tuple(v[0] * r[j] + v[1] * r[3 + j] + v[2] * r[6 + j] + (p[j] if translate else 0.0) for j in range(3))
 
 
-# Where VCS holds each weapon against VC (tools/weaponfit.py, game-internals.md 9g): VCS's weapon models are mostly VC's,
+# Where VCS holds each weapon against VC (tools/weaponfit.py, docs/MODS.md): VCS's weapon models are mostly VC's,
 # each moved ~5-8 cm along the barrel and turned 2-30 degrees in the hand (VCS's animations hold them there). A VC weapon
 # mod sits where VC's own does: its parts go through the weapon's matrix (RW's row vectors) to sit where VCS's does.
 WEAPON_PLACES = {

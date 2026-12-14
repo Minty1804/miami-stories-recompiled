@@ -207,7 +207,7 @@ python tools/carmod_check.py                 # a VC car mod's Comet as the ADMIR
   rig's `campose` free-camera pose) for cars, a bike, boats and helicopters.
 - **Not yet**: VC's wheels (`wheels.dff`, resident in VCS); VC extras where VCS has no extra element of that name;
   memory - a VC car with its textures is 4-5x a VCS car, and VCS streams into a fixed 5.4 MB heap (game-internals.md
-  9e): loading many different VC cars at once can exhaust it. This fork's Streaming memory (up to 30 MB, FORK_IMPORTS
+  9d): loading many different VC cars at once can exhaust it. This fork's Streaming memory (up to 30 MB, FORK_IMPORTS
   row 14) gives it more room.
 
 ### PC VC weapons in VCS (T11, 2026-11-03)
@@ -218,7 +218,7 @@ while the game loads like a car. VC's names VCS has under its own map to VCS's: 
 `buddyshot`). The mod loader takes a `.dff` whose VCS model
 is a vehicle (model type 6) or a weapon (type 4); other models' (objects') files are named in the log and left out.
 
-- **The model**: a weapon's resource is one element (object type 1 at 0x20, its node unnamed: game-internals.md 9g),
+- **The model**: a weapon's resource is one element (object type 1 at 0x20, its node unnamed),
   so every VC atomic goes into it - no paint lists, no extras - **moved from VC's place in the hand to VCS's**: VCS
   holds each weapon a few centimetres further along the barrel and turned (melee weapons up to 30 degrees), so a VC
   weapon as it comes sat in Vic's palm. Each weapon's transform (`dff2mdl.WEAPON_PLACES`, `kWeaponPlaces` in

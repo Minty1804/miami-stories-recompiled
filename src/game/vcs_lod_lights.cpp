@@ -46,7 +46,7 @@ namespace vcs::lodlights
 {
     namespace
     {
-        constexpr uint32_t kClockHours = 0x004CD148u; // CClock: hours, minutes (bytes; game-internals.md 20)
+        constexpr uint32_t kClockHours = 0x004CD148u; // CClock: hours, minutes (bytes; game-internals.md 12)
         constexpr uint32_t kCurrArea = 0x00489F7Cu;   // CGame::currArea: 0 (and 4) outdoors - the far clip's own test
         constexpr uint32_t kTimeMs = 0x004CD104u;     // CTimer::m_snTimeInMilliseconds (stands still while paused)
         // The world is drawn relative to an origin (VU1 qwords 16-19 and the object matrices; qword 32 is the camera

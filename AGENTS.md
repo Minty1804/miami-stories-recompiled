@@ -5,7 +5,7 @@ detailed knowledge lives in `docs/`:
 
 | Doc | What's in it |
 |---|---|
-| [docs/game-internals.md](docs/game-internals.md) | Everything known about how the game works inside: code map, boot, camera, renderer, VU1 pipeline, 2D, streaming, sound, memory card - with addresses and how each fact was found |
+| [docs/game-internals.md](docs/game-internals.md) | Everything known about how the game works inside: the disc, code map, boot, camera, renderer, VU1 pipeline, 2D, streaming, sound, memory card - with addresses and how each fact was found |
 | [docs/PROGRESS.md](docs/PROGRESS.md) | What works, the open bugs, what is not done and not checked |
 | [docs/SWITCHES.md](docs/SWITCHES.md) | Every debug switch (`PS2X_*`, `VCS_*`) and test command, by subject |
 | [docs/DECISIONS.md](docs/DECISIONS.md) | Why things are the way they are; the user's decisions |
@@ -13,14 +13,13 @@ detailed knowledge lives in `docs/`:
 | [docs/NATIVE_RENDERER.md](docs/NATIVE_RENDERER.md) | The D3D11 renderer: layers, stages, HLE method |
 | [docs/SETTINGS_MENU_WIDESCREEN.md](docs/SETTINGS_MENU_WIDESCREEN.md) | Settings registry, the F2 menu (pages, behaviour, look), Hor+ widescreen |
 | [docs/PERFORMANCE.md](docs/PERFORMANCE.md) | Frame rate well past 100 fps everywhere: how it is measured, what was done (numbers), what is next |
-| [docs/DISC.md](docs/DISC.md), [docs/CONTROLS.md](docs/CONTROLS.md) | Disc layout; keyboard / gamepad mapping |
+| [docs/CONTROLS.md](docs/CONTROLS.md) | Keyboard / gamepad mapping |
 | [docs/TRAINER.md](docs/TRAINER.md) | The trainer (F5): what it does, how (the game's script commands), its check |
 | [docs/LINUX.md](docs/LINUX.md) | The Linux build: packages, flags, the Vulkan backend, what differs from Windows, the work list |
 | [docs/MACOS.md](docs/MACOS.md) | The macOS build (Apple Silicon): Apple's tools only, the Metal backend, sse2neon, what differs, the work list |
 | [docs/LAUNCHER.md](docs/LAUNCHER.md) | The launcher and releases: what a release holds, the player's flow, the tools behind each button, the `@vcs` events, what was checked |
 | [docs/FORK.md](docs/FORK.md) | Every feature and change, its setting and default (the README has the short list) |
 | [docs/FORK_IMPORTS.md](docs/FORK_IMPORTS.md) | This fork: what other forks have, what was taken from them (done / open / later), with their authors |
-| [docs/mods/](docs/mods) | This fork: the GPS route and the quick save in detail (the game's structures they use, what was checked) |
 | [docs/MODS.md](docs/MODS.md) | This fork: the mod loader (`modloader/`, modloader.ini), game files from mods, PC car and weapon mods converted (willzmkv's) |
 
 **When you learn something about the game, write it into docs/game-internals.md in the same change.**

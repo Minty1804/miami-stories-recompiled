@@ -1,7 +1,7 @@
 // [Minty1804 fork] The detailed city further (World > Detailed city distance; docs/game-internals.md 6t,
 // DECISIONS.md 2026-11-19 "Detailed city further"): the detailed city drawn further than the game's own window,
 // through the game's own world draw. By willzmkv (dejot), from their fork's HD world (`hd-world-merge`,
-// src/game/vcs_world_hd.cpp, their game-internals 9j), fitted to this tree.
+// src/game/vcs_world_hd.cpp, docs/game-internals.md 6t), fitted to this tree.
 //
 // What the game does (read from FUN_0023C188 / FUN_0023C820 / FUN_0023D740 / FUN_0023CED0 / FUN_0023E748 /
 // FUN_00240ED8): the level keeps three cell slots (level + 0x248 current, + 0x250 previous / next, + 0x258 loading) and
@@ -347,7 +347,7 @@ namespace vcs::world_hd
         constexpr uint32_t kLodWalkReturn = 0x00240030u;      // its walk of the low-detail buckets 0-2 (VCS_HD_GLOW)
         enum : uint8_t { kNoFade, kFadeIn, kFadeOut, kGlow };
         // Night lights of the low-detail city (VCS_HD_GLOW=1, experimental): a building's low-detail model carries its
-        // night lights brighter than its detailed one (willzmkv's game-internals 9j, "Lit low-detail models"). At night a
+        // night lights brighter than its detailed one (willzmkv's finding). At night a
         // low-detail sector the detail replaces is drawn anyway, through the translucent list with alpha kGlowAlpha -
         // the renderer draws a sector with that alpha as its lights alone (vcs_hle_world / gs_draw.hlsl). Fades stay
         // below it.
@@ -726,7 +726,7 @@ namespace vcs::world_hd
             g_gameState = slotState();
         }
 
-        // the game's streamed pieces live in its slot buffers; resident level data below them (game-internals.md 9f)
+        // the game's streamed pieces live in its slot buffers; resident level data below them (game-internals.md 6b)
         bool inSlotBuffers(uint32_t p) { return p >= 0x00CB7A80u && p < 0x0112A660u; }
         bool inArena(uint32_t p)
         {

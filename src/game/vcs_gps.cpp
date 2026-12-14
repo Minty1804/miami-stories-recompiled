@@ -1,4 +1,4 @@
-// Game > Map and saving: GPS routes on the radar and the pause menu's map (docs/mods/GPS_ROUTE.md has the addresses and
+// Game > Map and saving: GPS routes on the radar and the pause menu's map (docs/game-internals.md 12e has the addresses and
 // how they were found).
 //
 // Two routes at once, each in its target's colour:
@@ -297,7 +297,7 @@ namespace vcs::gps
                 return false;
             std::vector<Vec2> pos(n);
             // the car nodes hold the boats' too: flags (+8) bit 8 (0x100), at sea level - whole separate parts of the
-            // graph along the coast (docs/mods/GPS_ROUTE.md); a road route leaves them out
+            // graph along the coast (docs/game-internals.md 12e); a road route leaves them out
             std::vector<uint8_t> water(n);
             std::vector<float> height(n); // whole metres; FUN_0026B200: a negative byte is that - 100
             for (uint32_t i = 0; i < n; ++i)

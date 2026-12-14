@@ -35,7 +35,7 @@ import rig  # noqa: E402
 import toolchain as tc  # noqa: E402
 import weaponfit  # noqa: E402
 
-# VCS's weapon models (game-internals.md 9g): name -> (model, weapon type the trainer gives)
+# VCS's weapon models (docs/MODS.md): name -> (model, weapon type the trainer gives)
 WEAPONS = {"machete": (339, 9), "chnsaw": (341, 11), "teargas": (343, 16), "molotov": (344, 17), "beretta": (346, 19),
            "python": (347, 20), "ak47": (348, 29), "chromegun": (349, 21), "shotgspa": (350, 22), "buddyshot": (351, 23),
            "m16": (352, 28), "skorpion": (353, 24), "uzi": (354, 25), "ingramsl": (355, 26), "mplng": (356, 27),

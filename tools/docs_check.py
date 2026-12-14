@@ -101,13 +101,21 @@ def main():
                     if part not in names and part not in short:
                         problems.append("%s: no page, section or setting \"%s\" (%s)" % (path, part, trail))
 
+    heads = lambda name: set(re.findall(r"(?m)^#+ (\d+[a-z]*)\b", docs["docs/" + name]))  # noqa: E731
+    numbers, speed_numbers = heads("game-internals.md"), heads("PERFORMANCE.md")
     for path, s in sorted({**docs, **code}.items()):
         if path.startswith("third_party/") and "gta-recomp" not in s:
             continue
         s = re.sub(r"\n\s*(?://|#|\*)?\s*", " ", s)
-        for name, section in re.findall(r'\b([A-Za-z0-9_]+\.md) "([^"\n]{3,90})"', s):
+        for name, section in re.findall(r'\b([\w-]+\.md)(?: \d+[a-z]*)? "([^"\n]{3,90})"', s):
             if name in by_name and plain(section).rstrip(".") not in plain(docs[by_name[name]]):
                 problems.append("%s: %s has no \"%s\"" % (path, name, section))
+        for number in set(re.findall(r"\bgame-internals(?:\.md|\]\([^)]*\))? (\d+[a-z]*)\b", s)):
+            if number not in numbers:
+                problems.append("%s: game-internals.md has no section %s" % (path, number))
+        for number in set(re.findall(r"\bPERFORMANCE\.md(?: section)? (\d+)\b", s)):
+            if number not in speed_numbers:
+                problems.append("%s: PERFORMANCE.md has no section %s" % (path, number))
 
     for p in problems:
         print(p)

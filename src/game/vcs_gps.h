@@ -1,5 +1,5 @@
 // Game > Map and saving: GPS routes on the radar and the pause map to the mission's target and the player's own target
-// (the game's, set on the pause map), as in the later games and the remasters (docs/mods/GPS_ROUTE.md).
+// (the game's, set on the pause map), as in the later games and the remasters (docs/game-internals.md 12e).
 #pragma once
 
 class PS2Runtime;

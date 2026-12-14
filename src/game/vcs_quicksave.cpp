@@ -1,4 +1,4 @@
-// Game > Map and saving: "Quick save" (docs/mods/QUICKSAVE.md has the addresses and what was checked in the game):
+// Game > Map and saving: "Quick save" (docs/game-internals.md 12f has the addresses and what was checked in the game):
 // Off / Enabled (the key) / Enabled + prompt after mission (the key, and the same Save menu by itself after a mission is
 // passed - REGISTER_MISSION_PASSED, opcode 0x01EB, handler FUN_00184D18 - once "Mission passed" has been on screen for
 // 5 s and the mission's script has ended for 1.5 s; dropped when the next mission starts first or a game is loaded).

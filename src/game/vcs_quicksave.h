@@ -1,6 +1,6 @@
 // Game > Map and saving: "Quick save" - a key (Keyboard > Shortcuts, F12) opens the game's own Save menu anywhere outside a
 // mission; the save holds where the player stood (and his vehicle) and the clock does not move on. Loaded - from the
-// Load Game menu or at boot - the game comes back there (docs/mods/QUICKSAVE.md).
+// Load Game menu or at boot - the game comes back there (docs/game-internals.md 12f).
 #pragma once
 
 #include <cstdint>
