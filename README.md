@@ -8,16 +8,16 @@
 [![Renderer](https://img.shields.io/badge/D3D12_%7C_D3D11_%7C_Vulkan_%7C_Metal-a855f7?style=for-the-badge&labelColor=181425)](docs/NATIVE_RENDERER.md)
 [![License: GPL-3.0](https://img.shields.io/badge/License-GPL--3.0-f59e0b?style=for-the-badge&labelColor=181425)](LICENSE)
 
-[Getting it](#getting-it) · [What this fork adds](#what-this-fork-adds) · [Keys](#in-game-keys) ·
+[Getting it](#getting-it) · [What it adds](#what-it-adds) · [Keys](#in-game-keys) ·
 [Problems](#problems) · [Credits](#credits)
 
 </div>
 
 ---
 
-**Miami Stories Recompiled** is a fork of [gothamor/gta-vcs-recomp](https://github.com/gothamor/gta-vcs-recomp), the native port of **Grand Theft
-Auto: Vice City Stories**: the game's PS2 code recompiled to C++ and run on the PC, the world drawn by a native
-renderer. It has gone its own way since: a further detailed city, PC-style controls and combat, a mod
+**Miami Stories Recompiled** is a native port of **Grand Theft Auto: Vice City Stories**, grown from
+[gothamor/gta-vcs-recomp](https://github.com/gothamor/gta-vcs-recomp): the game's PS2 code recompiled to C++ and run on the PC, the world drawn by a native
+renderer. It is a project of its own since: a further detailed city, PC-style controls and combat, a mod
 loader, a GPS route and a quick save, and a faster renderer. **The original is the baseline**: what changes how the
 game looks or plays is a setting in the F2 menu; plain fixes are always on.
 
@@ -31,7 +31,7 @@ game looks or plays is a setting in the F2 menu; plain fixes are always on.
 (Windows: `Miami-Stories-Recompiled-<version>-windows.zip`; Linux: the AppImage; no macOS download: on a Mac, build from git
 below), extract it into a short local
 folder, start `VCSLauncher.exe` and follow **Folder -> Disc -> Build tools -> Build -> Play**. The launcher's *Updates*
-follows this fork's releases. Upstream's releases install upstream's version, without these changes.
+follows this repository's releases.
 
 **From git** (the newest changes, between releases):
 
@@ -41,7 +41,7 @@ follows this fork's releases. Upstream's releases install upstream's version, wi
 2. Clone into a short local folder (not Program Files, not OneDrive):
 
    ```bash
-   git clone -b mod-reload-walk-camera https://github.com/Minty1804/miami-stories-recompiled.git miami-stories
+   git clone https://github.com/Minty1804/miami-stories-recompiled.git miami-stories
    cd miami-stories
    ```
 
@@ -53,7 +53,7 @@ follows this fork's releases. Upstream's releases install upstream's version, wi
 (Linux `~/.local/share/VCSRecomp`, macOS `~/Library/Application Support/VCSRecomp`) and are backed up before every
 change.
 
-## What this fork adds
+## What it adds
 
 The most important differences from the port it grew from. Every change, with its setting and default:
 [docs/FORK.md](docs/FORK.md).

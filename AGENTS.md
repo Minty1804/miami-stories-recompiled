@@ -201,13 +201,14 @@ player's card; `rig.default_save`).
 
 ## Releases
 
-This fork publishes releases as upstream does (the user's choice, 2026-11-26; until then it had none): `VERSION` is
-the fork's own number (0.4.0 the first, after upstream's 0.3.0), a `v<VERSION>` tag pushed to origin makes CI
+The repository is Minty1804/miami-stories-recompiled, on its own since 2026-12-14 (no GitHub fork of
+gothamor/gta-vcs-recomp any more, DECISIONS.md); the work is on `main`. `VERSION` is its own number (0.4.0 the first,
+after upstream's 0.3.0), a `v<VERSION>` tag pushed to origin makes CI
 (`.github/workflows/launcher.yml`) build the Windows zip and the Linux AppImage and publish them on one release with
 `docs/releases/v<VERSION>.md` as its notes. **Never publish a macOS build** (the user's rule, 2026-11-26): no .dmg on
 a release, from CI or by hand; the Mac build stays a build from source (docs/MACOS.md), and CI's `macos` job only
 checks pushes and pull requests. `RELEASE.json` names origin, so the launcher's Updates follow
-this fork. Only the fork's own notes are in `docs/releases/` (upstream's were removed). Bump VERSION, write the notes,
+this repository. Only its own notes are in `docs/releases/` (upstream's were removed). Bump VERSION, write the notes,
 commit, then tag - only when the user asks for a release.
 
 ## Rules that keep things working
@@ -288,7 +289,7 @@ commit, then tag - only when the user asks for a release.
   decode time, while uploading BC7 as stored was the better design. When the better design costs more, do it, and
   write down why.
 - **Credit everyone** (the user's rule, 2026-11-18): work taken from another fork, PR, mod or library keeps its author
-  on the commit (`--author`, or Co-Authored-By when we change it a lot) and gets a line in the fork README's
+  on the commit (`--author`, or Co-Authored-By when we change it a lot) and gets a line in the README's
   **Credits** section and in docs/FORK_IMPORTS.md, in the same change.
 - Don't pause for routine decisions; record decisions in DECISIONS.md, open bugs and unchecked things in PROGRESS.md (and
   take them out when they are done), speed numbers in PERFORMANCE.md, what the player gets in FORK.md.

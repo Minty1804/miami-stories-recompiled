@@ -1926,3 +1926,10 @@ of its Settings page), and for the *MS* tile at the top left to go, in the launc
 - **No heading that repeats the page's name**: the sidebar starts with the entries; only *Setup* has one, over its steps.
 - **A new icon**: a black palm on an orange tile, flat like the launcher. The sun behind the towers is the game's alone
   now (`src/vcs.ico`), so the two are told apart at a glance.
+
+## 2026-12-14 - A repository of its own
+
+The player asked for the fork to move to a repository only for Miami Stories Recompiled. Minty1804/miami-stories-recompiled
+is a new, standalone repository with the same name, so links and the 0.4.0 launcher's *Updates* (its `RELEASE.json` names
+it) go on working. The whole history came along: it is what credits every author (README Credits, FORK_IMPORTS.md). The
+work is on `main`; of the tags only v0.4.0, the one release of its own.
