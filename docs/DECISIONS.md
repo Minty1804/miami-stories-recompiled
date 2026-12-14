@@ -1930,6 +1930,7 @@ of its Settings page), and for the *MS* tile at the top left to go, in the launc
 ## 2026-12-14 - A repository of its own
 
 The player asked for the fork to move to a repository only for Miami Stories Recompiled. Minty1804/miami-stories-recompiled
-is a new, standalone repository with the same name, so links and the 0.4.0 launcher's *Updates* (its `RELEASE.json` names
-it) go on working. The whole history came along: it is what credits every author (README Credits, FORK_IMPORTS.md). The
+is a new, standalone repository with the same name, so links go on
+working. Release 0.4.0 was built again there from its tag: the first files' `RELEASE.json` named the fork's first name
+(gta-vcs-recomp), so their *Updates* ends with the old fork. The whole history came along: it is what credits every author (README Credits, FORK_IMPORTS.md). The
 work is on `main`; of the tags only v0.4.0, the one release of its own.
