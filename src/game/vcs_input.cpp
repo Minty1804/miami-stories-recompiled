@@ -1853,7 +1853,7 @@ namespace vcs::input
                 s.page = kKeys;
                 s.section = "Mouse";
                 s.label = "Mouse wheel";
-                s.help = "On foot the wheel changes weapon (down: next, up: previous); in a sniper scope, the camera and "
+                s.help = "On foot the wheel changes weapon (up: next, down: previous); in a sniper scope, the camera and "
                          "binoculars it zooms; in a vehicle, see Mouse wheel in a vehicle. Off, or with the wheel bound "
                          "to a control, it does only that.";
                 s.type = Type::Toggle;
@@ -1867,8 +1867,8 @@ namespace vcs::input
                 s.page = kKeys;
                 s.section = "Mouse";
                 s.label = "Mouse wheel in a vehicle";
-                s.help = "Weapons: the wheel switches between the pistols and SMGs you have ammo for (down: next, up: "
-                         "previous), the guns a driver fires. Radio: it changes the station (down: next, up: previous). "
+                s.help = "Weapons: the wheel switches between the pistols and SMGs you have ammo for (up: next, down: "
+                         "previous), the guns a driver fires. Radio: it changes the station (up: next, down: previous). "
                          "Aiming from the driver's seat it always switches weapons.";
                 s.type = Type::Choice;
                 s.choices = {{"Radio", 0}, {"Weapons", 1}};
