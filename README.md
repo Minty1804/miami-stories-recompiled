@@ -1,5 +1,17 @@
 # Miami Stories Recompiled
 
+[![Latest release](https://img.shields.io/github/v/release/Minty1804/miami-stories-recompiled?color=ff2d95&label=release)](https://github.com/Minty1804/miami-stories-recompiled/releases/latest)
+[![Downloads](https://img.shields.io/github/downloads/Minty1804/miami-stories-recompiled/total?color=00b4d8)](https://github.com/Minty1804/miami-stories-recompiled/releases)
+[![Build](https://img.shields.io/github/actions/workflow/status/Minty1804/miami-stories-recompiled/launcher.yml?branch=main&label=build)](https://github.com/Minty1804/miami-stories-recompiled/actions/workflows/launcher.yml)
+[![License: GPL v3](https://img.shields.io/badge/license-GPLv3-blue)](LICENSE)
+![Windows](https://img.shields.io/badge/Windows-0078D6?logo=windows&logoColor=white)
+![Linux](https://img.shields.io/badge/Linux-FCC624?logo=linux&logoColor=black)
+![Direct3D 11](https://img.shields.io/badge/Direct3D-11-2e8b57)
+![Direct3D 12](https://img.shields.io/badge/Direct3D-12-107c10)
+![Vulkan](https://img.shields.io/badge/Vulkan-AC162C?logo=vulkan&logoColor=white)
+![PS2 recompiled](https://img.shields.io/badge/PS2-recompiled-003791?logo=playstation&logoColor=white)
+[![Listed on PlayPorted](https://playported.com/badge.svg)](https://playported.com/ports/4034-grand-theft-auto-vice-city-stories/)
+
 **Grand Theft Auto: Vice City Stories** as a native game for Windows and Linux, at 60 fps and beyond, in widescreen and
 up to 8x the PS2's resolution. A fork of [gothamor/gta-vcs-recomp](https://github.com/gothamor/gta-vcs-recomp).
 
